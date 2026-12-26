@@ -34,11 +34,13 @@ class JarvisClient:
         *,
         http_client: httpx.Client | None = None,
         timeout: float = 10.0,
+        voice_timeout: float = 100.0,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._token_file = Path(token_file).expanduser()
         self._http_client = http_client
         self._timeout = timeout
+        self._voice_timeout = voice_timeout
 
     def _read_token(self) -> str:
         try:
@@ -89,7 +91,9 @@ class JarvisClient:
                 type(exc).__name__,
             )
             raise JarvisError("unavailable", "Сервис Джарвиса недоступен") from exc
+        return self._parse_response(method, path, response)
 
+    def _parse_response(self, method: str, path: str, response: httpx.Response) -> dict[str, Any]:
         data: Any = None
         if response.content:
             try:
@@ -157,6 +161,41 @@ class JarvisClient:
 
     def run_command(self, text: str, person: str) -> dict[str, Any]:
         return self._request("POST", "/api/v1/command", json={"text": text, "person": person})
+
+    def voice(
+        self,
+        audio: bytes,
+        user: str,
+        synthesize: bool = False,
+        *,
+        filename: str = "command.wav",
+    ) -> dict[str, Any]:
+        token = self._read_token()
+        headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+        url = f"{self._base_url}/api/v1/voice"
+        files = {"audio": (filename, audio, "audio/wav")}
+        form = {"user": user, "synthesize": "true" if synthesize else "false"}
+        try:
+            if self._http_client is not None:
+                response = self._http_client.post(
+                    url, data=form, files=files, headers=headers, timeout=self._voice_timeout
+                )
+            else:
+                with httpx.Client(timeout=self._voice_timeout) as http:
+                    response = http.post(url, data=form, files=files, headers=headers)
+        except httpx.TimeoutException as exc:
+            logger.warning(
+                "Голосовой запрос к Джарвису не выполнен вовремя: POST /api/v1/voice (%s)",
+                type(exc).__name__,
+            )
+            raise JarvisError("timeout", "Джарвис не ответил на голосовую команду вовремя") from exc
+        except httpx.HTTPError as exc:
+            logger.warning(
+                "Управляющий API Джарвиса недоступен: POST /api/v1/voice (%s)",
+                type(exc).__name__,
+            )
+            raise JarvisError("unavailable", "Сервис Джарвиса недоступен") from exc
+        return self._parse_response("POST", "/api/v1/voice", response)
 
     def audit(self, limit: int = 50, kind: str = "all") -> dict[str, Any]:
         return self._request("GET", "/api/v1/audit", params={"limit": limit, "kind": kind})

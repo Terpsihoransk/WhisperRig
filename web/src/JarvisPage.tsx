@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, apiFetch } from './api'
+import { MAX_VOICE_SECONDS, base64ToBlob, recordingToWav } from './audio'
+import { sendJarvisVoice } from './voice'
+import type { JarvisVoiceResponse } from './voice'
 import {
   createJarvisReminder,
   deleteJarvisReminder,
@@ -46,6 +49,24 @@ function errorMessage(err: unknown, fallback: string): string {
 
 function isUnauthorized(err: unknown): boolean {
   return err instanceof ApiError && err.status === 401
+}
+
+function recordingErrorText(err: unknown): string {
+  if (err instanceof DOMException) {
+    if (err.name === 'NotAllowedError' || err.name === 'SecurityError') {
+      return 'Нет доступа к микрофону. Разрешите запись в браузере.'
+    }
+    if (err.name === 'NotFoundError') {
+      return 'Микрофон не найден.'
+    }
+    if (err.name === 'NotReadableError') {
+      return 'Микрофон недоступен или занят другим приложением.'
+    }
+  }
+  if (err instanceof Error && err.message) {
+    return err.message
+  }
+  return 'Не удалось записать голосовую команду.'
 }
 
 function pad2(value: number): string {
@@ -141,8 +162,20 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [commandBusy, setCommandBusy] = useState(false)
   const [commandResult, setCommandResult] = useState<JarvisCommandResponse | null>(null)
   const [commandError, setCommandError] = useState('')
+  const [synthesize, setSynthesize] = useState(true)
+  const [voiceState, setVoiceState] = useState<'idle' | 'recording' | 'processing'>('idle')
+  const [voiceError, setVoiceError] = useState('')
+  const [voicePlayError, setVoicePlayError] = useState('')
+  const [voiceResult, setVoiceResult] = useState<JarvisVoiceResponse | null>(null)
+  const [voiceAudioUrl, setVoiceAudioUrl] = useState('')
   const [serviceDialog, setServiceDialog] = useState<ServiceDialog | null>(null)
   const [pending, setPending] = useState<Confirmation | null>(null)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const chunksRef = useRef<Blob[]>([])
+  const stopTimerRef = useRef<number | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const audioUrlRef = useRef('')
 
   const loadStatus = useCallback(
     async (showSpinner = false) => {
@@ -192,11 +225,169 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
     return () => window.clearInterval(timer)
   }, [loadStatus])
 
+  useEffect(() => {
+    return () => {
+      if (stopTimerRef.current !== null) {
+        window.clearTimeout(stopTimerRef.current)
+      }
+      const recorder = recorderRef.current
+      if (recorder) {
+        recorder.ondataavailable = null
+        recorder.onstop = null
+        recorder.onerror = null
+        if (recorder.state !== 'inactive') {
+          recorder.stop()
+        }
+      }
+      streamRef.current?.getTracks().forEach((track) => track.stop())
+      audioRef.current?.pause()
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current)
+      }
+    }
+  }, [])
+
   const service = status?.service
   const available = Boolean(status?.available)
   const jarvis = status?.jarvis ?? null
   const serviceActive = service?.active === true
   const reminders = jarvis?.reminders.items ?? []
+
+  function releaseRecorder() {
+    if (stopTimerRef.current !== null) {
+      window.clearTimeout(stopTimerRef.current)
+      stopTimerRef.current = null
+    }
+    const stream = streamRef.current
+    streamRef.current = null
+    stream?.getTracks().forEach((track) => track.stop())
+  }
+
+  async function startVoiceRecording() {
+    if (!available || voiceState !== 'idle') {
+      return
+    }
+    setVoiceError('')
+    setVoicePlayError('')
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceError('Запись с микрофона не поддерживается этим браузером.')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      streamRef.current = stream
+      const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+      const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported(type))
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+      chunksRef.current = []
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          chunksRef.current.push(event.data)
+        }
+      }
+      recorder.onerror = () => {
+        releaseRecorder()
+        recorderRef.current = null
+        setVoiceState('idle')
+        setVoiceError('Ошибка записи с микрофона. Попробуйте ещё раз.')
+      }
+      recorder.onstop = () => {
+        releaseRecorder()
+        recorderRef.current = null
+        const blob = new Blob(chunksRef.current, {
+          type: recorder.mimeType || mimeType || 'audio/webm',
+        })
+        chunksRef.current = []
+        void processVoiceRecording(blob)
+      }
+      recorderRef.current = recorder
+      recorder.start()
+      setVoiceResult(null)
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current)
+        audioUrlRef.current = ''
+      }
+      audioRef.current?.pause()
+      setVoiceAudioUrl('')
+      setVoiceState('recording')
+      stopTimerRef.current = window.setTimeout(() => {
+        stopVoiceRecording()
+      }, MAX_VOICE_SECONDS * 1000)
+    } catch (err) {
+      releaseRecorder()
+      recorderRef.current = null
+      setVoiceState('idle')
+      setVoiceError(recordingErrorText(err))
+    }
+  }
+
+  function stopVoiceRecording() {
+    if (stopTimerRef.current !== null) {
+      window.clearTimeout(stopTimerRef.current)
+      stopTimerRef.current = null
+    }
+    const recorder = recorderRef.current
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop()
+    } else {
+      releaseRecorder()
+      setVoiceState('idle')
+    }
+  }
+
+  async function processVoiceRecording(blob: Blob) {
+    setVoiceState('processing')
+    setVoiceError('')
+    setVoicePlayError('')
+    try {
+      const wav = await recordingToWav(blob)
+      const result = await sendJarvisVoice(wav, synthesize)
+      setVoiceResult(result)
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current)
+        audioUrlRef.current = ''
+      }
+      audioRef.current?.pause()
+      setVoiceAudioUrl('')
+      if (result.audio?.base64) {
+        const url = URL.createObjectURL(base64ToBlob(result.audio.base64, result.audio.mime))
+        audioUrlRef.current = url
+        setVoiceAudioUrl(url)
+        if (synthesize) {
+          const audio = new Audio(url)
+          audioRef.current = audio
+          try {
+            await audio.play()
+          } catch {
+            setVoicePlayError('Браузер не запустил озвучку автоматически. Нажмите «Прослушать ответ».')
+          }
+        }
+      }
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        onUnauthorized()
+        return
+      }
+      setVoiceError(recordingErrorText(err))
+    } finally {
+      setVoiceState('idle')
+    }
+  }
+
+  async function playVoiceAnswer() {
+    if (!voiceAudioUrl) {
+      return
+    }
+    setVoicePlayError('')
+    audioRef.current?.pause()
+    const audio = new Audio(voiceAudioUrl)
+    audioRef.current = audio
+    try {
+      await audio.play()
+    } catch {
+      setVoicePlayError('Не удалось воспроизвести ответ. Проверьте звук устройства.')
+    }
+  }
 
   async function perform(fn: () => Promise<string | void>) {
     setBusy(true)
@@ -694,61 +885,191 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           )}
         </section>
 
-        <section className="jr-panel" aria-labelledby="jr-command-title">
-          <div className="jr-panel-head">
-            <h2 className="jr-title" id="jr-command-title">
-              Локальная команда
-            </h2>
-            <span className="jr-panel-meta">конвейер Джарвиса без микрофона</span>
-          </div>
-
-          <form className="jr-command-row" onSubmit={submitCommand}>
-            <label className="jr-field" htmlFor="jr-local-cmd">
-              <span className="jr-field-label">Локальная команда текстом</span>
-              <input
-                id="jr-local-cmd"
-                className="jr-input"
-                type="text"
-                value={commandText}
-                onChange={(event) => setCommandText(event.target.value)}
-                placeholder="который час"
-                disabled={!available || commandBusy}
-                maxLength={2000}
-              />
-            </label>
-            <button
-              type="submit"
-              className="jr-btn jr-btn--primary"
-              disabled={!available || commandBusy || !commandText.trim()}
-            >
-              {commandBusy ? 'Выполняем…' : 'Выполнить'}
-            </button>
-          </form>
-          <p className="jr-hint">
-            Пользователь alice озвучивается как Алиса, bob как Борис. Ответ приходит из конвейера
-            Джарвиса без изменений.
-          </p>
-
-          {commandError && (
-            <p className="jr-banner jr-banner--error" role="alert">
-              {commandError}
-            </p>
-          )}
-          {commandResult && (
-            <div className="jr-command-result" role="status">
-              <p className="jr-command-meta">
-                {commandResult.person} · команда: {commandResult.text}
+        <div className="jr-stack">
+          <section className="jr-panel" aria-labelledby="jr-voice-title">
+            <div className="jr-panel-head">
+              <h2 className="jr-title" id="jr-voice-title">
+                Голосовая команда
+              </h2>
+              <span className="jr-panel-meta">
+                WAV PCM 16 бит, до {MAX_VOICE_SECONDS} с
+              </span>
+            </div>
+            <div className="jr-voice-box">
+              <button
+                type="button"
+                className={`jr-mic-btn${voiceState === 'recording' ? ' jr-mic-btn--recording' : ''}`}
+                aria-label={
+                  voiceState === 'recording'
+                    ? 'Остановить запись'
+                    : 'Записать голосовую команду'
+                }
+                aria-pressed={voiceState === 'recording'}
+                onClick={() => {
+                  if (voiceState === 'recording') {
+                    stopVoiceRecording()
+                  } else if (voiceState === 'idle') {
+                    void startVoiceRecording()
+                  }
+                }}
+                disabled={
+                  voiceState === 'processing' || (!available && voiceState === 'idle')
+                }
+              >
+                <svg
+                  width="34"
+                  height="34"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  aria-hidden="true"
+                >
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7" />
+                </svg>
+              </button>
+              <p className="jr-state-title">
+                {voiceState === 'recording'
+                  ? 'Идёт запись…'
+                  : voiceState === 'processing'
+                    ? 'Обрабатываем запись…'
+                    : 'Скажите команду'}
               </p>
-              {commandResult.handled ? (
-                <p className="jr-command-answer">{commandResult.answer ?? '—'}</p>
-              ) : (
-                <p className="jr-command-answer jr-command-answer--muted">
-                  {commandResult.message ?? 'Команда не распознана локально.'}
+              <p className="jr-state-text">
+                {!available
+                  ? 'Служба Джарвиса остановлена или управляющий API недоступен: голосовая команда недоступна до запуска.'
+                  : `Нажмите микрофон и произнесите фразу. Запись остановится сама через ${MAX_VOICE_SECONDS} с; нажмите ещё раз, чтобы закончить раньше.`}
+              </p>
+              <div className="jr-voice-controls">
+                <span
+                  className={`jr-badge ${
+                    voiceState === 'recording'
+                      ? 'jr-badge--ok'
+                      : voiceState === 'processing'
+                        ? 'jr-badge--muted'
+                        : 'jr-badge--off'
+                  }`}
+                  role="status"
+                >
+                  {voiceState === 'recording'
+                    ? 'Запись'
+                    : voiceState === 'processing'
+                      ? 'Распознаём'
+                      : voiceResult
+                        ? 'Готово'
+                        : 'Ожидание записи'}
+                </span>
+                <span className="jr-voice-toggle">
+                  <Switch
+                    checked={synthesize}
+                    onChange={() => setSynthesize((value) => !value)}
+                    label={
+                      synthesize ? 'Озвучивание ответа включено' : 'Озвучивание ответа выключено'
+                    }
+                    disabled={!available || voiceState !== 'idle'}
+                  />
+                  <span>Озвучивать ответ</span>
+                </span>
+                <button
+                  type="button"
+                  className="jr-btn"
+                  onClick={() => void playVoiceAnswer()}
+                  disabled={!voiceAudioUrl}
+                >
+                  Прослушать ответ
+                </button>
+              </div>
+              {jarvis && (
+                <p className="jr-hint">
+                  {jarvis.settings.opencode_enabled
+                    ? 'Поход в OpenCode включён: вопросы сверх локальных команд уйдут в OpenCode.'
+                    : 'Поход в OpenCode выключен: Джарвис ответит только на локальные команды.'}
                 </p>
               )}
             </div>
-          )}
-        </section>
+            {voiceError && (
+              <p className="jr-banner jr-banner--error" role="alert">
+                {voiceError}
+              </p>
+            )}
+            {voicePlayError && (
+              <p className="jr-banner jr-banner--warn" role="status">
+                {voicePlayError}
+              </p>
+            )}
+            {voiceResult && (
+              <div className="jr-command-result" role="status">
+                <p className="jr-command-meta">
+                  {voiceResult.person} · распознано: {voiceResult.text || '—'}
+                </p>
+                {voiceResult.handled ? (
+                  <p className="jr-command-answer">{voiceResult.answer ?? '—'}</p>
+                ) : (
+                  <p className="jr-command-answer jr-command-answer--muted">
+                    {voiceResult.message ?? 'Команда не распознана.'}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section className="jr-panel" aria-labelledby="jr-command-title">
+            <div className="jr-panel-head">
+              <h2 className="jr-title" id="jr-command-title">
+                Локальная команда
+              </h2>
+              <span className="jr-panel-meta">конвейер Джарвиса без микрофона</span>
+            </div>
+
+            <form className="jr-command-row" onSubmit={submitCommand}>
+              <label className="jr-field" htmlFor="jr-local-cmd">
+                <span className="jr-field-label">Локальная команда текстом</span>
+                <input
+                  id="jr-local-cmd"
+                  className="jr-input"
+                  type="text"
+                  value={commandText}
+                  onChange={(event) => setCommandText(event.target.value)}
+                  placeholder="который час"
+                  disabled={!available || commandBusy}
+                  maxLength={2000}
+                />
+              </label>
+              <button
+                type="submit"
+                className="jr-btn jr-btn--primary"
+                disabled={!available || commandBusy || !commandText.trim()}
+              >
+                {commandBusy ? 'Выполняем…' : 'Выполнить'}
+              </button>
+            </form>
+            <p className="jr-hint">
+              Пользователь alice озвучивается как Алиса, bob как Борис. Ответ приходит из
+              конвейера Джарвиса без изменений.
+            </p>
+
+            {commandError && (
+              <p className="jr-banner jr-banner--error" role="alert">
+                {commandError}
+              </p>
+            )}
+            {commandResult && (
+              <div className="jr-command-result" role="status">
+                <p className="jr-command-meta">
+                  {commandResult.person} · команда: {commandResult.text}
+                </p>
+                {commandResult.handled ? (
+                  <p className="jr-command-answer">{commandResult.answer ?? '—'}</p>
+                ) : (
+                  <p className="jr-command-answer jr-command-answer--muted">
+                    {commandResult.message ?? 'Команда не распознана локально.'}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
 
       <section className="jr-panel" aria-labelledby="jr-audit-title">

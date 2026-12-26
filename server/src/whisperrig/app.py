@@ -39,6 +39,7 @@ from .notifications import (
 from .opencode import RELAY_EVENT_TYPES, OpenCodeClient, OpenCodeError, build_opencode_client
 from .session_watch import SessionWatcher
 from .throttle import LoginThrottle
+from .voice import MAX_VOICE_BODY, VoiceError, VoiceProxy
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +261,7 @@ def create_app(
     )
     app.state.opencode_factory = opencode_factory or _default_opencode_factory(settings)
     app.state.jarvis = jarvis or JarvisClient(settings.jarvis_url, settings.jarvis_token_file)
+    app.state.voice = VoiceProxy(app.state.jarvis)
     app.state.watcher = SessionWatcher(
         db,
         app.state.notifications,
@@ -343,6 +345,10 @@ def create_app(
 
     @app.exception_handler(NotificationError)
     async def notification_error_handler(_request: Request, exc: NotificationError) -> JSONResponse:
+        return _error_response(exc.status_code, exc.code, exc.message)
+
+    @app.exception_handler(VoiceError)
+    async def voice_error_handler(_request: Request, exc: VoiceError) -> JSONResponse:
         return _error_response(exc.status_code, exc.code, exc.message)
 
     @app.exception_handler(RequestValidationError)
@@ -875,7 +881,7 @@ def create_app(
         )
         return {"session_id": session_id, "subscribed": False}
 
-    def _jarvis_api_error(exc: JarvisError) -> ApiError:
+    def _jarvis_api_error(exc: JarvisError, *, voice: bool = False) -> ApiError:
         mapping = {
             "unauthorized": (502, "jarvis_auth_failed"),
             "token_not_configured": (503, "jarvis_not_configured"),
@@ -886,14 +892,29 @@ def create_app(
             "conflict": (409, "jarvis_conflict"),
             "bad_response": (502, "jarvis_bad_response"),
         }
+        if voice:
+            mapping.update(
+                {
+                    "busy": (409, "jarvis_busy"),
+                    "invalid_audio": (400, "jarvis_invalid_audio"),
+                    "invalid_field": (400, "jarvis_invalid_field"),
+                    "invalid_body": (400, "jarvis_invalid_body"),
+                    "invalid_multipart": (400, "jarvis_invalid_multipart"),
+                    "unsupported_media_type": (415, "jarvis_unsupported_media_type"),
+                    "payload_too_large": (413, "jarvis_payload_too_large"),
+                    "recognition_failed": (422, "jarvis_recognition_failed"),
+                    "voice_failed": (502, "jarvis_voice_failed"),
+                    "tts_unavailable": (503, "jarvis_tts_unavailable"),
+                }
+            )
         status_code, code = mapping.get(exc.code, (400, "jarvis_bad_request"))
         return ApiError(status_code, code, exc.message)
 
-    def _jc(call: Callable[[], Any]) -> Any:
+    def _jc(call: Callable[[], Any], *, voice: bool = False) -> Any:
         try:
             return call()
         except JarvisError as exc:
-            raise _jarvis_api_error(exc) from exc
+            raise _jarvis_api_error(exc, voice=voice) from exc
 
     def _jarvis_service_info() -> dict[str, Any]:
         info: dict[str, Any] = {
@@ -1075,6 +1096,48 @@ def create_app(
         }
         if data.get("message"):
             result["message"] = str(data["message"])
+        return result
+
+    @app.post("/api/v1/jarvis/voice")
+    async def jarvis_voice(request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        declared = request.headers.get("content-length")
+        if declared is not None:
+            try:
+                length = int(declared)
+            except ValueError:
+                raise ApiError(400, "jarvis_invalid_body", "Некорректный заголовок Content-Length") from None
+            if length > MAX_VOICE_BODY:
+                raise ApiError(413, "jarvis_payload_too_large", "Аудиофайл больше 8 МБ.")
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > MAX_VOICE_BODY:
+                raise ApiError(413, "jarvis_payload_too_large", "Аудиофайл больше 8 МБ.")
+            chunks.append(chunk)
+        raw_body = b"".join(chunks)
+        content_type = request.headers.get("content-type", "")
+        username = ctx.user["username"]
+
+        def _proxy() -> dict[str, Any]:
+            return _jc(
+                lambda: app.state.voice.handle(content_type, raw_body, username=username),
+                voice=True,
+            )
+
+        result = await run_in_threadpool(_proxy)
+        _jarvis_audit_event(
+            "jarvis_voice_command",
+            ctx,
+            request,
+            {
+                "person": result.get("person"),
+                "handled": bool(result.get("handled")),
+                "text_length": len(str(result.get("text") or "")),
+                "synthesized": result.get("audio") is not None,
+            },
+        )
         return result
 
     @app.get("/api/v1/jarvis/audit")

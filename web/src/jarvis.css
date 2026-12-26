@@ -411,6 +411,84 @@
   gap: 8px;
 }
 
+.jr-stack {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+
+.jr-voice-box {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--jr-line);
+  border-radius: 8px;
+  background: var(--jr-bg-2);
+  text-align: center;
+}
+
+.jr-voice-box .jr-state-text {
+  max-width: 48ch;
+}
+
+.jr-voice-box .jr-hint {
+  max-width: 52ch;
+}
+
+.jr-mic-btn {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  border: 1px solid var(--jr-accent);
+  border-radius: 999px;
+  background: var(--jr-accent-soft);
+  color: var(--jr-accent);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    transform 140ms ease-out;
+}
+
+.jr-mic-btn:hover:not(:disabled) {
+  background: var(--jr-panel-2);
+}
+
+.jr-mic-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.jr-mic-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.jr-mic-btn--recording {
+  border-color: var(--jr-error);
+  background: var(--jr-error-soft);
+  color: var(--jr-error);
+  box-shadow: 0 0 0 6px var(--jr-error-soft);
+}
+
+.jr-voice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+}
+
+.jr-voice-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--jr-ink-2);
+}
+
 .jr-command-row {
   display: flex;
   align-items: flex-end;
