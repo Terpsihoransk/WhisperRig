@@ -61,12 +61,6 @@ journalctl --user -u whisperrig.service -f
 настройки уведомлений, подписки на сессии). Пароли хранятся как Argon2-хеши, токены устройств
 и CSRF — как SHA-256-хеши; в логах и аудите секретов нет.
 
-OpenCode: экземпляры пользователей задаются в `config.toml` в секции
-`[opencode.instances.<username>]` (`service_file` и `port`, см. `deploy/config.example.toml`);
-по умолчанию `alice` → `~/.config/opencode/service.json` на `49374`, `bob` →
-`~/.config/opencode-bob/service.json` на `49375`. Пароль читается из `service.json`
-своего экземпляра и в логи не попадает.
-
 ### Пользователи и пароли (CLI на сервере)
 
 ```bash
@@ -88,19 +82,105 @@ OpenCode: экземпляры пользователей задаются в `c
 - `GET /api/v1/me` — текущий пользователь и устройство.
 - `GET /api/v1/devices` — активные устройства пользователя.
 - `DELETE /api/v1/devices/{id}` — отзыв устройства.
+- `GET /api/v1/dashboard` — сводка дашборда: метрики сервера (CPU, load average, частота,
+  RAM/swap, диск `/`, температуры k10temp/amdgpu/nvme, сеть `enp2s0`/`wlp3s0`, uptime),
+  статусы пользовательских сервисов, ключевые проверки (приложение :5222, Prometheus, Grafana,
+  PostgreSQL, YouTrack, Docker-контейнеры), Docker-контейнеры, бэкап PostgreSQL и лимит подписки
+  OpenCode Go (только чтение), плитки разделов и список проблем. Недоступный источник отдаёт
+  `error` и `null` вместо выдуманных значений.
+- `GET /api/v1/settings/notifications` — категории уведомлений и тихие часы для текущего
+  устройства (эффективные значения и источник `device`/`user`/`default`). Категории:
+  `opencode_reply` (ответ в отслеживаемой сессии OpenCode), `service` (падение/перезапуск
+  сервиса или контейнера), `dispatcher` (ошибка/сетевой обрыв диспетчера), `agent_job`
+  (упавший запуск агента), `backup` (пропущенный бэкап PostgreSQL), `subscription` (порог
+  лимита подписки OpenCode Go), `jarvis` (проблемы Джарвиса). Категории по умолчанию
+  включены, тихие часы по умолчанию выключены (интервал 23:00–08:00).
+- `PUT /api/v1/settings/notifications` — `{scope: "user"|"device", categories?: {ключ: bool},
+  quiet_hours?: {enabled, start: "ЧЧ:ММ", end: "ЧЧ:ММ"}}`; настройки пользователя
+  действуют на все его устройства, настройки устройства их переопределяют. Для cookie-сессии
+  нужен `X-CSRF-Token`; изменение пишется в аудит событием `notification_settings_changed`.
+- `GET /api/v1/notifications?limit=<1..200>` — журнал событий устройства: `id`, `category`,
+  `kind` (`alert`/`recovery`), `title`, `body`, `data`, `created_at`, `status`
+  (`pending`/`delivered`/`suppressed`), `reason` (`category_disabled`/`quiet_hours`) и
+  `delivered`; `last_event_id` — максимальный id события устройства.
+- `GET /api/v1/server/actions` — каталог разрешённых действий: юниты `youtrack-dispatcher`,
+  `jarvis-voice`, `opencode-server`, `opencode-server-bob`, `opentunnel-default` (без
+  `whisperrig`), старт/стоп/рестарт, старт/стоп/рестарт существующих Docker-контейнеров
+  (`docker.start`/`docker.stop`/`docker.restart`), уборка мусора по белому списку
+  `cleanup.py`, отложенная перезагрузка (слово `ПЕРЕЗАГРУЗИТЬ`), TTL подтверждения.
+- `POST /api/v1/server/actions/request` — `{action, unit?, container?}`: проверка белого
+  списка (для Docker-действий контейнер должен существовать в `docker ps -a`) и выдача
+  одноразового `confirmation_id` с TTL (`action_confirm_ttl_seconds`, по умолчанию 120 с).
+  Действие ещё не выполняется; запрос пишется в аудит.
+- `POST /api/v1/server/actions/confirm` — `{confirmation_id, word?}`: одноразовое выполнение
+  действия (привязано к пользователю; истёкший или чужой идентификатор отклоняется,
+  перезагрузка требует слово). Результат и отказы пишутся в `audit_log` с пользователем,
+  временем и исходом.
+- `GET /api/v1/server/logs?unit=<юнит>&lines=<1..1000>` — последние строки
+  `journalctl --user -u <юнит>.service` только для разрешённых юнитов; произвольный юнит
+  отклоняется с `unit_not_allowed` и записью в аудит.
+- `GET /api/v1/docker/containers` — список контейнеров из `docker ps -a`: имя, образ,
+  состояние, статус, health и порты; ошибка Docker возвращается в `error` с пустым списком.
+- `GET /api/v1/docker/logs?container=<имя>&lines=<1..1000>` — последние строки
+  `docker logs --tail`; имя контейнера проверяется по `docker ps -a`, неизвестный или
+  недопустимый контейнер отклоняется с `container_not_allowed` и записью `logs_refused`
+  в аудите.
+- `GET /api/v1/server/audit?limit=<1..200>` — журнал действий и отказов (по убыванию даты).
+  Для cookie-запросов `request`/`confirm` обязателен `X-CSRF-Token` (как для других изменяющих
+  запросов).
+- `GET /api/v1/dispatcher/status` — статус диспетчера YouTrack: состояние сервиса, время
+  последнего и успешного опроса, активные job (задача, роль, агент, пользователь, проект,
+  PID, время, лог), последний job, ошибки и сетевые сбои, проекты из `state.json`, последние
+  действия и список логов запусков. Управление сервисом — через общие действия
+  `service.start`/`service.stop`/`service.restart` с юнитом `youtrack-dispatcher`.
+- `GET /api/v1/dispatcher/logs?limit=<1..500>` — список логов запусков из `runs/*.log`.
+- `GET /api/v1/dispatcher/log?name=<имя>&lines=<1..1000>` — последние строки лога запуска;
+  имя проверяется, path traversal и чужие файлы отклоняются с `log_not_allowed` и записью
+  `logs_refused` в аудите.
+- `GET /api/v1/ws` — WebSocket обновлений дашборда и уведомлений (аутентификация cookie или
+  `Authorization: Bearer <token>`; токен в URL не принимается). Сервер присылает
+  `{"type": "dashboard", "data": ...}` с интервалом `dashboard_interval_seconds`, heartbeat
+  `{"type": "ping", "ts": ...}` (клиент отвечает `{"type": "pong"}`; можно слать
+  `{"type": "ping"}` для ответа `pong`) и закрывает соединение кодом `4408` при отсутствии
+  ответа дольше `ws_client_timeout_seconds`; без аутентификации — код `4401`, при
+  некорректном `last_event_id` — `4400`.
+  Уведомления приходят сообщениями `{"type": "notification", "id": ..., "category": ...,
+  "kind": "alert"|"recovery", "title": ..., "body": ..., "data": {...}, "created_at": ...}`.
+  Подключение с `?last_event_id=<id>` досылает пропущенные события устройства с большим id;
+  уже доставленные события и повторы с тем же ключом дедупликации не отправляются.
+  Наблюдатель уведомлений с интервалом `notifications_interval_seconds` (по умолчанию 15 с,
+  0 — выключен) сравнивает снимки дашборда и шлёт события о падении/восстановлении сервисов и
+  контейнеров, ошибках и сетевых обрывах диспетчера, упавших job агента, устаревшем бэкапе,
+  пороге лимита OpenCode Go и проблемах Джарвиса. События `opencode_reply` создаёт
+  наблюдатель подписок на сессии OpenCode (см. ниже). Настройки хранятся в SQLite
+  (`notification_preferences`, `notification_quiet_hours`), журнал и доставки — в
+  `notification_events` и `notification_deliveries`.
 - `GET /api/v1/opencode/...` — раздел OpenCode через HTTP API экземпляра пользователя (Basic
   auth `opencode:<пароль из service.json>`): проекты с каноническими путями и порт экземпляра
-  (`GET /projects`), сессии проекта с признаком занятости (`GET /sessions?project_id=...`),
-  создание сессии в выбранном проекте с агентом и моделью (`POST /sessions`), история
-  сообщений (`GET /sessions/{id}/messages`), отправка сообщения (`POST /sessions/{id}/prompt`),
-  прерывание ответа (`POST /sessions/{id}/interrupt`), смена агента/модели
-  (`POST /sessions/{id}/settings`), списки агентов и моделей (`GET /agents`, `GET /models`) и
-  поток событий SSE (`GET /events`). Веб-раздел показывает проекты и сессии, создаёт сессию,
-  ведёт чат с потоковым ответом, выбором агента/модели и индикацией занятости, а при обрыве
-  SSE переподключается и догружает историю; чужой экземпляр недоступен, пароль не логируется.
+  (`GET /projects`), сессии проекта с признаком занятости и подписки устройства
+  (`GET /sessions?project_id=...`), создание сессии в выбранном проекте с агентом и моделью
+  (`POST /sessions`), история сообщений (`GET /sessions/{id}/messages`), отправка сообщения
+  (`POST /sessions/{id}/prompt`), прерывание ответа (`POST /sessions/{id}/interrupt`), смена
+  агента/модели (`POST /sessions/{id}/settings`), списки агентов и моделей (`GET /agents`,
+  `GET /models`) и поток событий SSE (`GET /events`). Веб-раздел показывает проекты и сессии,
+  создаёт сессию, ведёт чат с потоковым ответом, выбором агента/модели, индикацией занятости и
+  переключателем «Следить за сессией», а при обрыве SSE переподключается и догружает историю;
+  чужой экземпляр недоступен, пароль не логируется.
+- Подписки на сессии OpenCode (`opencode_reply`): `GET /api/v1/opencode/subscriptions` —
+  подписки текущего устройства; `PUT /api/v1/opencode/sessions/{id}/subscription` и
+  `DELETE /api/v1/opencode/sessions/{id}/subscription` — подписка/отписка устройства на
+  сессию (cookie-запросу нужен `X-CSRF-Token`, изменения пишутся в аудит). Фоновый наблюдатель
+  слушает поток событий экземпляра пользователя и по завершении ответа ассистента
+  (`session.execution.succeeded`/`failed`/`interrupted`) публикует уведомление только
+  подписанным устройствам через `NotificationService`/`DeviceHub` с учётом категории
+  `opencode_reply`, тихих часов и дедупликации; сообщения пользователя уведомлений не создают.
+- Тестовый WS-клиент: `cd server && uv run python -m whisperrig.ws_client --url
+  ws://127.0.0.1:8787/api/v1/ws --token-file <файл-с-токеном> [--last-event-id N]
+  [--max-messages N] [--reconnect]`. Отвечает на `ping` сообщением `pong`, печатает
+  сообщения и запоминает id последнего уведомления для переподключения.
 
 Авторизация: cookie для веба или `Authorization: Bearer <token>` для Android. Для
-cookie-запросов, меняющих состояние (`logout`, `POST`-действия, `DELETE`), обязателен заголовок
+cookie-запросов, меняющих состояние (`logout`, `DELETE`), обязателен заголовок
 `X-CSRF-Token` со значением cookie `whisperrig_csrf`. После `login_max_attempts` неудачных
 попыток входа пользователь временно блокируется (`Retry-After`). Ошибки возвращаются в
 едином формате `{"error": {"code": "...", "message": "..."}}`.

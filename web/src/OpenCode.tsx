@@ -11,6 +11,8 @@ import {
   fetchOpenCodeSessions,
   interruptOpenCode,
   sendOpenCodePrompt,
+  subscribeOpenCodeSession,
+  unsubscribeOpenCodeSession,
   updateOpenCodeSession,
 } from './opencode'
 import type {
@@ -114,6 +116,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
   const [creating, setCreating] = useState(false)
   const [sending, setSending] = useState(false)
   const [interrupting, setInterrupting] = useState(false)
+  const [subscribing, setSubscribing] = useState(false)
   const [connection, setConnection] = useState<ConnectionState>('connecting')
 
   const projectIdRef = useRef('')
@@ -128,6 +131,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
   const currentProject = projects.find((project) => project.id === projectId) ?? null
   const busy = currentSession?.busy ?? false
   const currentSessionAgent = currentSession?.agent ?? null
+  const currentSubscribed = currentSession?.subscribed ?? false
 
   const loadProjectSessions = useCallback(
     async (targetProject: string, selectFirst: boolean) => {
@@ -483,6 +487,36 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
     }
   }
 
+  async function handleToggleSubscription() {
+    if (!sessionId || !currentSession || subscribing) return
+    const targetSession = sessionId
+    const next = !currentSubscribed
+    setSubscribing(true)
+    setActionError('')
+    try {
+      if (next) {
+        await subscribeOpenCodeSession(targetSession)
+      } else {
+        await unsubscribeOpenCodeSession(targetSession)
+      }
+      setSessions((prev) =>
+        prev.map((item) =>
+          item.id === targetSession ? { ...item, subscribed: next } : item,
+        ),
+      )
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        onUnauthorized()
+      } else {
+        setActionError(
+          err instanceof Error ? err.message : 'Не удалось изменить отслеживание сессии',
+        )
+      }
+    } finally {
+      setSubscribing(false)
+    }
+  }
+
   async function handleAgentChange(value: string) {
     if (!sessionId || !currentSession || !value) return
     if (value === (currentSession.agent ?? '')) return
@@ -671,6 +705,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
                           <span>{sessionTitle(session)}</span>
                           <small>
                             {session.id}
+                            {session.subscribed ? ' · слежу' : ''}
                             {session.busy ? ' · идёт ответ' : ''}
                             {session.updated ? ` · ${formatTimestamp(session.updated)}` : ''}
                           </small>
@@ -724,6 +759,19 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
                             ? 'переподключение…'
                             : 'подключение…'}
                       </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={currentSubscribed}
+                        className={`oc-watch${currentSubscribed ? ' oc-watch--on' : ''}`}
+                        onClick={() => void handleToggleSubscription()}
+                        disabled={subscribing}
+                      >
+                        <span className="oc-watch__track" aria-hidden="true">
+                          <span className="oc-watch__thumb" />
+                        </span>
+                        <span>Следить за сессией</span>
+                      </button>
                       <span className={`oc-badge ${busy ? 'oc-badge--accent' : 'oc-badge--off'}`}>
                         {busy ? 'Идёт ответ' : 'Свободна'}
                       </span>

@@ -36,6 +36,7 @@ export type OcSession = {
   updated: number | null
   busy: boolean
   outcome: string | null
+  subscribed?: boolean
 }
 
 export type OcMessage = {
@@ -135,6 +136,20 @@ export async function updateOpenCodeSession(
   await apiFetch<{ ok: boolean }>(
     `/api/v1/opencode/sessions/${encodeURIComponent(sessionId)}/settings`,
     { method: 'POST', body: JSON.stringify(settings) },
+  )
+}
+
+export async function subscribeOpenCodeSession(sessionId: string): Promise<void> {
+  await apiFetch<{ subscribed: boolean }>(
+    `/api/v1/opencode/sessions/${encodeURIComponent(sessionId)}/subscription`,
+    { method: 'PUT' },
+  )
+}
+
+export async function unsubscribeOpenCodeSession(sessionId: string): Promise<void> {
+  await apiFetch<{ subscribed: boolean }>(
+    `/api/v1/opencode/sessions/${encodeURIComponent(sessionId)}/subscription`,
+    { method: 'DELETE' },
   )
 }
 

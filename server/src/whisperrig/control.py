@@ -1,0 +1,168 @@
+"""Исполнение разрешённых действий сервера: сервисы systemd, логи, уборка, перезагрузка."""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .cleanup import cleanup_trash, format_size_ru, outcome_details
+from .inspector import CommandResult, run_command
+
+logger = logging.getLogger(__name__)
+
+ALLOWED_UNITS: dict[str, str] = {
+    "youtrack-dispatcher": "Диспетчер YouTrack",
+    "jarvis-voice": "Джарвис",
+    "opencode-server": "Экземпляр OpenCode (alice)",
+    "opencode-server-bob": "Экземпляр OpenCode (bob)",
+    "opentunnel-default": "OpenTunnel",
+}
+SERVICE_ACTIONS = ("start", "stop", "restart")
+SERVICE_ACTION_LABELS = {
+    "start": "Запустить",
+    "stop": "Остановить",
+    "restart": "Перезапустить",
+}
+MAX_LOG_LINES = 1000
+REBOOT_DELAY_SECONDS = 12
+
+
+@dataclass(frozen=True)
+class ControlResult:
+    ok: bool
+    message: str
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+class ServiceControl:
+    """Фиксированные команды без произвольного shell: только whitelisted-юниты."""
+
+    def __init__(
+        self,
+        *,
+        run: Callable[..., CommandResult] = run_command,
+        home: Path | None = None,
+        tmp_root: Path | None = None,
+        clock: Callable[[], float] = time.time,
+        has_pnpm: bool | None = None,
+    ) -> None:
+        self._run = run
+        self._home = home
+        self._tmp_root = tmp_root
+        self._clock = clock
+        self._has_pnpm = has_pnpm
+
+    @staticmethod
+    def _detail(result: CommandResult) -> str:
+        text = (result.stderr or "").strip() or (result.stdout or "").strip()
+        if not text:
+            return f"код {result.returncode}"
+        return text.splitlines()[-1][:300]
+
+    def service(self, action: str, unit: str) -> ControlResult:
+        if action not in SERVICE_ACTIONS:
+            raise ValueError("Недопустимое действие над сервисом")
+        if unit not in ALLOWED_UNITS:
+            raise ValueError("Сервис не входит в белый список")
+        try:
+            result = self._run(["systemctl", "--user", action, f"{unit}.service"], timeout=30)
+        except Exception as exc:  # noqa: BLE001 - systemctl может отсутствовать
+            logger.warning("Действие %s над %s: %s", action, unit, type(exc).__name__)
+            return ControlResult(
+                False,
+                "Не удалось выполнить команду systemctl",
+                {"unit": unit, "service_action": action},
+            )
+        if result.returncode != 0:
+            return ControlResult(
+                False,
+                f"Не удалось выполнить действие: {self._detail(result)}",
+                {"unit": unit, "service_action": action, "returncode": result.returncode},
+            )
+        past = {"start": "Сервис запущен", "stop": "Сервис остановлен", "restart": "Сервис перезапущен"}
+        return ControlResult(
+            True,
+            f"{past[action]}: {ALLOWED_UNITS[unit]}",
+            {"unit": unit, "service_action": action},
+        )
+
+    def logs(self, unit: str, lines: int) -> dict[str, Any]:
+        if unit not in ALLOWED_UNITS:
+            raise ValueError("Сервис не входит в белый список")
+        if not 1 <= lines <= MAX_LOG_LINES:
+            raise ValueError("Некорректное число строк логов")
+        args = [
+            "journalctl",
+            "--user",
+            "-u",
+            f"{unit}.service",
+            "-n",
+            str(lines),
+            "--no-pager",
+            "-o",
+            "short-iso",
+        ]
+        try:
+            result = self._run(args, timeout=10)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Чтение логов %s: %s", unit, type(exc).__name__)
+            return {"unit": unit, "lines": [], "error": "Не удалось выполнить journalctl"}
+        if result.returncode != 0:
+            return {"unit": unit, "lines": [], "error": f"journalctl: {self._detail(result)}"}
+        return {
+            "unit": unit,
+            "lines": [line for line in result.stdout.splitlines()],
+            "error": None,
+        }
+
+    def cleanup(self) -> ControlResult:
+        home = self._home if self._home is not None else Path.home()
+        tmp_root = self._tmp_root if self._tmp_root is not None else Path("/tmp")
+        try:
+            outcome = cleanup_trash(
+                home=home,
+                tmp_root=tmp_root,
+                now=self._clock(),
+                run=self._run,
+                has_pnpm=self._has_pnpm,
+            )
+        except Exception:  # noqa: BLE001 - неожиданная ошибка уборки
+            logger.exception("Уборка мусора завершилась ошибкой")
+            return ControlResult(False, "Не удалось выполнить уборку мусора", {})
+        message = f"Очищено: {format_size_ru(outcome.freed_bytes)}"
+        if outcome.errors:
+            message += f" (замечаний: {len(outcome.errors)})"
+        return ControlResult(True, message, outcome_details(outcome))
+
+    def reboot(self) -> ControlResult:
+        unit = f"whisperrig-reboot-{int(self._clock())}"
+        args = [
+            "systemd-run",
+            "--user",
+            f"--on-active={REBOOT_DELAY_SECONDS}",
+            "--collect",
+            f"--unit={unit}",
+            "/usr/bin/systemctl",
+            "--no-block",
+            "reboot",
+        ]
+        try:
+            result = self._run(args, timeout=5)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Планирование перезагрузки: %s", type(exc).__name__)
+            return ControlResult(False, "Не удалось запланировать перезагрузку сервера", {})
+        if result.returncode != 0:
+            return ControlResult(
+                False,
+                f"Не удалось запланировать перезагрузку: {self._detail(result)}",
+                {"returncode": result.returncode},
+            )
+        return ControlResult(
+            True,
+            f"Перезагрузка запланирована через {REBOOT_DELAY_SECONDS} секунд",
+            {"delay_seconds": REBOOT_DELAY_SECONDS},
+        )

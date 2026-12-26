@@ -1,22 +1,42 @@
+import asyncio
+import contextlib
 import json
 import logging
 import re
+import time
 from collections.abc import Callable
+from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from argon2 import PasswordHasher
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
+from .actions import ActionError, ActionRegistry
 from .auth import AuthService, SessionContext
 from .config import Settings, settings_from_path
+from .control import ServiceControl
+from .dashboard import DashboardService
 from .db import Database
+from .dispatcher import DispatcherService
+from .docker import DockerControl
+from .inspector import SystemInspector
+from .notifications import (
+    DeviceConnection,
+    DeviceHub,
+    NotificationError,
+    NotificationService,
+    notification_message,
+)
 from .opencode import RELAY_EVENT_TYPES, OpenCodeClient, OpenCodeError, build_opencode_client
+from .session_watch import SessionWatcher
 from .throttle import LoginThrottle
 
 logger = logging.getLogger(__name__)
@@ -47,6 +67,29 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
     device_name: str | None = Field(default=None, max_length=80)
     client: Literal["web", "android"] = "web"
+
+
+class ActionRequestBody(BaseModel):
+    action: str = Field(min_length=1, max_length=64)
+    unit: str | None = Field(default=None, max_length=64)
+    container: str | None = Field(default=None, max_length=128)
+
+
+class ActionConfirmBody(BaseModel):
+    confirmation_id: str = Field(min_length=1, max_length=128)
+    word: str | None = Field(default=None, max_length=64)
+
+
+class QuietHoursBody(BaseModel):
+    enabled: bool
+    start: str = Field(max_length=16)
+    end: str = Field(max_length=16)
+
+
+class NotificationSettingsBody(BaseModel):
+    scope: Literal["user", "device"] = "user"
+    categories: dict[str, bool] | None = None
+    quiet_hours: QuietHoursBody | None = None
 
 
 class OpenCodeModelRef(BaseModel):
@@ -93,10 +136,29 @@ def _default_opencode_factory(settings: Settings) -> Callable[[str], OpenCodeCli
     return factory
 
 
+def _ws_token(websocket: WebSocket) -> str | None:
+    authorization = websocket.headers.get("authorization")
+    if authorization is not None:
+        scheme, _, value = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not value.strip():
+            return None
+        return value.strip()
+    cookie = websocket.cookies.get(COOKIE_SESSION)
+    if cookie:
+        return cookie
+    return None
+
+
 def create_app(
     settings: Settings | None = None,
     *,
     password_hasher: PasswordHasher | None = None,
+    dashboard: DashboardService | None = None,
+    control: Any | None = None,
+    docker: Any | None = None,
+    dispatcher: Any | None = None,
+    action_clock: Callable[[], float] | None = None,
+    notification_clock: Callable[[], datetime] | None = None,
     opencode_factory: Callable[[str], OpenCodeClient] | None = None,
 ) -> FastAPI:
     settings = settings or settings_from_path()
@@ -109,18 +171,68 @@ def create_app(
         settings.login_lockout_seconds,
     )
 
+    async def _notification_monitor() -> None:
+        interval = settings.notifications_interval_seconds
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                snapshot = await run_in_threadpool(app.state.dashboard.snapshot)
+                await run_in_threadpool(app.state.notifications.evaluate_snapshot, snapshot)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Ошибка наблюдателя уведомлений")
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        monitor_task: asyncio.Task[None] | None = None
+        if settings.notifications_interval_seconds > 0:
+            monitor_task = asyncio.create_task(_notification_monitor())
+        app.state.watcher.resume_existing()
+        try:
+            yield
+        finally:
+            app.state.watcher.stop()
+            if monitor_task is not None:
+                monitor_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await monitor_task
+
     app = FastAPI(
         title="WhisperRig",
         version=__version__,
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
+        lifespan=lifespan,
     )
     app.state.settings = settings
     app.state.db = db
     app.state.auth = auth
     app.state.throttle = throttle
+    app.state.dashboard = dashboard or DashboardService(SystemInspector())
+    app.state.control = control or ServiceControl()
+    app.state.docker = docker or DockerControl()
+    app.state.dispatcher = dispatcher or DispatcherService()
+    app.state.hub = DeviceHub()
+    app.state.notifications = NotificationService(db, clock=notification_clock)
+    app.state.notifications.set_wake(app.state.hub.wake_device)
+    app.state.actions = ActionRegistry(
+        app.state.control,
+        auth,
+        docker=app.state.docker,
+        dispatcher=app.state.dispatcher,
+        ttl_seconds=settings.action_confirm_ttl_seconds,
+        clock=action_clock or time.time,
+    )
     app.state.opencode_factory = opencode_factory or _default_opencode_factory(settings)
+    app.state.watcher = SessionWatcher(
+        db,
+        app.state.notifications,
+        client_factory=app.state.opencode_factory,
+        retry_seconds=settings.opencode_watch_retry_seconds,
+        clock=notification_clock,
+    )
 
     def _set_web_cookies(response: Response, token: str, csrf_token: str) -> None:
         max_age = settings.session_max_age_seconds
@@ -190,6 +302,14 @@ def create_app(
     @app.exception_handler(ApiError)
     async def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
         return _error_response(exc.status_code, exc.code, exc.message, exc.headers)
+
+    @app.exception_handler(ActionError)
+    async def action_error_handler(_request: Request, exc: ActionError) -> JSONResponse:
+        return _error_response(exc.status_code, exc.code, exc.message)
+
+    @app.exception_handler(NotificationError)
+    async def notification_error_handler(_request: Request, exc: NotificationError) -> JSONResponse:
+        return _error_response(exc.status_code, exc.code, exc.message)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(_request: Request, _exc: RequestValidationError) -> JSONResponse:
@@ -308,6 +428,230 @@ def create_app(
             _clear_web_cookies(response)
         return response
 
+    @app.get("/api/v1/dashboard")
+    def dashboard(_ctx: AuthDep) -> dict[str, Any]:
+        return app.state.dashboard.snapshot()
+
+    @app.get("/api/v1/settings/notifications")
+    def get_notification_settings(ctx: AuthDep) -> dict[str, Any]:
+        return app.state.notifications.get_settings(ctx.user["id"], ctx.device["id"])
+
+    @app.put("/api/v1/settings/notifications")
+    def update_notification_settings(
+        payload: NotificationSettingsBody,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        quiet = payload.quiet_hours.model_dump() if payload.quiet_hours is not None else None
+        result = app.state.notifications.update_settings(
+            ctx.user["id"],
+            ctx.device["id"],
+            scope=payload.scope,
+            categories=payload.categories,
+            quiet_hours=quiet,
+        )
+        auth.log_audit(
+            "notification_settings_changed",
+            user_id=ctx.user["id"],
+            username=ctx.user["username"],
+            remote_addr=_client_ip(request),
+            details={
+                "scope": payload.scope,
+                "categories": sorted(payload.categories) if payload.categories else [],
+                "quiet_hours": quiet is not None,
+            },
+        )
+        return result
+
+    @app.get("/api/v1/notifications")
+    def list_notifications(ctx: AuthDep, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+        items = app.state.notifications.history(ctx.device["id"], limit)
+        return {"items": items, "last_event_id": items[0]["id"] if items else None}
+
+    @app.get("/api/v1/server/actions")
+    def server_action_catalog(_ctx: AuthDep) -> dict[str, Any]:
+        return app.state.actions.catalog()
+
+    @app.post("/api/v1/server/actions/request")
+    def server_action_request(payload: ActionRequestBody, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        return app.state.actions.request(
+            ctx,
+            payload.action,
+            payload.unit,
+            payload.container,
+            remote_addr=_client_ip(request),
+        )
+
+    @app.post("/api/v1/server/actions/confirm")
+    def server_action_confirm(payload: ActionConfirmBody, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        return app.state.actions.confirm(
+            ctx, payload.confirmation_id, payload.word, remote_addr=_client_ip(request)
+        )
+
+    @app.get("/api/v1/server/logs")
+    def server_logs(
+        ctx: AuthDep,
+        request: Request,
+        unit: str = Query(min_length=1, max_length=64),
+        lines: int = Query(default=200, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        return app.state.actions.read_logs(ctx, unit, lines, remote_addr=_client_ip(request))
+
+    @app.get("/api/v1/docker/containers")
+    def docker_containers(_ctx: AuthDep) -> dict[str, Any]:
+        return app.state.docker.containers()
+
+    @app.get("/api/v1/docker/logs")
+    def docker_logs(
+        ctx: AuthDep,
+        request: Request,
+        container: str = Query(min_length=1, max_length=128),
+        lines: int = Query(default=200, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        return app.state.actions.read_docker_logs(ctx, container, lines, remote_addr=_client_ip(request))
+
+    @app.get("/api/v1/server/audit")
+    def server_audit(_ctx: AuthDep, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+        return {"items": app.state.actions.audit_items(limit)}
+
+    @app.get("/api/v1/dispatcher/status")
+    def dispatcher_status(_ctx: AuthDep) -> dict[str, Any]:
+        return app.state.dispatcher.status()
+
+    @app.get("/api/v1/dispatcher/logs")
+    def dispatcher_logs(
+        _ctx: AuthDep,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        return app.state.dispatcher.logs(limit)
+
+    @app.get("/api/v1/dispatcher/log")
+    def dispatcher_log(
+        ctx: AuthDep,
+        request: Request,
+        name: str = Query(min_length=1, max_length=200),
+        lines: int = Query(default=200, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        return app.state.actions.read_dispatcher_log(ctx, name, lines, remote_addr=_client_ip(request))
+
+    @app.websocket("/api/v1/ws")
+    async def ws_dashboard(websocket: WebSocket) -> None:
+        token = _ws_token(websocket)
+        ctx = auth.authenticate_token(token) if token else None
+        if ctx is None:
+            await websocket.accept()
+            await websocket.close(code=4401, reason="unauthorized")
+            return
+        raw_last = websocket.query_params.get("last_event_id")
+        cursor: int | None = None
+        if raw_last:
+            if not raw_last.isdigit():
+                await websocket.accept()
+                await websocket.close(code=4400, reason="invalid last_event_id")
+                return
+            cursor = int(raw_last)
+        await websocket.accept()
+        dashboard_service = app.state.dashboard
+        notifications_service = app.state.notifications
+        hub = app.state.hub
+        interval = settings.dashboard_interval_seconds
+        heartbeat = settings.ws_heartbeat_seconds
+        client_timeout = settings.ws_client_timeout_seconds
+        loop = asyncio.get_running_loop()
+        connection = DeviceConnection(ctx.device["id"], loop)
+        hub.register(connection)
+        last_update = float("-inf")
+        last_ping = loop.time()
+        last_seen = loop.time()
+        receiver = asyncio.create_task(websocket.receive_text())
+        wake_waiter = asyncio.create_task(connection.queue.get())
+
+        async def deliver_pending() -> None:
+            nonlocal cursor
+            pending = await run_in_threadpool(
+                notifications_service.pending_deliveries, ctx.device["id"], cursor
+            )
+            for item in pending:
+                await websocket.send_json(notification_message(item))
+                await run_in_threadpool(notifications_service.mark_delivered, item["id"], ctx.device["id"])
+                if cursor is None or item["id"] > cursor:
+                    cursor = item["id"]
+
+        try:
+            await deliver_pending()
+            while True:
+                if not connection.queue.empty():
+                    while not connection.queue.empty():
+                        connection.queue.get_nowait()
+                    await deliver_pending()
+                now = loop.time()
+                if now - last_update >= interval:
+                    try:
+                        data = await run_in_threadpool(dashboard_service.snapshot)
+                    except Exception:
+                        logger.exception("Ошибка сбора данных дашборда")
+                        await websocket.send_json(
+                            {"type": "error", "message": "Не удалось собрать данные дашборда"}
+                        )
+                    else:
+                        await websocket.send_json({"type": "dashboard", "data": data})
+                    last_update = loop.time()
+                if loop.time() - last_ping >= heartbeat:
+                    await websocket.send_json({"type": "ping", "ts": int(time.time() * 1000)})
+                    last_ping = loop.time()
+                now = loop.time()
+                if now - last_seen >= client_timeout:
+                    await websocket.close(code=4408, reason="heartbeat timeout")
+                    return
+                deadline = min(
+                    last_update + interval,
+                    last_ping + heartbeat,
+                    last_seen + client_timeout,
+                )
+                wait = max(0.01, deadline - loop.time())
+                done, _pending = await asyncio.wait(
+                    {receiver, wake_waiter},
+                    timeout=wait,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if not done:
+                    continue
+                if wake_waiter in done:
+                    while not connection.queue.empty():
+                        connection.queue.get_nowait()
+                    wake_waiter = asyncio.create_task(connection.queue.get())
+                    await deliver_pending()
+                if receiver in done:
+                    try:
+                        message = receiver.result()
+                    except WebSocketDisconnect:
+                        return
+                    receiver = asyncio.create_task(websocket.receive_text())
+                    last_seen = loop.time()
+                    try:
+                        payload = json.loads(message)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(payload, dict):
+                        continue
+                    if payload.get("type") == "ping":
+                        await websocket.send_json({"type": "pong", "ts": int(time.time() * 1000)})
+                    elif payload.get("type") == "pong":
+                        last_seen = loop.time()
+        except WebSocketDisconnect:
+            return
+        finally:
+            hub.unregister(connection)
+            for task in (receiver, wake_waiter):
+                if not task.done():
+                    task.cancel()
+            for task in (receiver, wake_waiter):
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+
     def _opencode_api_error(exc: OpenCodeError) -> ApiError:
         if exc.code == "not_found":
             return ApiError(404, "opencode_not_found", exc.message)
@@ -358,7 +702,15 @@ def create_app(
     ) -> dict[str, Any]:
         client = _opencode_client(ctx)
         selected = (project_id or "").strip() or None
-        return {"sessions": _oc(lambda: client.list_sessions(selected))}
+        sessions = _oc(lambda: client.list_sessions(selected))
+        subscribed = app.state.watcher.subscribed_session_ids(ctx.user["id"], ctx.device["id"])
+        return {
+            "sessions": [
+                {**item, "subscribed": item.get("id") in subscribed}
+                for item in sessions
+                if isinstance(item, dict)
+            ]
+        }
 
     @app.post("/api/v1/opencode/sessions", status_code=201)
     def opencode_create_session(
@@ -374,7 +726,7 @@ def create_app(
         model = _model_from_payload(payload.model) if payload.model is not None else None
         client = _opencode_client(ctx)
         session = _oc(lambda: client.create_session(project_id, agent=agent or None, model=model))
-        return {"session": session}
+        return {"session": {**session, "subscribed": False}}
 
     @app.get("/api/v1/opencode/sessions/{session_id}/messages")
     def opencode_messages(session_id: str, ctx: AuthDep) -> dict[str, Any]:
@@ -455,6 +807,39 @@ def create_app(
 
         headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
         return StreamingResponse(generate(), media_type="text/event-stream", headers=headers)
+
+    @app.get("/api/v1/opencode/subscriptions")
+    def opencode_subscriptions(ctx: AuthDep) -> dict[str, Any]:
+        return {"subscriptions": app.state.watcher.subscriptions_for_device(ctx.user["id"], ctx.device["id"])}
+
+    @app.put("/api/v1/opencode/sessions/{session_id}/subscription")
+    def opencode_subscribe_session(session_id: str, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        session_id = _require_session_id(session_id)
+        result = app.state.watcher.subscribe(ctx.user["id"], ctx.device["id"], session_id)
+        app.state.watcher.start_user(ctx.user["id"], ctx.user["username"])
+        auth.log_audit(
+            "opencode_session_subscribed",
+            user_id=ctx.user["id"],
+            username=ctx.user["username"],
+            remote_addr=_client_ip(request),
+            details={"session_id": session_id, "device_id": ctx.device["id"]},
+        )
+        return result
+
+    @app.delete("/api/v1/opencode/sessions/{session_id}/subscription")
+    def opencode_unsubscribe_session(session_id: str, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        session_id = _require_session_id(session_id)
+        removed = app.state.watcher.unsubscribe(ctx.user["id"], ctx.device["id"], session_id)
+        auth.log_audit(
+            "opencode_session_unsubscribed",
+            user_id=ctx.user["id"],
+            username=ctx.user["username"],
+            remote_addr=_client_ip(request),
+            details={"session_id": session_id, "device_id": ctx.device["id"], "removed": removed},
+        )
+        return {"session_id": session_id, "subscribed": False}
 
     @app.api_route(
         "/api/{rest:path}",

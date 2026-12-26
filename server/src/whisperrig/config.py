@@ -36,6 +36,12 @@ class Settings:
     login_max_attempts: int = 5
     login_window_seconds: int = 300
     login_lockout_seconds: int = 900
+    dashboard_interval_seconds: float = 2.0
+    ws_heartbeat_seconds: float = 20.0
+    ws_client_timeout_seconds: float = 60.0
+    notifications_interval_seconds: float = 15.0
+    action_confirm_ttl_seconds: float = 120.0
+    opencode_watch_retry_seconds: float = 5.0
     opencode_instances: dict[str, OpenCodeInstance] = field(
         default_factory=lambda: {
             name: OpenCodeInstance(cfg.service_file.expanduser(), cfg.port)
@@ -50,6 +56,15 @@ def _as_int(value: object, name: str, minimum: int, maximum: int | None = None) 
     if value < minimum or (maximum is not None and value > maximum):
         raise ValueError(f"Параметр {name} вне допустимого диапазона")
     return value
+
+
+def _as_float(value: object, name: str, minimum: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"Параметр {name} должен быть числом")
+    result = float(value)
+    if result < minimum:
+        raise ValueError(f"Параметр {name} вне допустимого диапазона")
+    return result
 
 
 def _path(value: object, default: Path, name: str) -> Path:
@@ -129,6 +144,26 @@ def settings_from_path(path: Path | None = None) -> Settings:
         login_max_attempts=_as_int(raw.get("login_max_attempts", 5), "login_max_attempts", 1, 100),
         login_window_seconds=_as_int(raw.get("login_window_seconds", 300), "login_window_seconds", 1),
         login_lockout_seconds=_as_int(raw.get("login_lockout_seconds", 900), "login_lockout_seconds", 1),
+        dashboard_interval_seconds=_as_float(
+            raw.get("dashboard_interval_seconds", 2.0), "dashboard_interval_seconds", 0.01
+        ),
+        ws_heartbeat_seconds=_as_float(raw.get("ws_heartbeat_seconds", 20.0), "ws_heartbeat_seconds", 0.01),
+        ws_client_timeout_seconds=_as_float(
+            raw.get("ws_client_timeout_seconds", 60.0), "ws_client_timeout_seconds", 0.01
+        ),
+        notifications_interval_seconds=_as_float(
+            raw.get("notifications_interval_seconds", 15.0),
+            "notifications_interval_seconds",
+            0.0,
+        ),
+        action_confirm_ttl_seconds=_as_float(
+            raw.get("action_confirm_ttl_seconds", 120.0), "action_confirm_ttl_seconds", 1.0
+        ),
+        opencode_watch_retry_seconds=_as_float(
+            raw.get("opencode_watch_retry_seconds", 5.0),
+            "opencode_watch_retry_seconds",
+            0.05,
+        ),
         opencode_instances=opencode_instances,
     )
 

@@ -1,0 +1,326 @@
+"""Сводка дашборда: плитки разделов и список проблем по данным SystemInspector."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .inspector import SystemInspector, now_iso
+
+
+def _service_index(services: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {item["unit"]: item for item in services.get("items", []) if item.get("unit")}
+
+
+def _service_error(service: dict[str, Any] | None, unit: str) -> str | None:
+    if service is None:
+        return f"Нет данных о сервисе {unit}"
+    if service.get("error"):
+        return str(service["error"])
+    if not service.get("active"):
+        return f"Сервис не активен ({service.get('state') or 'неизвестно'})"
+    return None
+
+
+class DashboardService:
+    def __init__(self, inspector: SystemInspector) -> None:
+        self.inspector = inspector
+
+    def snapshot(self) -> dict[str, Any]:
+        generated_at = now_iso()
+        metrics = self.inspector.metrics()
+        services = self.inspector.services()
+        docker = self.inspector.docker()
+        checks = self.inspector.checks(docker)
+        backup = self.inspector.backup()
+        usage = self.inspector.opencode_go()
+        dispatcher_state = self.inspector.dispatcher_status()
+        jarvis_state = self.inspector.jarvis_state()
+        by_unit = _service_index(services)
+        sections = {
+            "docker": self._docker_section(docker),
+            "dispatcher": self._dispatcher_section(by_unit.get("youtrack-dispatcher"), dispatcher_state),
+            "jarvis": self._jarvis_section(by_unit.get("jarvis-voice"), jarvis_state),
+            "opencode": self._opencode_section(by_unit),
+            "youtrack": self._youtrack_section(docker, checks),
+        }
+        problems = self._problems(
+            metrics=metrics,
+            services=services,
+            checks=checks,
+            docker=docker,
+            backup=backup,
+            usage=usage,
+            dispatcher_state=dispatcher_state,
+            jarvis_state=jarvis_state,
+        )
+        return {
+            "generated_at": generated_at,
+            "metrics": metrics,
+            "services": services,
+            "checks": checks,
+            "docker": docker,
+            "backup": backup,
+            "opencode_go": usage,
+            "sections": sections,
+            "problems": {"count": len(problems), "items": problems},
+        }
+
+    def _docker_section(self, docker: dict[str, Any]) -> dict[str, Any]:
+        if docker.get("error"):
+            return {"status": "error", "summary": "Docker недоступен", "error": docker["error"]}
+        summary = docker["summary"]
+        parts = [f"Контейнеров: {summary['total']}", f"запущено: {summary['running']}"]
+        if summary["stopped"]:
+            parts.append(f"остановлено: {summary['stopped']}")
+        if summary["unhealthy"]:
+            parts.append(f"unhealthy: {summary['unhealthy']}")
+        status = "error" if (summary["stopped"] or summary["unhealthy"]) else "ok"
+        return {"status": status, "summary": ", ".join(parts), "error": None}
+
+    def _dispatcher_section(self, service: dict[str, Any] | None, state: dict[str, Any]) -> dict[str, Any]:
+        errors: list[str] = []
+        service_error = _service_error(service, "youtrack-dispatcher")
+        if service_error:
+            errors.append(service_error)
+        if state.get("error"):
+            errors.append(str(state["error"]))
+        active_jobs = state.get("active_jobs") or []
+        last_job = state.get("last_job")
+        error_count = int(state.get("error_count") or 0)
+        network_error_count = int(state.get("network_error_count") or 0)
+        consecutive = int(state.get("consecutive_poll_failures") or 0)
+        last_error = state.get("last_error") if isinstance(state.get("last_error"), dict) else None
+        last_network_error = (
+            state.get("last_network_error") if isinstance(state.get("last_network_error"), dict) else None
+        )
+        recent_errors = state.get("recent_errors") if isinstance(state.get("recent_errors"), list) else []
+        recent_network_errors = (
+            state.get("recent_network_errors") if isinstance(state.get("recent_network_errors"), list) else []
+        )
+        last_action = state.get("last_action") if isinstance(state.get("last_action"), dict) else None
+        recent_actions = state.get("recent_actions") if isinstance(state.get("recent_actions"), list) else []
+        parts = [f"Сервис: {service.get('state') if service and service.get('state') else '—'}"]
+        if active_jobs:
+            jobs = []
+            for job in active_jobs:
+                issue = job.get("issue") or "—"
+                role = job.get("role") or "—"
+                jobs.append(f"{issue} ({role})")
+            parts.append("В работе: " + ", ".join(jobs))
+        else:
+            parts.append("В работе: нет")
+        if isinstance(last_job, dict):
+            last_issue = last_job.get("issue") or "—"
+            last_role = last_job.get("role") or "—"
+            outcome = last_job.get("outcome") or "—"
+            parts.append(f"Последняя: {last_issue} ({last_role}, {outcome})")
+        if error_count:
+            parts.append(f"Ошибок: {error_count}")
+        if network_error_count:
+            parts.append(f"Сетевых сбоев: {network_error_count}")
+        if consecutive:
+            parts.append(f"Неудачных опросов подряд: {consecutive}")
+        if errors:
+            status = "error"
+        elif error_count or network_error_count or consecutive:
+            status = "warning"
+        else:
+            status = "ok"
+        return {
+            "status": status,
+            "summary": " · ".join(parts),
+            "error": "; ".join(errors) if errors else None,
+            "service_state": service.get("state") if service else None,
+            "active_jobs": active_jobs,
+            "last_job": last_job,
+            "error_count": error_count,
+            "last_error": last_error if last_error is not None else state.get("last_error"),
+            "last_poll_at": state.get("last_poll_at"),
+            "last_poll_ok_at": state.get("last_poll_ok_at"),
+            "last_poll_duration_ms": state.get("last_poll_duration_ms"),
+            "poll_interval_seconds": state.get("poll_interval_seconds"),
+            "last_project": state.get("last_project"),
+            "recent_errors": recent_errors,
+            "network_error_count": network_error_count,
+            "last_network_error": last_network_error,
+            "recent_network_errors": recent_network_errors,
+            "consecutive_poll_failures": consecutive,
+            "last_action": last_action,
+            "recent_actions": recent_actions,
+        }
+
+    def _jarvis_section(self, service: dict[str, Any] | None, state: dict[str, Any]) -> dict[str, Any]:
+        errors: list[str] = []
+        service_error = _service_error(service, "jarvis-voice")
+        if service_error:
+            errors.append(service_error)
+        if state.get("error"):
+            errors.append(str(state["error"]))
+        reminders_count = state.get("reminders_count")
+        alarm_enabled = state.get("alarm_enabled")
+        opencode_enabled = state.get("opencode_enabled")
+
+        def flag(value: bool | None) -> str:
+            if value is None:
+                return "—"
+            return "вкл" if value else "выкл"
+
+        parts = [
+            f"Сервис: {service.get('state') if service and service.get('state') else '—'}",
+            f"Напоминаний: {reminders_count if reminders_count is not None else '—'}",
+            f"Будильник: {flag(alarm_enabled)}",
+            f"OpenCode: {flag(opencode_enabled)}",
+        ]
+        return {
+            "status": "error" if errors else "ok",
+            "summary": " · ".join(parts),
+            "error": "; ".join(errors) if errors else None,
+            "reminders_count": reminders_count,
+            "alarm_enabled": alarm_enabled,
+            "opencode_enabled": opencode_enabled,
+        }
+
+    def _opencode_section(self, by_unit: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        instances: list[dict[str, Any]] = []
+        errors: list[str] = []
+        for user, unit in (("alice", "opencode-server"), ("bob", "opencode-server-bob")):
+            service = by_unit.get(unit)
+            service_error = _service_error(service, unit)
+            if service_error:
+                errors.append(f"{user}: {service_error}")
+            instances.append(
+                {
+                    "user": user,
+                    "unit": unit,
+                    "state": service.get("state") if service else None,
+                    "active": service.get("active") if service else None,
+                    "error": service_error,
+                }
+            )
+        summary = "Экземпляры OpenCode: " + ", ".join(
+            f"{item['user']} — {item['state'] or '—'}" for item in instances
+        )
+        return {
+            "status": "error" if errors else "ok",
+            "summary": summary,
+            "error": "; ".join(errors) if errors else None,
+            "instances": instances,
+        }
+
+    def _youtrack_section(self, docker: dict[str, Any], checks: dict[str, Any]) -> dict[str, Any]:
+        errors: list[str] = []
+        container: dict[str, Any] | None = None
+        if docker.get("error"):
+            errors.append(str(docker["error"]))
+        else:
+            container = next((item for item in docker["containers"] if item["name"] == "youtrack"), None)
+            if container is None:
+                errors.append("Контейнер youtrack не найден")
+            else:
+                if container["state"] != "running":
+                    errors.append(f"Контейнер youtrack: {container['state']}")
+                if container.get("health") == "unhealthy":
+                    errors.append("Контейнер youtrack: unhealthy")
+        check = next((item for item in checks["items"] if item["key"] == "youtrack"), None)
+        if check is None:
+            errors.append("Нет HTTP-проверки YouTrack")
+        elif not check["ok"]:
+            errors.append(f"HTTP-проверка YouTrack: {check['detail']}")
+        parts: list[str] = []
+        if container is not None:
+            parts.append(f"Контейнер: {container['state']}")
+        if check is not None:
+            parts.append(f"HTTP: {check['detail']}")
+        if not parts:
+            parts.append("нет данных")
+        return {
+            "status": "error" if errors else "ok",
+            "summary": " · ".join(parts),
+            "error": "; ".join(errors) if errors else None,
+        }
+
+    def _problems(
+        self,
+        *,
+        metrics: dict[str, Any],
+        services: dict[str, Any],
+        checks: dict[str, Any],
+        docker: dict[str, Any],
+        backup: dict[str, Any],
+        usage: dict[str, Any],
+        dispatcher_state: dict[str, Any],
+        jarvis_state: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        problems: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        def add(source: str, severity: str, text: str) -> None:
+            if text in seen:
+                return
+            seen.add(text)
+            problems.append({"source": source, "severity": severity, "text": text})
+
+        for error in metrics.get("errors", []):
+            add("server", "warning", str(error))
+
+        if services.get("error"):
+            add("services", "error", str(services["error"]))
+        for item in services.get("items", []):
+            if item.get("error") and not services.get("error"):
+                add("services", "error", f"Сервис {item['label']}: {item['error']}")
+            elif not item.get("active") and item.get("state"):
+                add(
+                    "services",
+                    "error",
+                    f"Сервис {item['label']} ({item['unit']}): {item['state']}",
+                )
+
+        for item in checks.get("items", []):
+            if item["key"] in {"app", "prometheus", "grafana", "postgresql", "youtrack"} and not item["ok"]:
+                add("checks", "error", f"{item['label']}: {item['detail']}")
+
+        if docker.get("error"):
+            add("docker", "error", str(docker["error"]))
+        else:
+            if not any(item["name"] == "youtrack" for item in docker.get("containers", [])):
+                add("docker", "error", "Контейнер youtrack не найден")
+            for container in docker.get("containers", []):
+                if container["state"] != "running":
+                    add("docker", "error", f"Контейнер {container['name']}: {container['state']}")
+                elif container.get("health") == "unhealthy":
+                    add("docker", "error", f"Контейнер {container['name']}: unhealthy")
+                elif container.get("health") == "starting":
+                    add("docker", "warning", f"Контейнер {container['name']}: health starting")
+
+        if backup.get("error"):
+            add("backup", "error", f"Бэкап: {backup['error']}")
+        elif backup.get("status") == "warning":
+            add("backup", "warning", f"Бэкап: последний дамп {backup.get('detail')}")
+        elif backup.get("status") == "error":
+            add("backup", "error", f"Бэкап: последний дамп {backup.get('detail')} (устарел)")
+
+        if usage.get("error"):
+            add("opencode_go", "warning", f"Подписка OpenCode Go: {usage['error']}")
+        for meter in usage.get("meters", []):
+            label = meter["label"]
+            if meter["exhausted"]:
+                add("opencode_go", "error", f"Лимит подписки OpenCode Go ({label}) исчерпан")
+            elif meter["used_percent"] >= 90:
+                add(
+                    "opencode_go",
+                    "warning",
+                    f"Лимит подписки OpenCode Go ({label}): использовано {meter['used_percent']}%",
+                )
+
+        if dispatcher_state.get("error"):
+            add("dispatcher", "error", f"Диспетчер: {dispatcher_state['error']}")
+        elif int(dispatcher_state.get("error_count") or 0) > 0:
+            add(
+                "dispatcher",
+                "warning",
+                f"Диспетчер: ошибок {dispatcher_state['error_count']}",
+            )
+        if jarvis_state.get("error"):
+            add("jarvis", "error", f"Джарвис: {jarvis_state['error']}")
+
+        return problems
