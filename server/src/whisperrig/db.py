@@ -66,6 +66,64 @@ MIGRATIONS: tuple[Migration, ...] = (
             """,
         ),
     ),
+    (
+        2,
+        (
+            """
+            CREATE TABLE notification_preferences (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                device_id INTEGER NOT NULL DEFAULT 0,
+                category TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, device_id, category)
+            )
+            """,
+            """
+            INSERT OR IGNORE INTO notification_preferences(user_id, device_id, category, enabled, updated_at)
+            SELECT user_id, 0, category, enabled, updated_at FROM notification_settings
+            """,
+            "DROP TABLE notification_settings",
+            """
+            CREATE TABLE notification_quiet_hours (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                device_id INTEGER NOT NULL DEFAULT 0,
+                enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+                start_minute INTEGER NOT NULL DEFAULT 1380 CHECK (start_minute BETWEEN 0 AND 1439),
+                end_minute INTEGER NOT NULL DEFAULT 480 CHECK (end_minute BETWEEN 0 AND 1439),
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, device_id)
+            )
+            """,
+            """
+            CREATE TABLE notification_events (
+                id INTEGER PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                category TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'alert' CHECK (kind IN ('alert', 'recovery')),
+                dedup_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                data TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                UNIQUE (user_id, category, dedup_key)
+            )
+            """,
+            "CREATE INDEX notification_events_user_idx ON notification_events(user_id, id)",
+            """
+            CREATE TABLE notification_deliveries (
+                event_id INTEGER NOT NULL REFERENCES notification_events(id) ON DELETE CASCADE,
+                device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+                status TEXT NOT NULL CHECK (status IN ('pending', 'delivered', 'suppressed')),
+                reason TEXT,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (event_id, device_id)
+            )
+            """,
+            "CREATE INDEX notification_deliveries_device_idx "
+            "ON notification_deliveries(device_id, status, event_id)",
+        ),
+    ),
 )
 
 

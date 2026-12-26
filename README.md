@@ -88,6 +88,21 @@ journalctl --user -u whisperrig.service -f
   PostgreSQL, YouTrack, Docker-контейнеры), Docker-контейнеры, бэкап PostgreSQL и лимит подписки
   OpenCode Go (только чтение), плитки разделов и список проблем. Недоступный источник отдаёт
   `error` и `null` вместо выдуманных значений.
+- `GET /api/v1/settings/notifications` — категории уведомлений и тихие часы для текущего
+  устройства (эффективные значения и источник `device`/`user`/`default`). Категории:
+  `opencode_reply` (ответ в отслеживаемой сессии OpenCode), `service` (падение/перезапуск
+  сервиса или контейнера), `dispatcher` (ошибка/сетевой обрыв диспетчера), `agent_job`
+  (упавший запуск агента), `backup` (пропущенный бэкап PostgreSQL), `subscription` (порог
+  лимита подписки OpenCode Go), `jarvis` (проблемы Джарвиса). Категории по умолчанию
+  включены, тихие часы по умолчанию выключены (интервал 23:00–08:00).
+- `PUT /api/v1/settings/notifications` — `{scope: "user"|"device", categories?: {ключ: bool},
+  quiet_hours?: {enabled, start: "ЧЧ:ММ", end: "ЧЧ:ММ"}}`; настройки пользователя
+  действуют на все его устройства, настройки устройства их переопределяют. Для cookie-сессии
+  нужен `X-CSRF-Token`; изменение пишется в аудит событием `notification_settings_changed`.
+- `GET /api/v1/notifications?limit=<1..200>` — журнал событий устройства: `id`, `category`,
+  `kind` (`alert`/`recovery`), `title`, `body`, `data`, `created_at`, `status`
+  (`pending`/`delivered`/`suppressed`), `reason` (`category_disabled`/`quiet_hours`) и
+  `delivered`; `last_event_id` — максимальный id события устройства.
 - `GET /api/v1/server/actions` — каталог разрешённых действий: юниты `youtrack-dispatcher`,
   `jarvis-voice`, `opencode-server`, `opencode-server-bob`, `opentunnel-default` (без
   `whisperrig`), старт/стоп/рестарт, старт/стоп/рестарт существующих Docker-контейнеров
@@ -122,12 +137,28 @@ journalctl --user -u whisperrig.service -f
 - `GET /api/v1/dispatcher/log?name=<имя>&lines=<1..1000>` — последние строки лога запуска;
   имя проверяется, path traversal и чужие файлы отклоняются с `log_not_allowed` и записью
   `logs_refused` в аудите.
-- `GET /api/v1/ws` — WebSocket обновлений дашборда (аутентификация cookie или
+- `GET /api/v1/ws` — WebSocket обновлений дашборда и уведомлений (аутентификация cookie или
   `Authorization: Bearer <token>`; токен в URL не принимается). Сервер присылает
   `{"type": "dashboard", "data": ...}` с интервалом `dashboard_interval_seconds`, heartbeat
   `{"type": "ping", "ts": ...}` (клиент отвечает `{"type": "pong"}`; можно слать
   `{"type": "ping"}` для ответа `pong`) и закрывает соединение кодом `4408` при отсутствии
-  ответа дольше `ws_client_timeout_seconds`; без аутентификации — код `4401`.
+  ответа дольше `ws_client_timeout_seconds`; без аутентификации — код `4401`, при
+  некорректном `last_event_id` — `4400`.
+  Уведомления приходят сообщениями `{"type": "notification", "id": ..., "category": ...,
+  "kind": "alert"|"recovery", "title": ..., "body": ..., "data": {...}, "created_at": ...}`.
+  Подключение с `?last_event_id=<id>` досылает пропущенные события устройства с большим id;
+  уже доставленные события и повторы с тем же ключом дедупликации не отправляются.
+  Наблюдатель уведомлений с интервалом `notifications_interval_seconds` (по умолчанию 15 с,
+  0 — выключен) сравнивает снимки дашборда и шлёт события о падении/восстановлении сервисов и
+  контейнеров, ошибках и сетевых обрывах диспетчера, упавших job агента, устаревшем бэкапе,
+  пороге лимита OpenCode Go и проблемах Джарвиса. Категория `opencode_reply` подготовлена для
+  WR-12 (`NotificationService.publish(...)`). Настройки хранятся в SQLite
+  (`notification_preferences`, `notification_quiet_hours`), журнал и доставки — в
+  `notification_events` и `notification_deliveries`.
+- Тестовый WS-клиент: `cd server && uv run python -m whisperrig.ws_client --url
+  ws://127.0.0.1:8787/api/v1/ws --token-file <файл-с-токеном> [--last-event-id N]
+  [--max-messages N] [--reconnect]`. Отвечает на `ping` сообщением `pong`, печатает
+  сообщения и запоминает id последнего уведомления для переподключения.
 
 Авторизация: cookie для веба или `Authorization: Bearer <token>` для Android. Для
 cookie-запросов, меняющих состояние (`logout`, `DELETE`), обязателен заголовок

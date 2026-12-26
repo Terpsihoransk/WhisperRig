@@ -4,6 +4,8 @@ import json
 import logging
 import time
 from collections.abc import Callable
+from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -25,6 +27,13 @@ from .db import Database
 from .dispatcher import DispatcherService
 from .docker import DockerControl
 from .inspector import SystemInspector
+from .notifications import (
+    DeviceConnection,
+    DeviceHub,
+    NotificationError,
+    NotificationService,
+    notification_message,
+)
 from .throttle import LoginThrottle
 
 logger = logging.getLogger(__name__)
@@ -67,6 +76,18 @@ class ActionConfirmBody(BaseModel):
     word: str | None = Field(default=None, max_length=64)
 
 
+class QuietHoursBody(BaseModel):
+    enabled: bool
+    start: str = Field(max_length=16)
+    end: str = Field(max_length=16)
+
+
+class NotificationSettingsBody(BaseModel):
+    scope: Literal["user", "device"] = "user"
+    categories: dict[str, bool] | None = None
+    quiet_hours: QuietHoursBody | None = None
+
+
 def _error_response(
     status_code: int, code: str, message: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
@@ -103,6 +124,7 @@ def create_app(
     docker: Any | None = None,
     dispatcher: Any | None = None,
     action_clock: Callable[[], float] | None = None,
+    notification_clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     settings = settings or settings_from_path()
     db = Database(settings.db_path)
@@ -114,12 +136,38 @@ def create_app(
         settings.login_lockout_seconds,
     )
 
+    async def _notification_monitor() -> None:
+        interval = settings.notifications_interval_seconds
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                snapshot = await run_in_threadpool(app.state.dashboard.snapshot)
+                await run_in_threadpool(app.state.notifications.evaluate_snapshot, snapshot)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Ошибка наблюдателя уведомлений")
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        monitor_task: asyncio.Task[None] | None = None
+        if settings.notifications_interval_seconds > 0:
+            monitor_task = asyncio.create_task(_notification_monitor())
+        try:
+            yield
+        finally:
+            if monitor_task is not None:
+                monitor_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await monitor_task
+
     app = FastAPI(
         title="WhisperRig",
         version=__version__,
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
+        lifespan=lifespan,
     )
     app.state.settings = settings
     app.state.db = db
@@ -129,6 +177,9 @@ def create_app(
     app.state.control = control or ServiceControl()
     app.state.docker = docker or DockerControl()
     app.state.dispatcher = dispatcher or DispatcherService()
+    app.state.hub = DeviceHub()
+    app.state.notifications = NotificationService(db, clock=notification_clock)
+    app.state.notifications.set_wake(app.state.hub.wake_device)
     app.state.actions = ActionRegistry(
         app.state.control,
         auth,
@@ -209,6 +260,10 @@ def create_app(
 
     @app.exception_handler(ActionError)
     async def action_error_handler(_request: Request, exc: ActionError) -> JSONResponse:
+        return _error_response(exc.status_code, exc.code, exc.message)
+
+    @app.exception_handler(NotificationError)
+    async def notification_error_handler(_request: Request, exc: NotificationError) -> JSONResponse:
         return _error_response(exc.status_code, exc.code, exc.message)
 
     @app.exception_handler(RequestValidationError)
@@ -332,6 +387,43 @@ def create_app(
     def dashboard(_ctx: AuthDep) -> dict[str, Any]:
         return app.state.dashboard.snapshot()
 
+    @app.get("/api/v1/settings/notifications")
+    def get_notification_settings(ctx: AuthDep) -> dict[str, Any]:
+        return app.state.notifications.get_settings(ctx.user["id"], ctx.device["id"])
+
+    @app.put("/api/v1/settings/notifications")
+    def update_notification_settings(
+        payload: NotificationSettingsBody,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        quiet = payload.quiet_hours.model_dump() if payload.quiet_hours is not None else None
+        result = app.state.notifications.update_settings(
+            ctx.user["id"],
+            ctx.device["id"],
+            scope=payload.scope,
+            categories=payload.categories,
+            quiet_hours=quiet,
+        )
+        auth.log_audit(
+            "notification_settings_changed",
+            user_id=ctx.user["id"],
+            username=ctx.user["username"],
+            remote_addr=_client_ip(request),
+            details={
+                "scope": payload.scope,
+                "categories": sorted(payload.categories) if payload.categories else [],
+                "quiet_hours": quiet is not None,
+            },
+        )
+        return result
+
+    @app.get("/api/v1/notifications")
+    def list_notifications(ctx: AuthDep, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+        items = app.state.notifications.history(ctx.device["id"], limit)
+        return {"items": items, "last_event_id": items[0]["id"] if items else None}
+
     @app.get("/api/v1/server/actions")
     def server_action_catalog(_ctx: AuthDep) -> dict[str, Any]:
         return app.state.actions.catalog()
@@ -408,18 +500,48 @@ def create_app(
             await websocket.accept()
             await websocket.close(code=4401, reason="unauthorized")
             return
+        raw_last = websocket.query_params.get("last_event_id")
+        cursor: int | None = None
+        if raw_last:
+            if not raw_last.isdigit():
+                await websocket.accept()
+                await websocket.close(code=4400, reason="invalid last_event_id")
+                return
+            cursor = int(raw_last)
         await websocket.accept()
         dashboard_service = app.state.dashboard
+        notifications_service = app.state.notifications
+        hub = app.state.hub
         interval = settings.dashboard_interval_seconds
         heartbeat = settings.ws_heartbeat_seconds
         client_timeout = settings.ws_client_timeout_seconds
         loop = asyncio.get_running_loop()
+        connection = DeviceConnection(ctx.device["id"], loop)
+        hub.register(connection)
         last_update = float("-inf")
         last_ping = loop.time()
         last_seen = loop.time()
         receiver = asyncio.create_task(websocket.receive_text())
+        wake_waiter = asyncio.create_task(connection.queue.get())
+
+        async def deliver_pending() -> None:
+            nonlocal cursor
+            pending = await run_in_threadpool(
+                notifications_service.pending_deliveries, ctx.device["id"], cursor
+            )
+            for item in pending:
+                await websocket.send_json(notification_message(item))
+                await run_in_threadpool(notifications_service.mark_delivered, item["id"], ctx.device["id"])
+                if cursor is None or item["id"] > cursor:
+                    cursor = item["id"]
+
         try:
+            await deliver_pending()
             while True:
+                if not connection.queue.empty():
+                    while not connection.queue.empty():
+                        connection.queue.get_nowait()
+                    await deliver_pending()
                 now = loop.time()
                 if now - last_update >= interval:
                     try:
@@ -445,32 +567,45 @@ def create_app(
                     last_seen + client_timeout,
                 )
                 wait = max(0.01, deadline - loop.time())
-                done, _ = await asyncio.wait({receiver}, timeout=wait)
+                done, _pending = await asyncio.wait(
+                    {receiver, wake_waiter},
+                    timeout=wait,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
                 if not done:
                     continue
-                try:
-                    message = receiver.result()
-                except WebSocketDisconnect:
-                    return
-                receiver = asyncio.create_task(websocket.receive_text())
-                last_seen = loop.time()
-                try:
-                    payload = json.loads(message)
-                except json.JSONDecodeError:
-                    continue
-                if not isinstance(payload, dict):
-                    continue
-                if payload.get("type") == "ping":
-                    await websocket.send_json({"type": "pong", "ts": int(time.time() * 1000)})
-                elif payload.get("type") == "pong":
+                if wake_waiter in done:
+                    while not connection.queue.empty():
+                        connection.queue.get_nowait()
+                    wake_waiter = asyncio.create_task(connection.queue.get())
+                    await deliver_pending()
+                if receiver in done:
+                    try:
+                        message = receiver.result()
+                    except WebSocketDisconnect:
+                        return
+                    receiver = asyncio.create_task(websocket.receive_text())
                     last_seen = loop.time()
+                    try:
+                        payload = json.loads(message)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(payload, dict):
+                        continue
+                    if payload.get("type") == "ping":
+                        await websocket.send_json({"type": "pong", "ts": int(time.time() * 1000)})
+                    elif payload.get("type") == "pong":
+                        last_seen = loop.time()
         except WebSocketDisconnect:
             return
         finally:
-            if not receiver.done():
-                receiver.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await receiver
+            hub.unregister(connection)
+            for task in (receiver, wake_waiter):
+                if not task.done():
+                    task.cancel()
+            for task in (receiver, wake_waiter):
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
 
     @app.api_route(
         "/api/{rest:path}",
