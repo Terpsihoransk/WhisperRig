@@ -125,3 +125,279 @@ button:disabled {
   border: 1px solid #2c3239;
   border-radius: 8px;
 }
+
+.dashboard-page {
+  width: min(100%, 1280px);
+  margin: 0 auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dashboard-page .card {
+  width: 100%;
+}
+
+.topbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.topbar p {
+  margin: 0;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.connection::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6c7086;
+}
+
+.connection-connected::before {
+  background: #a6e3a1;
+}
+
+.connection-disconnected::before {
+  background: #f38ba8;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.tile {
+  background: #1d2126;
+  border: 1px solid #2c3239;
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tile-wide {
+  grid-column: 1 / -1;
+}
+
+.tile-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tile h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.tile h3 {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #9aa3ad;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.summary {
+  margin: 0;
+}
+
+.tile-error {
+  margin: 0;
+  color: #ff8a80;
+  background: rgba(255, 138, 128, 0.1);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.88rem;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.badge-ok {
+  color: #a6e3a1;
+  background: rgba(166, 227, 161, 0.12);
+}
+
+.badge-warning {
+  color: #f9e2af;
+  background: rgba(249, 226, 175, 0.12);
+}
+
+.badge-error {
+  color: #f38ba8;
+  background: rgba(243, 139, 168, 0.12);
+}
+
+.badge-unknown {
+  color: #9aa3ad;
+  background: rgba(154, 163, 173, 0.12);
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.metric {
+  background: #171a1e;
+  border: 1px solid #262b31;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.metric-label {
+  color: #9aa3ad;
+  font-size: 0.78rem;
+}
+
+.metric-value {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.status-list,
+.problem-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.status-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.status-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.status-list li > .muted {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.status-bad .status-name {
+  color: #f38ba8;
+}
+
+.dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6c7086;
+}
+
+.dot-ok {
+  background: #a6e3a1;
+}
+
+.dot-warning {
+  background: #f9e2af;
+}
+
+.dot-error {
+  background: #f38ba8;
+}
+
+.problem {
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 0.88rem;
+}
+
+.problem-warning {
+  color: #f9e2af;
+  background: rgba(249, 226, 175, 0.12);
+}
+
+.problem-error {
+  color: #f38ba8;
+  background: rgba(243, 139, 168, 0.12);
+}
+
+.subgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.usage-exhausted {
+  color: #f38ba8;
+  font-size: 0.85rem;
+}
+
+.banner {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.banner-warning {
+  color: #f9e2af;
+  background: rgba(249, 226, 175, 0.12);
+}
+
+.banner-error {
+  color: #ff8a80;
+  background: rgba(255, 138, 128, 0.1);
+}
+
+@media (max-width: 640px) {
+  .dashboard-page {
+    padding: 12px;
+  }
+
+  .metrics-grid {
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  }
+}

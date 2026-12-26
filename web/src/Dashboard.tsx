@@ -1,0 +1,470 @@
+import type { ReactNode } from 'react'
+import type { Device, MeResponse } from './api'
+import {
+  flagText,
+  formatBytes,
+  formatMsTime,
+  formatNumber,
+  formatPercent,
+  formatTime,
+  formatUptime,
+  problemTileStatus,
+  serverTileStatus,
+} from './dashboard'
+import type { DashboardData, DispatcherJob, SectionStatus } from './dashboard'
+
+const TEMPERATURE_KEYS = ['cpu', 'gpu', 'nvme'] as const
+
+function statusText(status: SectionStatus): string {
+  switch (status) {
+    case 'ok':
+      return 'Норма'
+    case 'warning':
+      return 'Внимание'
+    case 'error':
+      return 'Ошибка'
+    default:
+      return 'Нет данных'
+  }
+}
+
+function jobValue(job: DispatcherJob, key: string): string {
+  const value = job[key]
+  return value === null || value === undefined ? '—' : String(value)
+}
+
+function Tile({
+  title,
+  status,
+  error,
+  className,
+  children,
+}: {
+  title: string
+  status: SectionStatus
+  error?: string | null
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <section className={`tile${className ? ` ${className}` : ''}`}>
+      <header className="tile-header">
+        <h2>{title}</h2>
+        <span className={`badge badge-${status}`}>{statusText(status)}</span>
+      </header>
+      {error && (
+        <p className="tile-error" role="alert">
+          {error}
+        </p>
+      )}
+      {children}
+    </section>
+  )
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="metric">
+      <span className="metric-label">{label}</span>
+      <span className="metric-value">{value}</span>
+    </div>
+  )
+}
+
+function DashboardTiles({ data }: { data: DashboardData }) {
+  const metrics = data.metrics
+  const temperatures = TEMPERATURE_KEYS.map((key) => ({ key, ...metrics.temperatures[key] }))
+
+  return (
+    <div className="tiles">
+      <Tile title="Сервер" status={serverTileStatus(data)} className="tile-wide" error={data.services.error}>
+        {metrics.errors.length > 0 && (
+          <ul className="problem-list">
+            {metrics.errors.map((item) => (
+              <li key={item} className="problem problem-warning">
+                {item}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="metrics-grid">
+          <Metric label="Uptime" value={formatUptime(metrics.uptime_seconds)} />
+          <Metric label="CPU" value={formatPercent(metrics.cpu_percent)} />
+          <Metric
+            label="Load average"
+            value={metrics.load_average ? metrics.load_average.map((v) => v.toFixed(2)).join(' ') : '—'}
+          />
+          <Metric
+            label="Частота"
+            value={metrics.cpu_freq_ghz === null ? '—' : `${metrics.cpu_freq_ghz.toFixed(2)} GHz`}
+          />
+          <Metric
+            label="GPU"
+            value={metrics.gpu_busy_percent === null ? '—' : `${metrics.gpu_busy_percent}%`}
+          />
+          <Metric
+            label="Память"
+            value={
+              metrics.memory
+                ? `${formatBytes(metrics.memory.used_bytes)} / ${formatBytes(metrics.memory.total_bytes)} (${formatPercent(metrics.memory.percent)})`
+                : '—'
+            }
+          />
+          <Metric
+            label="Swap"
+            value={
+              metrics.swap
+                ? `${formatBytes(metrics.swap.used_bytes)} / ${formatBytes(metrics.swap.total_bytes)} (${formatPercent(metrics.swap.percent)})`
+                : '—'
+            }
+          />
+          <Metric
+            label={`Диск ${metrics.disk?.mount ?? '/'}`}
+            value={
+              metrics.disk
+                ? `${formatPercent(metrics.disk.percent)} · свободно ${formatBytes(metrics.disk.free_bytes)}`
+                : '—'
+            }
+          />
+          {temperatures.map((item) => (
+            <Metric
+              key={item.key}
+              label={item.label}
+              value={item.celsius === null ? '—' : `${item.celsius.toFixed(1)}°C`}
+            />
+          ))}
+          {metrics.network.map((item) => (
+            <Metric
+              key={item.interface}
+              label={`Сеть ${item.interface}`}
+              value={`↓ ${formatNumber(item.rx_kib_per_s)} KiB/s · ↑ ${formatNumber(item.tx_kib_per_s)} KiB/s`}
+            />
+          ))}
+        </div>
+
+        <h3>Сервисы</h3>
+        {data.services.items.length === 0 ? (
+          <p className="muted">Нет данных о сервисах.</p>
+        ) : (
+          <ul className="status-list">
+            {data.services.items.map((item) => (
+              <li key={item.unit}>
+                <span className="status-name">{item.label}</span>
+                <span className="muted small">{item.error ?? item.state ?? '—'}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <h3>Проверки</h3>
+        <ul className="status-list">
+          {data.checks.items.map((item) => (
+            <li key={item.key} className={item.ok ? undefined : 'status-bad'}>
+              <span className="status-name">
+                <span className={`dot dot-${item.ok ? 'ok' : 'error'}`} />
+                {item.label}
+              </span>
+              <span className="muted small">{item.ok ? item.detail : (item.error ?? item.detail)}</span>
+            </li>
+          ))}
+        </ul>
+
+        <div className="subgrid">
+          <div>
+            <h3>Бэкап PostgreSQL</h3>
+            {data.backup.error ? (
+              <p className="tile-error" role="alert">
+                {data.backup.error}
+              </p>
+            ) : (
+              <p>
+                <span className={`badge badge-${data.backup.status}`}>
+                  {statusText(data.backup.status)}
+                </span>{' '}
+                {data.backup.detail ?? '—'}
+                {data.backup.latest_file && (
+                  <span className="muted small"> · {data.backup.latest_file}</span>
+                )}
+              </p>
+            )}
+          </div>
+          <div>
+            <h3>Подписка OpenCode Go</h3>
+            {data.opencode_go.error ? (
+              <p className="tile-error" role="alert">
+                {data.opencode_go.error}
+              </p>
+            ) : (
+              <>
+                <p className="small">
+                  {data.opencode_go.plan ?? 'OpenCode Go'}
+                  {data.opencode_go.note ? ` · ${data.opencode_go.note}` : ''}
+                </p>
+                <ul className="status-list">
+                  {data.opencode_go.meters.map((meter) => (
+                    <li key={meter.key}>
+                      <span className="status-name">{meter.label}</span>
+                      <span className={meter.exhausted ? 'usage-exhausted' : 'muted small'}>
+                        {meter.used_percent}% {meter.exhausted ? '(исчерпан)' : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </div>
+      </Tile>
+
+      <Tile title="Docker" status={data.sections.docker.status} error={data.docker.error}>
+        <p className="summary">{data.sections.docker.summary}</p>
+        {!data.docker.error &&
+          (data.docker.containers.length === 0 ? (
+            <p className="muted">Контейнеров нет.</p>
+          ) : (
+            <ul className="status-list">
+              {data.docker.containers.map((container) => (
+                <li key={container.name}>
+                  <span className="status-name">
+                    <span
+                      className={`dot dot-${
+                        container.state !== 'running' || container.health === 'unhealthy'
+                          ? 'error'
+                          : container.health === 'starting'
+                            ? 'warning'
+                            : 'ok'
+                      }`}
+                    />
+                    {container.name}
+                  </span>
+                  <span className="muted small">
+                    {container.health === 'unhealthy'
+                      ? 'unhealthy'
+                      : container.health === 'starting'
+                        ? 'starting'
+                        : container.health === 'healthy'
+                          ? 'healthy'
+                          : container.state}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ))}
+      </Tile>
+
+      <Tile
+        title="Диспетчер"
+        status={data.sections.dispatcher.status}
+        error={data.sections.dispatcher.error}
+      >
+        <p className="summary">{data.sections.dispatcher.summary}</p>
+        {data.sections.dispatcher.active_jobs.length > 0 && (
+          <ul className="status-list">
+            {data.sections.dispatcher.active_jobs.map((job, index) => (
+              <li key={`${jobValue(job, 'issue')}-${index}`}>
+                <span className="status-name">{jobValue(job, 'issue')}</span>
+                <span className="muted small">
+                  {jobValue(job, 'role')} · {jobValue(job, 'project')} · {jobValue(job, 'agent')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="muted small">
+          Ошибок: {data.sections.dispatcher.error_count}
+          {data.sections.dispatcher.last_poll_at !== null
+            ? ` · опрос: ${formatMsTime(data.sections.dispatcher.last_poll_at)}`
+            : ''}
+          {data.sections.dispatcher.last_error?.text
+            ? ` · ${data.sections.dispatcher.last_error.text}`
+            : ''}
+        </p>
+      </Tile>
+
+      <Tile title="Джарвис" status={data.sections.jarvis.status} error={data.sections.jarvis.error}>
+        <p className="summary">{data.sections.jarvis.summary}</p>
+        <ul className="status-list">
+          <li>
+            <span className="status-name">Напоминания</span>
+            <span className="muted small">{data.sections.jarvis.reminders_count ?? '—'}</span>
+          </li>
+          <li>
+            <span className="status-name">Будильник</span>
+            <span className="muted small">{flagText(data.sections.jarvis.alarm_enabled)}</span>
+          </li>
+          <li>
+            <span className="status-name">Поход в OpenCode</span>
+            <span className="muted small">{flagText(data.sections.jarvis.opencode_enabled)}</span>
+          </li>
+        </ul>
+      </Tile>
+
+      <Tile title="OpenCode" status={data.sections.opencode.status} error={data.sections.opencode.error}>
+        <p className="summary">{data.sections.opencode.summary}</p>
+        <ul className="status-list">
+          {data.sections.opencode.instances.map((instance) => (
+            <li key={instance.unit}>
+              <span className="status-name">
+                <span
+                  className={`dot dot-${
+                    instance.error ? 'error' : instance.active ? 'ok' : 'error'
+                  }`}
+                />
+                {instance.user}
+              </span>
+              <span className="muted small">{instance.error ?? instance.state ?? '—'}</span>
+            </li>
+          ))}
+        </ul>
+      </Tile>
+
+      <Tile title="YouTrack" status={data.sections.youtrack.status} error={data.sections.youtrack.error}>
+        <p className="summary">{data.sections.youtrack.summary}</p>
+      </Tile>
+
+      <Tile
+        title="Проблемы"
+        status={problemTileStatus(data)}
+        error={null}
+      >
+        {data.problems.items.length === 0 ? (
+          <p className="muted">Проблем нет.</p>
+        ) : (
+          <ul className="problem-list">
+            {data.problems.items.map((problem) => (
+              <li key={problem.text} className={`problem problem-${problem.severity}`}>
+                {problem.text}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Tile>
+    </div>
+  )
+}
+
+function deviceName(device: Device): string {
+  return device.current ? `${device.name} · это устройство` : device.name
+}
+
+export function Dashboard({
+  me,
+  devices,
+  busy,
+  error,
+  dashboard,
+  dashboardLoading,
+  dashboardError,
+  wsState,
+  onLogout,
+  onRevoke,
+  onRetry,
+}: {
+  me: MeResponse
+  devices: Device[]
+  busy: boolean
+  error: string
+  dashboard: DashboardData | null
+  dashboardLoading: boolean
+  dashboardError: string
+  wsState: 'connecting' | 'connected' | 'disconnected'
+  onLogout: () => void
+  onRevoke: (id: number) => void
+  onRetry: () => void
+}) {
+  return (
+    <main className="dashboard-page">
+      <header className="card topbar">
+        <div>
+          <h1>WhisperRig</h1>
+          <p className="muted">Пользователь: {me.user.username}</p>
+        </div>
+        <div className="topbar-actions">
+          <span className={`connection connection-${wsState}`}>
+            {wsState === 'connected'
+              ? 'Онлайн'
+              : wsState === 'connecting'
+                ? 'Подключение…'
+                : 'Нет соединения'}
+          </span>
+          {dashboard && <span className="muted small">Данные: {formatTime(dashboard.generated_at)}</span>}
+          <button type="button" className="secondary" onClick={onLogout} disabled={busy}>
+            Выйти
+          </button>
+        </div>
+      </header>
+
+      {wsState === 'disconnected' && (
+        <p className="banner banner-warning" role="status">
+          Соединение потеряно — данные могли устареть. Идёт переподключение…
+        </p>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {dashboardLoading && !dashboard ? (
+        <p className="muted">Загрузка данных дашборда…</p>
+      ) : dashboard ? (
+        <>
+          {dashboardError && (
+            <p className="banner banner-error" role="alert">
+              {dashboardError}
+            </p>
+          )}
+          <DashboardTiles data={dashboard} />
+        </>
+      ) : (
+        <section className="card">
+          <p className="error" role="alert">
+            {dashboardError || 'Не удалось загрузить данные дашборда'}
+          </p>
+          <button type="button" onClick={onRetry} disabled={busy}>
+            Повторить
+          </button>
+        </section>
+      )}
+
+      <section className="card">
+        <h2>Устройства</h2>
+        {devices.length === 0 ? (
+          <p className="muted">Активных устройств нет.</p>
+        ) : (
+          <ul className="devices">
+            {devices.map((device) => (
+              <li key={device.id}>
+                <div>
+                  <strong>{device.name}</strong>{' '}
+                  <span className="muted">
+                    {device.kind === 'web' ? 'Веб' : 'Android'}
+                    {device.current ? ' · это устройство' : ''}
+                  </span>
+                  <div className="muted small">
+                    Вход: {formatDeviceDate(device.created_at)} · Активность:{' '}
+                    {formatDeviceDate(device.last_seen_at)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => onRevoke(device.id)}
+                  disabled={busy}
+                  aria-label={`Отозвать ${deviceName(device)}`}
+                >
+                  Отозвать
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </main>
+  )
+}
+
+function formatDeviceDate(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('ru-RU')
+}
