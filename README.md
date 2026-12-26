@@ -88,6 +88,23 @@ journalctl --user -u whisperrig.service -f
   PostgreSQL, YouTrack, Docker-контейнеры), Docker-контейнеры, бэкап PostgreSQL и лимит подписки
   OpenCode Go (только чтение), плитки разделов и список проблем. Недоступный источник отдаёт
   `error` и `null` вместо выдуманных значений.
+- `GET /api/v1/server/actions` — каталог разрешённых действий: юниты `youtrack-dispatcher`,
+  `jarvis-voice`, `opencode-server`, `opencode-server-bob`, `opentunnel-default` (без
+  `whisperrig`), старт/стоп/рестарт, уборка мусора по белому списку `cleanup.py`,
+  отложенная перезагрузка (слово `ПЕРЕЗАГРУЗИТЬ`), TTL подтверждения.
+- `POST /api/v1/server/actions/request` — `{action, unit?}`: проверка белого списка и выдача
+  одноразового `confirmation_id` с TTL (`action_confirm_ttl_seconds`, по умолчанию 120 с).
+  Действие ещё не выполняется; запрос пишется в аудит.
+- `POST /api/v1/server/actions/confirm` — `{confirmation_id, word?}`: одноразовое выполнение
+  действия (привязано к пользователю; истёкший или чужой идентификатор отклоняется,
+  перезагрузка требует слово). Результат и отказы пишутся в `audit_log` с пользователем,
+  временем и исходом.
+- `GET /api/v1/server/logs?unit=<юнит>&lines=<1..1000>` — последние строки
+  `journalctl --user -u <юнит>.service` только для разрешённых юнитов; произвольный юнит
+  отклоняется с `unit_not_allowed` и записью в аудит.
+- `GET /api/v1/server/audit?limit=<1..200>` — журнал действий и отказов (по убыванию даты).
+  Для cookie-запросов `request`/`confirm` обязателен `X-CSRF-Token` (как для других изменяющих
+  запросов).
 - `GET /api/v1/ws` — WebSocket обновлений дашборда (аутентификация cookie или
   `Authorization: Bearer <token>`; токен в URL не принимается). Сервер присылает
   `{"type": "dashboard", "data": ...}` с интервалом `dashboard_interval_seconds`, heartbeat

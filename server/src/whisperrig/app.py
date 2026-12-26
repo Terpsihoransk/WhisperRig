@@ -3,11 +3,12 @@ import contextlib
 import json
 import logging
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from argon2 import PasswordHasher
-from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
@@ -15,8 +16,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
+from .actions import ActionError, ActionRegistry
 from .auth import AuthService, SessionContext
 from .config import Settings, settings_from_path
+from .control import ServiceControl
 from .dashboard import DashboardService
 from .db import Database
 from .inspector import SystemInspector
@@ -51,6 +54,16 @@ class LoginRequest(BaseModel):
     client: Literal["web", "android"] = "web"
 
 
+class ActionRequestBody(BaseModel):
+    action: str = Field(min_length=1, max_length=64)
+    unit: str | None = Field(default=None, max_length=64)
+
+
+class ActionConfirmBody(BaseModel):
+    confirmation_id: str = Field(min_length=1, max_length=128)
+    word: str | None = Field(default=None, max_length=64)
+
+
 def _error_response(
     status_code: int, code: str, message: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
@@ -83,6 +96,8 @@ def create_app(
     *,
     password_hasher: PasswordHasher | None = None,
     dashboard: DashboardService | None = None,
+    control: Any | None = None,
+    action_clock: Callable[[], float] | None = None,
 ) -> FastAPI:
     settings = settings or settings_from_path()
     db = Database(settings.db_path)
@@ -106,6 +121,13 @@ def create_app(
     app.state.auth = auth
     app.state.throttle = throttle
     app.state.dashboard = dashboard or DashboardService(SystemInspector())
+    app.state.control = control or ServiceControl()
+    app.state.actions = ActionRegistry(
+        app.state.control,
+        auth,
+        ttl_seconds=settings.action_confirm_ttl_seconds,
+        clock=action_clock or time.time,
+    )
 
     def _set_web_cookies(response: Response, token: str, csrf_token: str) -> None:
         max_age = settings.session_max_age_seconds
@@ -175,6 +197,10 @@ def create_app(
     @app.exception_handler(ApiError)
     async def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
         return _error_response(exc.status_code, exc.code, exc.message, exc.headers)
+
+    @app.exception_handler(ActionError)
+    async def action_error_handler(_request: Request, exc: ActionError) -> JSONResponse:
+        return _error_response(exc.status_code, exc.code, exc.message)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(_request: Request, _exc: RequestValidationError) -> JSONResponse:
@@ -296,6 +322,35 @@ def create_app(
     @app.get("/api/v1/dashboard")
     def dashboard(_ctx: AuthDep) -> dict[str, Any]:
         return app.state.dashboard.snapshot()
+
+    @app.get("/api/v1/server/actions")
+    def server_action_catalog(_ctx: AuthDep) -> dict[str, Any]:
+        return app.state.actions.catalog()
+
+    @app.post("/api/v1/server/actions/request")
+    def server_action_request(payload: ActionRequestBody, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        return app.state.actions.request(ctx, payload.action, payload.unit, remote_addr=_client_ip(request))
+
+    @app.post("/api/v1/server/actions/confirm")
+    def server_action_confirm(payload: ActionConfirmBody, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        return app.state.actions.confirm(
+            ctx, payload.confirmation_id, payload.word, remote_addr=_client_ip(request)
+        )
+
+    @app.get("/api/v1/server/logs")
+    def server_logs(
+        ctx: AuthDep,
+        request: Request,
+        unit: str = Query(min_length=1, max_length=64),
+        lines: int = Query(default=200, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        return app.state.actions.read_logs(ctx, unit, lines, remote_addr=_client_ip(request))
+
+    @app.get("/api/v1/server/audit")
+    def server_audit(_ctx: AuthDep, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+        return {"items": app.state.actions.audit_items(limit)}
 
     @app.websocket("/api/v1/ws")
     async def ws_dashboard(websocket: WebSocket) -> None:
