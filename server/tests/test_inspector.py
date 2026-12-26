@@ -1,0 +1,599 @@
+from __future__ import annotations
+
+import json
+import logging
+import os
+import types
+import urllib.error
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from whisperrig.inspector import CommandResult, InspectorSources, SystemInspector
+
+
+def _write_metrics_tree(tmp_path: Path) -> tuple[Path, Path]:
+    proc = tmp_path / "proc"
+    sys_root = tmp_path / "sys"
+    proc.mkdir()
+    sys_root.mkdir()
+    (proc / "stat").write_text("cpu  100 0 100 800 0 0 0 0 0 0\n", encoding="utf-8")
+    (proc / "loadavg").write_text("0.50 0.40 0.30 1/100 123\n", encoding="utf-8")
+    (proc / "uptime").write_text("9656.99 108393.43\n", encoding="utf-8")
+    (proc / "cpuinfo").write_text(
+        "processor\t: 0\ncpu MHz\t\t: 2000.000\nprocessor\t: 1\ncpu MHz\t\t: 3000.000\n",
+        encoding="utf-8",
+    )
+    (proc / "meminfo").write_text(
+        "MemTotal:       1000 kB\nMemFree:         100 kB\nBuffers:          50 kB\n"
+        "Cached:          150 kB\nSwapTotal:       500 kB\nSwapFree:        400 kB\n",
+        encoding="utf-8",
+    )
+    for name, chip, value in (
+        ("hwmon0", "k10temp", 60500),
+        ("hwmon1", "amdgpu", 55000),
+        ("hwmon2", "nvme", 40850),
+    ):
+        hwmon = sys_root / "class" / "hwmon" / name
+        hwmon.mkdir(parents=True)
+        (hwmon / "name").write_text(chip + "\n", encoding="utf-8")
+        (hwmon / "temp1_input").write_text(f"{value}\n", encoding="utf-8")
+    gpu = sys_root / "class" / "drm" / "card0" / "device"
+    gpu.mkdir(parents=True)
+    (gpu / "gpu_busy_percent").write_text("7\n", encoding="utf-8")
+    for iface, rx, tx in (("enp2s0", 1024, 2048), ("wlp3s0", 0, 0)):
+        net = sys_root / "class" / "net" / iface / "statistics"
+        net.mkdir(parents=True)
+        (net / "rx_bytes").write_text(f"{rx}\n", encoding="utf-8")
+        (net / "tx_bytes").write_text(f"{tx}\n", encoding="utf-8")
+    return proc, sys_root
+
+
+def _sources(tmp_path: Path, proc: Path, sys_root: Path, **kwargs: Any) -> InspectorSources:
+    defaults: dict[str, Any] = {
+        "proc_root": proc,
+        "sys_root": sys_root,
+        "disk_path": Path("/"),
+        "backup_dir": tmp_path / "backup",
+        "dispatcher_status_file": tmp_path / "status.json",
+        "jarvis_state_dir": tmp_path / "jarvis",
+        "opencode_auth_file": tmp_path / "auth.json",
+    }
+    defaults.update(kwargs)
+    return InspectorSources(**defaults)
+
+
+def test_metrics_recalculate_rates_and_values(tmp_path):
+    proc, sys_root = _write_metrics_tree(tmp_path)
+    mono = [100.0]
+    sources = _sources(
+        tmp_path,
+        proc,
+        sys_root,
+        disk_statvfs=lambda _path: types.SimpleNamespace(
+            f_frsize=4096, f_blocks=1000, f_bfree=700, f_bavail=600
+        ),
+        clock=lambda: 1000.0,
+        monotonic=lambda: mono[0],
+    )
+    inspector = SystemInspector(sources)
+
+    (proc / "stat").write_text("cpu  300 0 300 1400 0 0 0 0 0 0\n", encoding="utf-8")
+    (sys_root / "class/net/enp2s0/statistics/rx_bytes").write_text("3072\n", encoding="utf-8")
+    (sys_root / "class/net/enp2s0/statistics/tx_bytes").write_text("6144\n", encoding="utf-8")
+    mono[0] = 101.0
+
+    data = inspector.metrics()
+    assert data["errors"] == []
+    assert data["uptime_seconds"] == 9656
+    assert data["cpu_percent"] == 40.0
+    assert data["load_average"] == [0.5, 0.4, 0.3]
+    assert data["cpu_freq_ghz"] == 2.5
+    assert data["gpu_busy_percent"] == 7
+    assert data["memory"] == {"used_bytes": 716800, "total_bytes": 1024000, "percent": 70.0}
+    assert data["swap"] == {"used_bytes": 102400, "total_bytes": 512000, "percent": 20.0}
+    assert data["disk"] == {
+        "mount": "/",
+        "used_bytes": 1_228_800,
+        "free_bytes": 2_457_600,
+        "total_bytes": 4_096_000,
+        "percent": 33.3,
+    }
+    assert data["temperatures"]["cpu"] == {"label": "CPU (Tctl)", "celsius": 60.5}
+    assert data["temperatures"]["gpu"] == {"label": "GPU (edge)", "celsius": 55.0}
+    assert data["temperatures"]["nvme"] == {"label": "NVMe", "celsius": 40.9}
+    network = {item["interface"]: item for item in data["network"]}
+    assert network["enp2s0"]["rx_kib_per_s"] == 2.0
+    assert network["enp2s0"]["tx_kib_per_s"] == 4.0
+    assert network["wlp3s0"]["rx_kib_per_s"] == 0.0
+
+
+def test_metrics_missing_sources_report_errors_not_fake_values(tmp_path):
+    proc = tmp_path / "proc"
+    sys_root = tmp_path / "sys"
+    proc.mkdir()
+    sys_root.mkdir()
+
+    def failing_statvfs(_path: str) -> Any:
+        raise OSError("нет диска")
+
+    sources = _sources(
+        tmp_path,
+        proc,
+        sys_root,
+        disk_statvfs=failing_statvfs,
+        clock=lambda: 1000.0,
+        monotonic=lambda: 100.0,
+    )
+    data = SystemInspector(sources).metrics()
+
+    assert data["cpu_percent"] is None
+    assert data["load_average"] is None
+    assert data["uptime_seconds"] is None
+    assert data["memory"] is None
+    assert data["swap"] is None
+    assert data["disk"] is None
+    assert all(item["celsius"] is None for item in data["temperatures"].values())
+    assert data["network"][0]["rx_kib_per_s"] is None
+    assert any("stat" in error for error in data["errors"])
+    assert any("hwmon" in error for error in data["errors"])
+    assert any("диска" in error for error in data["errors"])
+
+
+def test_services_parse_states_and_failure(tmp_path):
+    def fake_run(args: Any, timeout: float = 2.0) -> CommandResult:
+        assert args[:3] == ["systemctl", "--user", "is-active"]
+        assert timeout > 0
+        return CommandResult(
+            0,
+            "active\ninactive\nfailed\nactivating\nactive\nactive\n",
+            "",
+        )
+
+    inspector = SystemInspector(InspectorSources(proc_root=tmp_path, sys_root=tmp_path, run_command=fake_run))
+    result = inspector.services()
+    assert result["error"] is None
+    items = {item["unit"]: item for item in result["items"]}
+    assert items["youtrack-dispatcher"]["active"] is True
+    assert items["jarvis-voice"]["state"] == "inactive"
+    assert items["jarvis-voice"]["active"] is False
+    assert items["opencode-server"]["state"] == "failed"
+    assert items["opencode-server-bob"]["state"] == "activating"
+    assert items["opentunnel-default"]["active"] is True
+    assert items["whisperrig"]["active"] is True
+
+    def failing_run(args: Any, timeout: float = 2.0) -> CommandResult:
+        raise TimeoutError("нет systemctl")
+
+    broken = SystemInspector(InspectorSources(proc_root=tmp_path, sys_root=tmp_path, run_command=failing_run))
+    failed = broken.services()
+    assert failed["error"] == "Не удалось проверить сервисы: TimeoutError"
+    assert all(item["state"] is None and item["error"] for item in failed["items"])
+
+
+def test_docker_parse_health_and_errors(tmp_path):
+    output = (
+        "youtrack|running|Up 3 hours\n"
+        "Grafana|running|Up 3 hours (healthy)\n"
+        "stopped|exited|Exited (0) 2 hours ago\n"
+        "prometheus|running|Up 3 hours\n"
+        "sick|running|Up 1 minute (unhealthy)\n"
+        "starting|running|Up 5 seconds (health: starting)\n"
+    )
+
+    def ok_run(args: Any, timeout: float = 3.0) -> CommandResult:
+        assert args[:2] == ["docker", "ps"]
+        return CommandResult(0, output, "")
+
+    inspector = SystemInspector(InspectorSources(proc_root=tmp_path, sys_root=tmp_path, run_command=ok_run))
+    result = inspector.docker()
+    assert result["error"] is None
+    assert [item["name"] for item in result["containers"]] == [
+        "Grafana",
+        "prometheus",
+        "sick",
+        "starting",
+        "stopped",
+        "youtrack",
+    ]
+    by_name = {item["name"]: item for item in result["containers"]}
+    assert by_name["Grafana"]["health"] == "healthy"
+    assert by_name["sick"]["health"] == "unhealthy"
+    assert by_name["starting"]["health"] == "starting"
+    assert by_name["youtrack"]["health"] is None
+    assert result["summary"] == {
+        "total": 6,
+        "running": 5,
+        "healthy": 1,
+        "unhealthy": 1,
+        "stopped": 1,
+    }
+
+    def fail_run(args: Any, timeout: float = 3.0) -> CommandResult:
+        return CommandResult(1, "", "Cannot connect to the Docker daemon")
+
+    broken = SystemInspector(
+        InspectorSources(proc_root=tmp_path, sys_root=tmp_path, run_command=fail_run)
+    ).docker()
+    assert "Cannot connect to the Docker daemon" in broken["error"]
+    assert broken["containers"] == []
+    assert broken["summary"]["total"] == 0
+
+    def raise_run(args: Any, timeout: float = 3.0) -> CommandResult:
+        raise TimeoutError("docker висит")
+
+    timed_out = SystemInspector(
+        InspectorSources(proc_root=tmp_path, sys_root=tmp_path, run_command=raise_run)
+    ).docker()
+    assert timed_out["error"] == "Docker недоступен: TimeoutError"
+
+
+def test_checks_http_tcp_and_docker_summary(tmp_path):
+    seen: list[str] = []
+
+    def fake_http(url: str, timeout: float) -> tuple[bool, str]:
+        seen.append(url)
+        if "3000" in url:
+            return False, "HTTP 503"
+        return True, "HTTP 200"
+
+    def fake_tcp(host: str, port: int, timeout: float) -> tuple[bool, str]:
+        assert host == "127.0.0.1"
+        assert port == 5432
+        return True, f"порт {port} доступен"
+
+    inspector = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            http_check=fake_http,
+            tcp_check=fake_tcp,
+        )
+    )
+    docker_summary = {
+        "error": None,
+        "containers": [],
+        "summary": {"total": 2, "running": 1, "healthy": 0, "unhealthy": 0, "stopped": 1},
+    }
+    result = inspector.checks(docker_summary)
+    items = {item["key"]: item for item in result["items"]}
+    assert items["app"]["ok"] is True
+    assert items["prometheus"]["ok"] is True
+    assert items["grafana"]["ok"] is False
+    assert items["grafana"]["error"] == "HTTP 503"
+    assert items["postgresql"]["ok"] is True
+    assert items["youtrack"]["ok"] is True
+    assert items["docker"]["ok"] is False
+    assert items["docker"]["error"] == "проблемных контейнеров: 1"
+    assert len(seen) == 4
+
+
+def test_checks_exceptions_become_errors(tmp_path):
+    def failing_http(url: str, timeout: float) -> tuple[bool, str]:
+        raise RuntimeError("boom")
+
+    def failing_tcp(host: str, port: int, timeout: float) -> tuple[bool, str]:
+        raise OSError("нет порта")
+
+    inspector = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            http_check=failing_http,
+            tcp_check=failing_tcp,
+        )
+    )
+    docker_error = {"error": "Docker недоступен: TimeoutError", "containers": [], "summary": {}}
+    result = inspector.checks(docker_error)
+    items = {item["key"]: item for item in result["items"]}
+    assert items["app"]["ok"] is False
+    assert items["app"]["detail"] == "ошибка проверки: RuntimeError"
+    assert items["postgresql"]["ok"] is False
+    assert items["postgresql"]["detail"] == "ошибка проверки: OSError"
+    assert items["docker"]["ok"] is False
+    assert items["docker"]["error"] == "Docker недоступен: TimeoutError"
+
+
+@pytest.mark.parametrize(
+    ("age_days", "expected_status", "expected_detail"),
+    [
+        (1, "ok", "1 дн назад"),
+        (5, "warning", "5 дн назад"),
+        (8, "error", "8 дн назад"),
+    ],
+)
+def test_backup_status_by_freshness(tmp_path, age_days, expected_status, expected_detail):
+    backup_dir = tmp_path / "pg"
+    backup_dir.mkdir()
+    now = 1_700_000_000.0
+    newest = backup_dir / "spending_tracker-2026-12-25.dump"
+    newest.write_bytes(b"dump")
+    old = backup_dir / "spending_tracker-2026-12-19.dump"
+    old.write_bytes(b"old")
+    os.utime(newest, (now - age_days * 86400, now - age_days * 86400))
+    os.utime(old, (now - 30 * 86400, now - 30 * 86400))
+    inspector = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            backup_dir=backup_dir,
+            clock=lambda: now,
+        )
+    )
+    result = inspector.backup()
+    assert result["error"] is None
+    assert result["status"] == expected_status
+    assert result["latest_file"] == newest.name
+    assert result["detail"] == expected_detail
+    assert result["age_seconds"] == age_days * 86400
+
+
+def test_backup_missing_dir_and_no_dumps(tmp_path):
+    inspector = SystemInspector(
+        InspectorSources(proc_root=tmp_path, sys_root=tmp_path, backup_dir=tmp_path / "missing")
+    )
+    missing = inspector.backup()
+    assert missing["status"] == "error"
+    assert "недоступен" in missing["error"]
+    assert missing["latest_file"] is None
+
+    empty = tmp_path / "pg"
+    empty.mkdir()
+    inspector = SystemInspector(InspectorSources(proc_root=tmp_path, sys_root=tmp_path, backup_dir=empty))
+    no_dumps = inspector.backup()
+    assert no_dumps["status"] == "error"
+    assert no_dumps["error"] == "Дампов бэкапа не найдено"
+    assert no_dumps["latest_file"] is None
+
+
+def _usage_payload() -> dict[str, Any]:
+    return {
+        "product": "go-plus",
+        "access": {
+            "meters": {
+                "fiveHour": {"usedMicroCents": "1290476433", "limitMicroCents": "4800000000"},
+                "week": {"usedMicroCents": "5493177187", "limitMicroCents": "12000000000"},
+                "month": {"usedMicroCents": "16874908002", "limitMicroCents": "24000000000"},
+            }
+        },
+    }
+
+
+def test_opencode_go_usage_parses_caches_and_hides_key(tmp_path):
+    auth_file = tmp_path / "auth.json"
+    secret = "sk-test-secret-key"
+    auth_file.write_text(json.dumps({"opencode-go": {"key": secret}}), encoding="utf-8")
+    mono = [100.0]
+    calls: list[dict[str, str]] = []
+
+    def fake_fetch(url: str, headers: dict[str, str], timeout: float) -> dict[str, Any]:
+        calls.append(headers)
+        assert headers["Authorization"] == f"Bearer {secret}"
+        assert url == "https://opencode.ai/console/api/go/status"
+        assert timeout > 0
+        return _usage_payload()
+
+    inspector = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            opencode_auth_file=auth_file,
+            fetch_json=fake_fetch,
+            monotonic=lambda: mono[0],
+            usage_cache_ttl=20.0,
+            usage_refresh_background=False,
+        )
+    )
+    first = inspector.opencode_go()
+    assert first["error"] is None
+    assert first["plan"] == "OpenCode Go Plus"
+    assert first["note"] is None
+    meters = {item["key"]: item for item in first["meters"]}
+    assert meters["fiveHour"]["label"] == "За пять часов"
+    assert meters["fiveHour"]["used_percent"] == 27
+    assert meters["fiveHour"]["remaining_percent"] == 73
+    assert meters["week"]["used_percent"] == 46
+    assert meters["month"]["used_percent"] == 70
+    assert all(item["exhausted"] is False for item in first["meters"])
+    assert secret not in json.dumps(first, ensure_ascii=False)
+
+    second = inspector.opencode_go()
+    assert second == first
+    assert len(calls) == 1
+    mono[0] = 121.0
+    third = inspector.opencode_go()
+    assert len(calls) == 2
+    assert third["error"] is None
+    assert secret not in json.dumps(third, ensure_ascii=False)
+
+
+def test_opencode_go_errors_do_not_leak_key(tmp_path, caplog):
+    auth_file = tmp_path / "auth.json"
+    secret = "sk-test-secret-key"
+    auth_file.write_text(json.dumps({"opencode-go": {"key": secret}}), encoding="utf-8")
+
+    def fail_http(url: str, headers: dict[str, str], timeout: float) -> dict[str, Any]:
+        raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, None)
+
+    inspector = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            opencode_auth_file=auth_file,
+            fetch_json=fail_http,
+            monotonic=lambda: 100.0,
+            usage_refresh_background=False,
+        )
+    )
+    with caplog.at_level(logging.WARNING):
+        result = inspector.opencode_go()
+    assert result["error"] == "Не удалось получить статистику подписки OpenCode Go (HTTP 401)"
+    assert result["meters"] == []
+    assert result["plan"] is None
+    assert secret not in json.dumps(result, ensure_ascii=False)
+    assert secret not in caplog.text
+
+    def fail_generic(url: str, headers: dict[str, str], timeout: float) -> dict[str, Any]:
+        raise RuntimeError(f"сбой с {secret}")
+
+    inspector = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            opencode_auth_file=auth_file,
+            fetch_json=fail_generic,
+            monotonic=lambda: 100.0,
+            usage_refresh_background=False,
+        )
+    )
+    with caplog.at_level(logging.WARNING):
+        result = inspector.opencode_go()
+    assert result["error"] == "Не удалось получить статистику подписки OpenCode Go"
+    assert secret not in json.dumps(result, ensure_ascii=False)
+    assert secret not in caplog.text
+
+
+def test_opencode_go_background_refresh_returns_loading_first(tmp_path):
+    import threading
+
+    auth_file = tmp_path / "auth.json"
+    auth_file.write_text(json.dumps({"opencode-go": {"key": "sk-test"}}), encoding="utf-8")
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_fetch(url: str, headers: dict[str, str], timeout: float) -> dict[str, Any]:
+        started.set()
+        release.wait(2.0)
+        return _usage_payload()
+
+    inspector = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            opencode_auth_file=auth_file,
+            fetch_json=slow_fetch,
+            monotonic=lambda: 100.0,
+            usage_refresh_background=True,
+        )
+    )
+    first = inspector.opencode_go()
+    assert first["error"] is None
+    assert first["plan"] is None
+    assert first["meters"] == []
+    assert first["note"] == "Данные загружаются…"
+    assert started.wait(1.0)
+    release.set()
+
+
+def test_opencode_go_missing_auth_and_key(tmp_path):
+    missing = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            opencode_auth_file=tmp_path / "missing.json",
+            usage_refresh_background=False,
+        )
+    ).opencode_go()
+    assert missing["error"] == "Не удалось прочитать auth.json OpenCode"
+
+    auth_file = tmp_path / "auth.json"
+    auth_file.write_text(json.dumps({"opencode-go": {}}), encoding="utf-8")
+    no_key = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            opencode_auth_file=auth_file,
+            usage_refresh_background=False,
+        )
+    ).opencode_go()
+    assert no_key["error"] == "Ключ opencode-go не найден в auth.json"
+    assert no_key["meters"] == []
+
+
+def test_dispatcher_status_read_and_missing(tmp_path):
+    status_file = tmp_path / "status.json"
+    status_file.write_text(
+        json.dumps(
+            {
+                "active_jobs": [
+                    {
+                        "project": "WhisperRig",
+                        "issue": "WR-2",
+                        "role": "developer",
+                        "user": "Alice",
+                        "agent": "alice-developer",
+                        "started_at": 1798305367717,
+                        "secret": "не-передавать",
+                    }
+                ],
+                "last_job": {
+                    "issue": "JRV-1",
+                    "role": "docs",
+                    "outcome": "success",
+                    "finished_at": 1798304957051,
+                },
+                "error_count": 2,
+                "last_error": {"text": "таймаут", "at": 1798305000000},
+                "last_poll_at": 1798305397724,
+                "last_project": "WhisperRig",
+            }
+        ),
+        encoding="utf-8",
+    )
+    inspector = SystemInspector(
+        InspectorSources(proc_root=tmp_path, sys_root=tmp_path, dispatcher_status_file=status_file)
+    )
+    result = inspector.dispatcher_status()
+    assert result["error"] is None
+    assert result["active_jobs"] == [
+        {
+            "issue": "WR-2",
+            "role": "developer",
+            "project": "WhisperRig",
+            "agent": "alice-developer",
+            "user": "Alice",
+            "started_at": 1798305367717,
+        }
+    ]
+    assert result["last_job"]["issue"] == "JRV-1"
+    assert result["error_count"] == 2
+    assert result["last_error"] == {"text": "таймаут", "at": 1798305000000}
+    assert result["last_poll_at"] == 1798305397724
+    assert result["last_project"] == "WhisperRig"
+
+    status_file.write_text("не json", encoding="utf-8")
+    broken = inspector.dispatcher_status()
+    assert broken["error"] == "Не удалось прочитать статус диспетчера"
+    assert broken["active_jobs"] == []
+
+    missing = SystemInspector(
+        InspectorSources(proc_root=tmp_path, sys_root=tmp_path, dispatcher_status_file=tmp_path / "none.json")
+    ).dispatcher_status()
+    assert missing["error"] == "Файл статуса диспетчера не найден"
+
+
+def test_jarvis_state_read_and_errors(tmp_path):
+    state_dir = tmp_path / "jarvis"
+    state_dir.mkdir()
+    (state_dir / "settings.json").write_text(json.dumps({"opencode_enabled": True}), encoding="utf-8")
+    (state_dir / "alarm_state.json").write_text(json.dumps({"enabled": False}), encoding="utf-8")
+    (state_dir / "reminders.json").write_text(json.dumps({"items": [{}, {}]}), encoding="utf-8")
+    inspector = SystemInspector(
+        InspectorSources(proc_root=tmp_path, sys_root=tmp_path, jarvis_state_dir=state_dir)
+    )
+    result = inspector.jarvis_state()
+    assert result == {
+        "error": None,
+        "reminders_count": 2,
+        "alarm_enabled": False,
+        "opencode_enabled": True,
+    }
+
+    (state_dir / "reminders.json").unlink()
+    (state_dir / "alarm_state.json").write_text("[]", encoding="utf-8")
+    broken = inspector.jarvis_state()
+    assert broken["reminders_count"] is None
+    assert broken["alarm_enabled"] is None
+    assert "Нет файла reminders.json" in broken["error"]
+    assert "Некорректный alarm_state.json" in broken["error"]

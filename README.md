@@ -82,6 +82,18 @@ journalctl --user -u whisperrig.service -f
 - `GET /api/v1/me` — текущий пользователь и устройство.
 - `GET /api/v1/devices` — активные устройства пользователя.
 - `DELETE /api/v1/devices/{id}` — отзыв устройства.
+- `GET /api/v1/dashboard` — сводка дашборда: метрики сервера (CPU, load average, частота,
+  RAM/swap, диск `/`, температуры k10temp/amdgpu/nvme, сеть `enp2s0`/`wlp3s0`, uptime),
+  статусы пользовательских сервисов, ключевые проверки (приложение :5222, Prometheus, Grafana,
+  PostgreSQL, YouTrack, Docker-контейнеры), Docker-контейнеры, бэкап PostgreSQL и лимит подписки
+  OpenCode Go (только чтение), плитки разделов и список проблем. Недоступный источник отдаёт
+  `error` и `null` вместо выдуманных значений.
+- `GET /api/v1/ws` — WebSocket обновлений дашборда (аутентификация cookie или
+  `Authorization: Bearer <token>`; токен в URL не принимается). Сервер присылает
+  `{"type": "dashboard", "data": ...}` с интервалом `dashboard_interval_seconds`, heartbeat
+  `{"type": "ping", "ts": ...}` (клиент отвечает `{"type": "pong"}`; можно слать
+  `{"type": "ping"}` для ответа `pong`) и закрывает соединение кодом `4408` при отсутствии
+  ответа дольше `ws_client_timeout_seconds`; без аутентификации — код `4401`.
 
 Авторизация: cookie для веба или `Authorization: Bearer <token>` для Android. Для
 cookie-запросов, меняющих состояние (`logout`, `DELETE`), обязателен заголовок
