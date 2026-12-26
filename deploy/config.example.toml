@@ -1,0 +1,19 @@
+# Конфигурация WhisperRig. Права файла: 600 (chmod 600 config.toml).
+# Пути можно не указывать — по умолчанию ~/.local/share/whisperrig.
+
+host = "127.0.0.1"
+port = 8787
+
+# data_dir = "~/.local/share/whisperrig"
+# db_path = "~/.local/share/whisperrig/whisperrig.db"
+# web_dir = "~/.local/share/whisperrig/web"
+
+# Cookie сессии передаётся только по HTTPS (OpenTunnel). Для локальной
+# отладки по http://127.0.0.1 выставите false.
+cookie_secure = true
+session_max_age_seconds = 2592000
+
+# Защита входа от перебора: после N неудач за окно — блокировка на M секунд.
+login_max_attempts = 5
+login_window_seconds = 300
+login_lockout_seconds = 900

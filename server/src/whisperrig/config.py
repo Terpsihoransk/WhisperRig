@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import logging
+import os
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_CONFIG_PATH = Path("~/.config/whisperrig/config.toml")
+DEFAULT_DATA_DIR = Path("~/.local/share/whisperrig")
+
+
+@dataclass(frozen=True)
+class Settings:
+    host: str = "127.0.0.1"
+    port: int = 8787
+    data_dir: Path = DEFAULT_DATA_DIR
+    db_path: Path = DEFAULT_DATA_DIR / "whisperrig.db"
+    web_dir: Path = DEFAULT_DATA_DIR / "web"
+    cookie_secure: bool = True
+    session_max_age_seconds: int = 30 * 24 * 3600
+    login_max_attempts: int = 5
+    login_window_seconds: int = 300
+    login_lockout_seconds: int = 900
+
+
+def _as_int(value: object, name: str, minimum: int, maximum: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"Параметр {name} должен быть целым числом")
+    if value < minimum or (maximum is not None and value > maximum):
+        raise ValueError(f"Параметр {name} вне допустимого диапазона")
+    return value
+
+
+def _path(value: object, default: Path, name: str) -> Path:
+    if value is None:
+        return default.expanduser()
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Параметр {name} должен быть непустой строкой")
+    return Path(value).expanduser()
+
+
+def settings_from_path(path: Path | None = None) -> Settings:
+    path = (path or DEFAULT_CONFIG_PATH).expanduser()
+    raw: dict[str, object] = {}
+    if path.exists():
+        mode = path.stat().st_mode & 0o777
+        if mode & 0o077:
+            logger.warning("Права файла %s — %o, должны быть 600", path, mode)
+        try:
+            raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as exc:
+            raise ValueError(f"Некорректный TOML в {path}: {exc}") from exc
+
+    data_dir = _path(raw.get("data_dir"), DEFAULT_DATA_DIR, "data_dir")
+    db_default = data_dir / "whisperrig.db"
+    web_default = data_dir / "web"
+    host = raw.get("host", "127.0.0.1")
+    if not isinstance(host, str) or not host.strip():
+        raise ValueError("Параметр host должен быть непустой строкой")
+    cookie_secure = raw.get("cookie_secure", True)
+    if not isinstance(cookie_secure, bool):
+        raise ValueError("Параметр cookie_secure должен быть true или false")
+
+    return Settings(
+        host=host.strip(),
+        port=_as_int(raw.get("port", 8787), "port", 1, 65535),
+        data_dir=data_dir,
+        db_path=_path(raw.get("db_path"), db_default, "db_path"),
+        web_dir=_path(raw.get("web_dir"), web_default, "web_dir"),
+        cookie_secure=cookie_secure,
+        session_max_age_seconds=_as_int(
+            raw.get("session_max_age_seconds", 30 * 24 * 3600), "session_max_age_seconds", 60
+        ),
+        login_max_attempts=_as_int(raw.get("login_max_attempts", 5), "login_max_attempts", 1, 100),
+        login_window_seconds=_as_int(raw.get("login_window_seconds", 300), "login_window_seconds", 1),
+        login_lockout_seconds=_as_int(raw.get("login_lockout_seconds", 900), "login_lockout_seconds", 1),
+    )
+
+
+def default_config_path() -> Path:
+    override = os.environ.get("WHISPERRIG_CONFIG")
+    return Path(override).expanduser() if override else DEFAULT_CONFIG_PATH.expanduser()
