@@ -1,0 +1,126 @@
+package ru.whisperrig.data
+
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.client.request.header
+import io.ktor.http.HttpHeaders
+import io.ktor.websocket.Frame
+import io.ktor.websocket.readText
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+sealed interface NotificationStreamMessage {
+    data object Connected : NotificationStreamMessage
+    data class Event(val item: NotificationItem) : NotificationStreamMessage
+    data object Heartbeat : NotificationStreamMessage
+}
+
+interface NotificationTransport {
+    fun stream(serverUrl: String, token: String, lastEventId: Long?): Flow<NotificationStreamMessage>
+}
+
+class InvalidCursorException(
+    message: String = "Сервер отклонил last_event_id",
+) : Exception(message)
+
+sealed interface ParsedNotificationFrame {
+    data class Event(val item: NotificationItem) : ParsedNotificationFrame
+    data object Heartbeat : ParsedNotificationFrame
+    data object Ignored : ParsedNotificationFrame
+}
+
+fun notificationWebSocketUrl(serverUrl: String, lastEventId: Long?): String {
+    val base = webSocketUrl(serverUrl)
+    return if (lastEventId != null) "$base?last_event_id=$lastEventId" else base
+}
+
+fun parseNotificationFrame(text: String, json: Json = WhisperRigJson): ParsedNotificationFrame {
+    val payload = parseJsonObject(text) ?: return ParsedNotificationFrame.Ignored
+    return when (payload.stringOrNull("type")) {
+        "notification" -> parseNotificationPayload(payload, json)
+            ?.let { ParsedNotificationFrame.Event(it) }
+            ?: ParsedNotificationFrame.Ignored
+        "ping" -> ParsedNotificationFrame.Heartbeat
+        else -> ParsedNotificationFrame.Ignored
+    }
+}
+
+private fun parseNotificationPayload(payload: JsonObject, json: Json): NotificationItem? = runCatching {
+    json.decodeFromJsonElement(NotificationItem.serializer(), payload)
+}.getOrNull()
+
+/**
+ * Долгоживущий WebSocket уведомлений. Сервер шлёт ping каждые ws_heartbeat_seconds и
+ * закрывает соединение, если клиент не ответил pong; здесь же клиент периодически шлёт ping,
+ * чтобы заметить молчащий или полуоткрытый сокет.
+ */
+class KtorNotificationTransport(
+    private val client: HttpClient,
+    private val json: Json = WhisperRigJson,
+    private val pingIntervalMillis: Long = 25_000L,
+    private val readTimeoutMillis: Long = 60_000L,
+) : NotificationTransport {
+    override fun stream(
+        serverUrl: String,
+        token: String,
+        lastEventId: Long?,
+    ): Flow<NotificationStreamMessage> = channelFlow {
+        val url = notificationWebSocketUrl(serverUrl, lastEventId)
+        val emit: suspend (NotificationStreamMessage) -> Unit = { this@channelFlow.send(it) }
+        try {
+            client.webSocket(
+                urlString = url,
+                request = { header(HttpHeaders.Authorization, "Bearer $token") },
+            ) {
+                emit(NotificationStreamMessage.Connected)
+                val pingJob = launch {
+                    while (isActive) {
+                        delay(pingIntervalMillis)
+                        send(Frame.Text("""{"type":"ping"}"""))
+                    }
+                }
+                try {
+                    while (true) {
+                        // Тишина дольше readTimeoutMillis означает мёртвое соединение.
+                        val result = withTimeoutOrNull(readTimeoutMillis) { incoming.receiveCatching() }
+                            ?: throw NetworkException("Сервер не отвечает")
+                        val frame = result.getOrNull() ?: break
+                        if (frame !is Frame.Text) continue
+                        when (val parsed = parseNotificationFrame(frame.readText(), json)) {
+                            is ParsedNotificationFrame.Event -> emit(NotificationStreamMessage.Event(parsed.item))
+                            ParsedNotificationFrame.Heartbeat -> {
+                                send(Frame.Text("""{"type":"pong"}"""))
+                                emit(NotificationStreamMessage.Heartbeat)
+                            }
+                            ParsedNotificationFrame.Ignored -> Unit
+                        }
+                    }
+                } finally {
+                    pingJob.cancel()
+                }
+                val reason = closeReason.await()
+                when (reason?.code) {
+                    4401.toShort() -> throw UnauthorizedException()
+                    4400.toShort() -> throw InvalidCursorException()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: UnauthorizedException) {
+            throw e
+        } catch (e: InvalidCursorException) {
+            throw e
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: Exception) {
+            throw NetworkException("Соединение потеряно", e)
+        }
+    }
+}

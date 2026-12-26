@@ -5,13 +5,20 @@ import ru.whisperrig.data.AuthRepository
 import ru.whisperrig.data.DashboardRepository
 import ru.whisperrig.data.DefaultAuthRepository
 import ru.whisperrig.data.DefaultDashboardRepository
+import ru.whisperrig.data.DefaultNotificationRepository
 import ru.whisperrig.data.KeystoreTokenStore
 import ru.whisperrig.data.KtorAuthApi
 import ru.whisperrig.data.KtorDashboardTransport
+import ru.whisperrig.data.KtorNotificationTransport
+import ru.whisperrig.data.NotificationRepository
+import ru.whisperrig.data.NotificationStore
 import ru.whisperrig.data.SessionPrefs
+import ru.whisperrig.data.SharedPrefsNotificationStore
 import ru.whisperrig.data.SharedPrefsSessionStore
 import ru.whisperrig.data.TokenStore
 import ru.whisperrig.data.createHttpClient
+import ru.whisperrig.notifications.DeepLinkController
+import ru.whisperrig.notifications.NotificationController
 
 class AppContainer(context: android.content.Context) {
     private val httpClient = createHttpClient()
@@ -28,6 +35,14 @@ class AppContainer(context: android.content.Context) {
         transport = KtorDashboardTransport(httpClient),
         auth = authRepository,
     )
+    val notificationStore: NotificationStore = SharedPrefsNotificationStore(context)
+    val notificationRepository: NotificationRepository = DefaultNotificationRepository(
+        transport = KtorNotificationTransport(httpClient),
+        auth = authRepository,
+        store = notificationStore,
+    )
+    val notificationController: NotificationController = NotificationController(context, notificationStore)
+    val deepLinks: DeepLinkController = DeepLinkController()
     val deviceName: String = buildDeviceName()
 }
 
