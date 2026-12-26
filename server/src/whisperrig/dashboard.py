@@ -87,6 +87,18 @@ class DashboardService:
         active_jobs = state.get("active_jobs") or []
         last_job = state.get("last_job")
         error_count = int(state.get("error_count") or 0)
+        network_error_count = int(state.get("network_error_count") or 0)
+        consecutive = int(state.get("consecutive_poll_failures") or 0)
+        last_error = state.get("last_error") if isinstance(state.get("last_error"), dict) else None
+        last_network_error = (
+            state.get("last_network_error") if isinstance(state.get("last_network_error"), dict) else None
+        )
+        recent_errors = state.get("recent_errors") if isinstance(state.get("recent_errors"), list) else []
+        recent_network_errors = (
+            state.get("recent_network_errors") if isinstance(state.get("recent_network_errors"), list) else []
+        )
+        last_action = state.get("last_action") if isinstance(state.get("last_action"), dict) else None
+        recent_actions = state.get("recent_actions") if isinstance(state.get("recent_actions"), list) else []
         parts = [f"Сервис: {service.get('state') if service and service.get('state') else '—'}"]
         if active_jobs:
             jobs = []
@@ -104,9 +116,13 @@ class DashboardService:
             parts.append(f"Последняя: {last_issue} ({last_role}, {outcome})")
         if error_count:
             parts.append(f"Ошибок: {error_count}")
+        if network_error_count:
+            parts.append(f"Сетевых сбоев: {network_error_count}")
+        if consecutive:
+            parts.append(f"Неудачных опросов подряд: {consecutive}")
         if errors:
             status = "error"
-        elif error_count:
+        elif error_count or network_error_count or consecutive:
             status = "warning"
         else:
             status = "ok"
@@ -118,9 +134,19 @@ class DashboardService:
             "active_jobs": active_jobs,
             "last_job": last_job,
             "error_count": error_count,
-            "last_error": state.get("last_error"),
+            "last_error": last_error if last_error is not None else state.get("last_error"),
             "last_poll_at": state.get("last_poll_at"),
+            "last_poll_ok_at": state.get("last_poll_ok_at"),
+            "last_poll_duration_ms": state.get("last_poll_duration_ms"),
+            "poll_interval_seconds": state.get("poll_interval_seconds"),
             "last_project": state.get("last_project"),
+            "recent_errors": recent_errors,
+            "network_error_count": network_error_count,
+            "last_network_error": last_network_error,
+            "recent_network_errors": recent_network_errors,
+            "consecutive_poll_failures": consecutive,
+            "last_action": last_action,
+            "recent_actions": recent_actions,
         }
 
     def _jarvis_section(self, service: dict[str, Any] | None, state: dict[str, Any]) -> dict[str, Any]:

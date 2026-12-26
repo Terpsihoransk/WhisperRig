@@ -77,6 +77,9 @@ export default function App() {
   const [dashboardLoading, setDashboardLoading] = useState(true)
   const [dashboardError, setDashboardError] = useState('')
   const [wsState, setWsState] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
+  const [page, setPage] = useState<
+    'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis'
+  >('dashboard')
 
   const loadDevices = useCallback(async () => {
     const data = await apiFetch<{ devices: Device[] }>('/api/v1/devices')
@@ -204,6 +207,18 @@ export default function App() {
     void loadDashboard()
   }, [loadDashboard])
 
+  const handleUnauthorized = useCallback(() => {
+    setMe(null)
+    setDevices([])
+    setError('')
+    setDashboard(null)
+    setDashboardLoading(true)
+    setDashboardError('')
+    setWsState('connecting')
+    setPage('dashboard')
+    setStage('unauth')
+  }, [])
+
   async function handleLogin(username: string, password: string) {
     setBusy(true)
     setError('')
@@ -241,6 +256,7 @@ export default function App() {
       setDashboardLoading(true)
       setDashboardError('')
       setWsState('connecting')
+      setPage('dashboard')
       setStage('unauth')
       setBusy(false)
     }
@@ -297,9 +313,12 @@ export default function App() {
       dashboardLoading={dashboardLoading}
       dashboardError={dashboardError}
       wsState={wsState}
+      page={page}
+      onPageChange={setPage}
       onLogout={handleLogout}
       onRevoke={handleRevoke}
       onRetry={handleRetry}
+      onUnauthorized={handleUnauthorized}
     />
   )
 }

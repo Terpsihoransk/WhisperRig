@@ -1,0 +1,656 @@
+/* Стили раздела OpenCode по дизайн-пакету docs/design/web/whisperrig/opencode.html */
+.oc-root {
+  --oc-bg: oklch(11.5% 0.02 170);
+  --oc-bg-2: oklch(14.5% 0.024 170);
+  --oc-panel: oklch(16.5% 0.026 170);
+  --oc-panel-2: oklch(20% 0.028 168);
+  --oc-panel-3: oklch(24% 0.03 166);
+  --oc-line: oklch(30% 0.03 165);
+  --oc-line-soft: oklch(25% 0.026 167);
+  --oc-line-strong: oklch(60% 0.035 160);
+  --oc-ink: oklch(96% 0.015 110);
+  --oc-ink-2: oklch(85% 0.02 150);
+  --oc-ink-3: oklch(73% 0.025 160);
+  --oc-accent: oklch(87% 0.2 130);
+  --oc-accent-hover: oklch(90% 0.19 130);
+  --oc-accent-ink: oklch(18% 0.05 135);
+  --oc-accent-soft: oklch(24% 0.075 132);
+  --oc-cyan: oklch(82% 0.11 195);
+  --oc-cyan-soft: oklch(24% 0.045 198);
+  --oc-ok: oklch(85% 0.18 142);
+  --oc-ok-soft: oklch(24% 0.06 142);
+  --oc-warn: oklch(85% 0.14 85);
+  --oc-warn-soft: oklch(25% 0.05 80);
+  --oc-error: oklch(72% 0.18 28);
+  --oc-error-soft: oklch(24% 0.06 28);
+  --oc-error-ink: oklch(16% 0.04 28);
+  --oc-off: oklch(68% 0.02 165);
+  --oc-off-soft: oklch(22% 0.02 165);
+  --oc-amber: oklch(84% 0.15 80);
+  --oc-amber-soft: oklch(24% 0.05 78);
+  --oc-focus: oklch(88% 0.2 130);
+  --oc-font-display: 'Unbounded', 'Golos Text', system-ui, sans-serif;
+  --oc-font-body: 'Golos Text', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --oc-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  min-height: 100vh;
+  background: var(--oc-bg);
+  color: var(--oc-ink);
+  font-family: var(--oc-font-body);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.oc-root *,
+.oc-root *::before,
+.oc-root *::after {
+  box-sizing: border-box;
+}
+
+.oc-root h1,
+.oc-root h2,
+.oc-root p {
+  margin: 0;
+}
+
+.oc-root button,
+.oc-root select,
+.oc-root textarea {
+  font: inherit;
+  color: inherit;
+}
+
+.oc-root :focus-visible {
+  outline: 2px solid var(--oc-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.oc-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.oc-page {
+  display: grid;
+  gap: 24px;
+  align-content: start;
+  width: 100%;
+  max-width: 1320px;
+  margin-inline: auto;
+  padding: 24px 24px 40px;
+}
+
+.oc-page-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 16px;
+}
+
+.oc-page-head__text {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.oc-page-head h1 {
+  font-family: var(--oc-font-display);
+  font-size: clamp(28px, 3vw, 44px);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.oc-lede {
+  max-width: 68ch;
+  font-size: 16px;
+  color: var(--oc-ink-2);
+}
+
+.oc-page-head__metric {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+  text-align: right;
+}
+
+.oc-head-metric {
+  font-family: var(--oc-font-display);
+  font-size: 48px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.oc-head-metric__cap {
+  font-size: 12px;
+  color: var(--oc-ink-3);
+}
+
+.oc-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.oc-stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.oc-stack--tight {
+  gap: 8px;
+}
+
+.oc-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.oc-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.oc-panel {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--oc-line);
+  border-radius: 8px;
+  background: var(--oc-panel);
+  min-width: 0;
+}
+
+.oc-panel.oc-stack {
+  gap: 16px;
+}
+
+.oc-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.oc-panel__title {
+  font-family: var(--oc-font-display);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--oc-ink);
+  overflow-wrap: anywhere;
+}
+
+.oc-panel__meta {
+  font-size: 12px;
+  color: var(--oc-ink-3);
+  overflow-wrap: anywhere;
+}
+
+.oc-field {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  min-width: 0;
+}
+
+.oc-field__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--oc-ink-2);
+}
+
+.oc-field select,
+.oc-field textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--oc-line-strong);
+  border-radius: 4px;
+  background: var(--oc-panel);
+  color: var(--oc-ink);
+  font-family: var(--oc-font-body);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.oc-field textarea {
+  min-height: 72px;
+  padding: 8px 12px;
+  resize: vertical;
+}
+
+.oc-field select:hover,
+.oc-field textarea:hover {
+  border-color: var(--oc-accent);
+}
+
+.oc-field select:focus-visible,
+.oc-field textarea:focus-visible {
+  outline: 2px solid var(--oc-focus);
+  outline-offset: 2px;
+}
+
+.oc-field select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.oc-field--inline select {
+  min-width: 190px;
+}
+
+.oc-field__hint {
+  font-size: 12px;
+  color: var(--oc-ink-3);
+  overflow-wrap: anywhere;
+}
+
+.oc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  margin: 0;
+  border: 1px solid var(--oc-line-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--oc-ink);
+  font-family: var(--oc-font-body);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms, border-color 140ms, color 140ms;
+}
+
+.oc-btn:hover {
+  background: var(--oc-panel-2);
+}
+
+.oc-btn:active {
+  background: var(--oc-panel-3);
+  transform: translateY(1px);
+}
+
+.oc-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.oc-btn--primary {
+  border-color: transparent;
+  background: var(--oc-accent);
+  color: var(--oc-accent-ink);
+}
+
+.oc-btn--primary:hover {
+  background: var(--oc-accent-hover);
+}
+
+.oc-btn--danger {
+  border-color: transparent;
+  background: var(--oc-error);
+  color: var(--oc-error-ink);
+}
+
+.oc-btn--danger:hover {
+  background: color-mix(in oklab, var(--oc-error) 86%, var(--oc-ink));
+}
+
+.oc-btn--block {
+  width: 100%;
+}
+
+.oc-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--oc-panel-3);
+  color: var(--oc-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.oc-badge--accent {
+  background: var(--oc-accent-soft);
+  color: var(--oc-accent);
+}
+
+.oc-watch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  border: 1px solid var(--oc-line);
+  border-radius: 999px;
+  background: var(--oc-panel-2);
+  color: var(--oc-ink-2);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.oc-watch:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.oc-watch__track {
+  position: relative;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 20px;
+  border: 1px solid var(--oc-line);
+  border-radius: 999px;
+  background: var(--oc-off-soft);
+  transition: background 0.15s ease;
+}
+
+.oc-watch__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--oc-off);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.oc-watch--on {
+  border-color: var(--oc-accent);
+  background: var(--oc-accent-soft);
+  color: var(--oc-ink);
+}
+
+.oc-watch--on .oc-watch__track {
+  border-color: var(--oc-accent);
+  background: var(--oc-accent);
+}
+
+.oc-watch--on .oc-watch__thumb {
+  transform: translateX(14px);
+  background: var(--oc-accent-ink);
+}
+
+.oc-badge--off {
+  background: var(--oc-off-soft);
+  color: var(--oc-off);
+}
+
+.oc-lamp {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--oc-off);
+}
+
+.oc-lamp--ok {
+  background: var(--oc-ok);
+}
+
+.oc-lamp--warn {
+  background: var(--oc-warn);
+}
+
+.oc-lamp--off {
+  background: var(--oc-off);
+}
+
+.oc-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--oc-ink-2);
+}
+
+.oc-live--warn {
+  color: var(--oc-warn);
+}
+
+.oc-session-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oc-session-link {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--oc-ink-2);
+  font-family: var(--oc-font-body);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms, border-color 140ms;
+}
+
+.oc-session-link:hover {
+  background: var(--oc-panel-2);
+  color: var(--oc-ink);
+}
+
+.oc-session-link[aria-current='true'] {
+  border-color: var(--oc-accent);
+  background: var(--oc-accent-soft);
+  color: var(--oc-ink);
+}
+
+.oc-session-link small {
+  font-size: 12px;
+  color: var(--oc-ink-3);
+  overflow-wrap: anywhere;
+}
+
+.oc-chat {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-height: 120px;
+}
+
+.oc-msg {
+  display: grid;
+  gap: 4px;
+  max-width: 72ch;
+  padding: 12px 16px;
+  border: 1px solid var(--oc-line);
+  border-radius: 8px;
+  background: var(--oc-panel);
+}
+
+.oc-msg--user {
+  justify-self: end;
+  border-color: color-mix(in oklab, var(--oc-amber) 40%, var(--oc-line));
+  background: var(--oc-amber-soft);
+}
+
+.oc-msg--assistant {
+  justify-self: start;
+  border-color: color-mix(in oklab, var(--oc-cyan) 40%, var(--oc-line));
+  background: var(--oc-bg-2);
+}
+
+.oc-msg__role {
+  font-size: 12px;
+  color: var(--oc-ink-3);
+}
+
+.oc-msg__body {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--oc-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.oc-msg__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--oc-ink-3);
+}
+
+.oc-chat-status {
+  justify-self: start;
+  font-size: 12px;
+  color: var(--oc-ink-3);
+}
+
+.oc-composer {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--oc-line-strong);
+  border-radius: 8px;
+  background: var(--oc-panel);
+}
+
+.oc-composer textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 12px;
+  border: 1px solid var(--oc-line-strong);
+  border-radius: 4px;
+  background: var(--oc-panel);
+  color: var(--oc-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.oc-composer textarea::placeholder {
+  color: var(--oc-ink-3);
+  opacity: 1;
+}
+
+.oc-composer textarea:focus-visible {
+  outline: 2px solid var(--oc-focus);
+  outline-offset: 2px;
+}
+
+.oc-composer textarea:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.oc-composer__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.oc-composer__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.oc-empty {
+  font-size: 14px;
+  color: var(--oc-ink-3);
+}
+
+.oc-empty-state {
+  display: grid;
+  gap: 8px;
+}
+
+.oc-alert {
+  padding: 8px 12px;
+  border: 1px solid var(--oc-error);
+  border-radius: 4px;
+  background: var(--oc-error-soft);
+  color: var(--oc-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .oc-page {
+    gap: 16px;
+    padding: 16px 16px 32px;
+  }
+
+  .oc-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .oc-page-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .oc-page-head__metric {
+    justify-items: start;
+    text-align: left;
+    grid-auto-flow: column;
+    align-items: baseline;
+    gap: 12px;
+  }
+
+  .oc-head-metric {
+    font-size: 36px;
+  }
+
+  .oc-panel {
+    padding: 16px;
+  }
+
+  .oc-field--inline select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .oc-composer__tools {
+    width: 100%;
+  }
+
+  .oc-field--inline {
+    flex: 1 1 160px;
+  }
+}

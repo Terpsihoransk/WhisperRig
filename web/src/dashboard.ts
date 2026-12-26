@@ -117,7 +117,17 @@ export type DashboardData = {
       error_count: number
       last_error: { text?: string; at?: number } | null
       last_poll_at: number | null
+      last_poll_ok_at: number | null
+      last_poll_duration_ms: number | null
+      poll_interval_seconds: number | null
       last_project: string | null
+      recent_errors: Array<{ text?: string; at?: number }>
+      network_error_count: number
+      last_network_error: { text?: string; at?: number } | null
+      recent_network_errors: Array<{ text?: string; at?: number }>
+      consecutive_poll_failures: number
+      last_action: { at?: number; text?: string; project?: string } | null
+      recent_actions: Array<{ at?: number; text?: string; project?: string }>
     }
     jarvis: {
       status: SectionStatus
