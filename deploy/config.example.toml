@@ -17,3 +17,12 @@ session_max_age_seconds = 2592000
 login_max_attempts = 5
 login_window_seconds = 300
 login_lockout_seconds = 900
+
+# YouTrack: один URL на сервер и токен на каждого пользователя WhisperRig.
+# Значения по умолчанию: alice -> ~/.config/youtrack-token-alice,
+# bob -> ~/.config/youtrack-token.
+[youtrack]
+url = "https://youtrack.example.com"
+# [youtrack.tokens]
+# alice = "/home/user/.config/youtrack-token-alice"
+# bob = "/home/user/.config/youtrack-token"

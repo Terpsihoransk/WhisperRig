@@ -3,13 +3,18 @@ from __future__ import annotations
 import logging
 import os
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = Path("~/.config/whisperrig/config.toml")
 DEFAULT_DATA_DIR = Path("~/.local/share/whisperrig")
+DEFAULT_YOUTRACK_URL = "https://youtrack.example.com"
+DEFAULT_YOUTRACK_TOKENS = {
+    "alice": Path("~/.config/youtrack-token-alice"),
+    "bob": Path("~/.config/youtrack-token"),
+}
 
 
 @dataclass(frozen=True)
@@ -24,6 +29,10 @@ class Settings:
     login_max_attempts: int = 5
     login_window_seconds: int = 300
     login_lockout_seconds: int = 900
+    youtrack_url: str = DEFAULT_YOUTRACK_URL
+    youtrack_tokens: dict[str, Path] = field(
+        default_factory=lambda: {name: path.expanduser() for name, path in DEFAULT_YOUTRACK_TOKENS.items()}
+    )
 
 
 def _as_int(value: object, name: str, minimum: int, maximum: int | None = None) -> int:
@@ -64,6 +73,24 @@ def settings_from_path(path: Path | None = None) -> Settings:
     if not isinstance(cookie_secure, bool):
         raise ValueError("Параметр cookie_secure должен быть true или false")
 
+    youtrack_raw = raw.get("youtrack", {})
+    if not isinstance(youtrack_raw, dict):
+        raise ValueError("Секция youtrack должна быть таблицей")
+    youtrack_url = youtrack_raw.get("url", DEFAULT_YOUTRACK_URL)
+    if not isinstance(youtrack_url, str) or not youtrack_url.strip():
+        raise ValueError("Параметр youtrack.url должен быть непустой строкой")
+    tokens_raw = youtrack_raw.get("tokens")
+    if tokens_raw is None:
+        youtrack_tokens = {name: path.expanduser() for name, path in DEFAULT_YOUTRACK_TOKENS.items()}
+    else:
+        if not isinstance(tokens_raw, dict):
+            raise ValueError("Секция youtrack.tokens должна быть таблицей")
+        youtrack_tokens = {}
+        for name, value in tokens_raw.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Имя пользователя в youtrack.tokens должно быть непустой строкой")
+            youtrack_tokens[name.strip().lower()] = _path(value, Path(), f"youtrack.tokens.{name}")
+
     return Settings(
         host=host.strip(),
         port=_as_int(raw.get("port", 8787), "port", 1, 65535),
@@ -77,6 +104,8 @@ def settings_from_path(path: Path | None = None) -> Settings:
         login_max_attempts=_as_int(raw.get("login_max_attempts", 5), "login_max_attempts", 1, 100),
         login_window_seconds=_as_int(raw.get("login_window_seconds", 300), "login_window_seconds", 1),
         login_lockout_seconds=_as_int(raw.get("login_lockout_seconds", 900), "login_lockout_seconds", 1),
+        youtrack_url=youtrack_url.strip().rstrip("/"),
+        youtrack_tokens=youtrack_tokens,
     )
 
 
