@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, apiFetch } from './api'
 import type { Device, MeResponse } from './api'
+import { OpenCodePage } from './OpenCode'
 
 function deviceName(): string {
   const platform = navigator.platform?.trim()
@@ -146,6 +147,7 @@ export default function App() {
   const [devices, setDevices] = useState<Device[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [page, setPage] = useState<'dashboard' | 'opencode'>('dashboard')
 
   const loadDevices = useCallback(async () => {
     const data = await apiFetch<{ devices: Device[] }>('/api/v1/devices')
@@ -211,10 +213,19 @@ export default function App() {
     } finally {
       setMe(null)
       setDevices([])
+      setPage('dashboard')
       setStage('unauth')
       setBusy(false)
     }
   }
+
+  const handleUnauthorized = useCallback(() => {
+    setMe(null)
+    setDevices([])
+    setError('')
+    setPage('dashboard')
+    setStage('unauth')
+  }, [])
 
   async function handleRevoke(id: number) {
     setBusy(true)
@@ -254,13 +265,39 @@ export default function App() {
   }
 
   return (
-    <Dashboard
-      me={me}
-      devices={devices}
-      busy={busy}
-      error={error}
-      onLogout={handleLogout}
-      onRevoke={handleRevoke}
-    />
+    <div className="authed-shell">
+      <nav className="app-nav" aria-label="Разделы">
+        <span className="app-nav__brand">WhisperRig</span>
+        <button
+          type="button"
+          className={`app-nav__item${page === 'dashboard' ? ' app-nav__item--active' : ''}`}
+          aria-current={page === 'dashboard' ? 'page' : undefined}
+          onClick={() => setPage('dashboard')}
+        >
+          Панель
+        </button>
+        <button
+          type="button"
+          className={`app-nav__item${page === 'opencode' ? ' app-nav__item--active' : ''}`}
+          aria-current={page === 'opencode' ? 'page' : undefined}
+          onClick={() => setPage('opencode')}
+        >
+          OpenCode
+        </button>
+        <span className="app-nav__user">{me.user.username}</span>
+      </nav>
+      {page === 'opencode' ? (
+        <OpenCodePage onUnauthorized={handleUnauthorized} />
+      ) : (
+        <Dashboard
+          me={me}
+          devices={devices}
+          busy={busy}
+          error={error}
+          onLogout={handleLogout}
+          onRevoke={handleRevoke}
+        />
+      )}
+    </div>
   )
 }

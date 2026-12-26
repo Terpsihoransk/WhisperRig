@@ -61,6 +61,12 @@ journalctl --user -u whisperrig.service -f
 настройки уведомлений, подписки на сессии). Пароли хранятся как Argon2-хеши, токены устройств
 и CSRF — как SHA-256-хеши; в логах и аудите секретов нет.
 
+OpenCode: экземпляры пользователей задаются в `config.toml` в секции
+`[opencode.instances.<username>]` (`service_file` и `port`, см. `deploy/config.example.toml`);
+по умолчанию `alice` → `~/.config/opencode/service.json` на `49374`, `bob` →
+`~/.config/opencode-bob/service.json` на `49375`. Пароль читается из `service.json`
+своего экземпляра и в логи не попадает.
+
 ### Пользователи и пароли (CLI на сервере)
 
 ```bash
@@ -82,9 +88,19 @@ journalctl --user -u whisperrig.service -f
 - `GET /api/v1/me` — текущий пользователь и устройство.
 - `GET /api/v1/devices` — активные устройства пользователя.
 - `DELETE /api/v1/devices/{id}` — отзыв устройства.
+- `GET /api/v1/opencode/...` — раздел OpenCode через HTTP API экземпляра пользователя (Basic
+  auth `opencode:<пароль из service.json>`): проекты с каноническими путями и порт экземпляра
+  (`GET /projects`), сессии проекта с признаком занятости (`GET /sessions?project_id=...`),
+  создание сессии в выбранном проекте с агентом и моделью (`POST /sessions`), история
+  сообщений (`GET /sessions/{id}/messages`), отправка сообщения (`POST /sessions/{id}/prompt`),
+  прерывание ответа (`POST /sessions/{id}/interrupt`), смена агента/модели
+  (`POST /sessions/{id}/settings`), списки агентов и моделей (`GET /agents`, `GET /models`) и
+  поток событий SSE (`GET /events`). Веб-раздел показывает проекты и сессии, создаёт сессию,
+  ведёт чат с потоковым ответом, выбором агента/модели и индикацией занятости, а при обрыве
+  SSE переподключается и догружает историю; чужой экземпляр недоступен, пароль не логируется.
 
 Авторизация: cookie для веба или `Authorization: Bearer <token>` для Android. Для
-cookie-запросов, меняющих состояние (`logout`, `DELETE`), обязателен заголовок
+cookie-запросов, меняющих состояние (`logout`, `POST`-действия, `DELETE`), обязателен заголовок
 `X-CSRF-Token` со значением cookie `whisperrig_csrf`. После `login_max_attempts` неудачных
 попыток входа пользователь временно блокируется (`Retry-After`). Ошибки возвращаются в
 едином формате `{"error": {"code": "...", "message": "..."}}`.

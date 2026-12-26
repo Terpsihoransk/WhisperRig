@@ -3,13 +3,25 @@ from __future__ import annotations
 import logging
 import os
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = Path("~/.config/whisperrig/config.toml")
 DEFAULT_DATA_DIR = Path("~/.local/share/whisperrig")
+
+
+@dataclass(frozen=True)
+class OpenCodeInstance:
+    service_file: Path
+    port: int
+
+
+DEFAULT_OPENCODE_INSTANCES = {
+    "alice": OpenCodeInstance(Path("~/.config/opencode/service.json"), 49374),
+    "bob": OpenCodeInstance(Path("~/.config/opencode-bob/service.json"), 49375),
+}
 
 
 @dataclass(frozen=True)
@@ -24,6 +36,12 @@ class Settings:
     login_max_attempts: int = 5
     login_window_seconds: int = 300
     login_lockout_seconds: int = 900
+    opencode_instances: dict[str, OpenCodeInstance] = field(
+        default_factory=lambda: {
+            name: OpenCodeInstance(cfg.service_file.expanduser(), cfg.port)
+            for name, cfg in DEFAULT_OPENCODE_INSTANCES.items()
+        }
+    )
 
 
 def _as_int(value: object, name: str, minimum: int, maximum: int | None = None) -> int:
@@ -64,6 +82,40 @@ def settings_from_path(path: Path | None = None) -> Settings:
     if not isinstance(cookie_secure, bool):
         raise ValueError("Параметр cookie_secure должен быть true или false")
 
+    opencode_instances = {
+        name: OpenCodeInstance(cfg.service_file.expanduser(), cfg.port)
+        for name, cfg in DEFAULT_OPENCODE_INSTANCES.items()
+    }
+    opencode_raw = raw.get("opencode", {})
+    if not isinstance(opencode_raw, dict):
+        raise ValueError("Секция opencode должна быть таблицей")
+    instances_raw = opencode_raw.get("instances")
+    if instances_raw is not None:
+        if not isinstance(instances_raw, dict):
+            raise ValueError("Секция opencode.instances должна быть таблицей")
+        for name, value in instances_raw.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Имя пользователя в opencode.instances должно быть непустой строкой")
+            if not isinstance(value, dict):
+                raise ValueError("Экземпляр в opencode.instances должен быть таблицей")
+            key = name.strip().lower()
+            base = DEFAULT_OPENCODE_INSTANCES.get(key)
+            if value.get("service_file") is None:
+                if base is None:
+                    raise ValueError(f"Параметр opencode.instances.{name}.service_file обязателен")
+                service_file = base.service_file.expanduser()
+            else:
+                service_file = _path(
+                    value.get("service_file"), Path(), f"opencode.instances.{name}.service_file"
+                )
+            if value.get("port") is None:
+                if base is None:
+                    raise ValueError(f"Параметр opencode.instances.{name}.port обязателен")
+                port = base.port
+            else:
+                port = _as_int(value.get("port"), f"opencode.instances.{name}.port", 1, 65535)
+            opencode_instances[key] = OpenCodeInstance(service_file, port)
+
     return Settings(
         host=host.strip(),
         port=_as_int(raw.get("port", 8787), "port", 1, 65535),
@@ -77,6 +129,7 @@ def settings_from_path(path: Path | None = None) -> Settings:
         login_max_attempts=_as_int(raw.get("login_max_attempts", 5), "login_max_attempts", 1, 100),
         login_window_seconds=_as_int(raw.get("login_window_seconds", 300), "login_window_seconds", 1),
         login_lockout_seconds=_as_int(raw.get("login_lockout_seconds", 900), "login_lockout_seconds", 1),
+        opencode_instances=opencode_instances,
     )
 
 

@@ -479,6 +479,7 @@ source = { editable = "." }
 dependencies = [
     { name = "argon2-cffi" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "uvicorn" },
 ]
 
@@ -493,6 +494,7 @@ dev = [
 requires-dist = [
     { name = "argon2-cffi", specifier = ">=25.1,<26" },
     { name = "fastapi", specifier = ">=0.168,<0.169" },
+    { name = "httpx", specifier = ">=0.29,<0.30" },
     { name = "uvicorn", specifier = ">=0.58,<0.59" },
 ]
 
