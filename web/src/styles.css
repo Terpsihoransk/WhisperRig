@@ -125,3 +125,45 @@ button:disabled {
   border: 1px solid #2c3239;
   border-radius: 8px;
 }
+
+.authed-shell {
+  min-height: 100vh;
+  background: #14171a;
+}
+
+.app-nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid #2c3239;
+  background: #1d2126;
+}
+
+.app-nav__brand {
+  margin-right: 12px;
+  font-weight: 600;
+}
+
+.app-nav__item {
+  padding: 8px 12px;
+  background: transparent;
+  color: #9aa3ad;
+  border: 1px solid #2c3239;
+}
+
+.app-nav__item--active {
+  background: #3a6ea5;
+  border-color: #3a6ea5;
+  color: #ffffff;
+}
+
+.app-nav__user {
+  margin-left: auto;
+  color: #9aa3ad;
+  font-size: 0.9rem;
+}
