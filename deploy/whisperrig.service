@@ -1,0 +1,15 @@
+[Unit]
+Description=WhisperRig panel (API and web)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/whisperrig
+ExecStart=%h/.local/share/whisperrig/venv/bin/whisperrig --config %h/.config/whisperrig/config.toml serve
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target
