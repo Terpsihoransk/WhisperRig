@@ -13,6 +13,7 @@ val SERVER_ZONE: ZoneOffset = ZoneOffset.ofHours(7)
 
 private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(SERVER_ZONE)
 private val SHORT_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(SERVER_ZONE)
+private val DATE_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(SERVER_ZONE)
 private val RU_LOCALE: Locale = Locale.forLanguageTag("ru-RU")
 
 private const val KIB = 1024.0
@@ -80,6 +81,13 @@ fun formatServerShortTime(iso: String?): String {
 fun formatMillisTime(millis: Long?): String {
     if (millis == null) return "—"
     return TIME_FORMAT.format(Instant.ofEpochMilli(millis))
+}
+
+fun formatServerDateTime(iso: String?): String {
+    if (iso.isNullOrBlank()) return "—"
+    return runCatching {
+        DATE_TIME_FORMAT.format(OffsetDateTime.parse(iso).toInstant())
+    }.getOrElse { iso }
 }
 
 enum class TileStatus { OK, WARNING, ERROR, UNKNOWN }
