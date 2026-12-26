@@ -41,6 +41,15 @@ ANDROID_HOME=/home/user/Android/Sdk \
 bash ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
+APK: `android/app/build/outputs/apk/debug/app-debug.apk`. Приложение: вход по
+логину/паролю (`client: android`, токен устройства в Android Keystore — AES-GCM, ключ
+в Keystore), дашборд по `GET /api/v1/dashboard` и `WS /api/v1/ws` с переподключением
+и состояниями загрузки/ошибки/офлайна, выход. Адрес сервера по умолчанию —
+внешний OpenTunnel `https://whisperrig.example.com`; его можно
+изменить на экране входа или при сборке:
+`./gradlew :app:assembleDebug -Pwhisperrig.serverUrl=http://127.0.0.1:8787`.
+Debug-сборка разрешает `http` для локального стенда, release — только `https`.
+
 ## Установка и эксплуатация
 
 Сервис работает как пользовательский юнит `whisperrig.service` (systemd --user, enabled,
