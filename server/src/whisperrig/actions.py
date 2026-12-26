@@ -22,6 +22,7 @@ from .control import (
     ControlResult,
     ServiceControl,
 )
+from .docker import DOCKER_ACTIONS, DockerControl, is_valid_container_name
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +33,10 @@ SERVICE_ACTIONS_MAP = {
     "service.stop": "stop",
     "service.restart": "restart",
 }
+DOCKER_ACTIONS_MAP = {f"docker.{name}": name for name in DOCKER_ACTIONS}
 SUPPORTED_ACTIONS = {
     **{key: ("service", value) for key, value in SERVICE_ACTIONS_MAP.items()},
+    **{key: ("docker", value) for key, value in DOCKER_ACTIONS_MAP.items()},
     "cleanup.run": ("cleanup", None),
     "server.reboot": ("reboot", None),
 }
@@ -42,6 +45,9 @@ ACTION_LABELS = {
     "service.start": "Запуск сервиса",
     "service.stop": "Остановка сервиса",
     "service.restart": "Перезапуск сервиса",
+    "docker.start": "Запуск контейнера",
+    "docker.stop": "Остановка контейнера",
+    "docker.restart": "Перезапуск контейнера",
     "cleanup.run": "Уборка мусора",
     "server.reboot": "Перезагрузка сервера",
 }
@@ -61,6 +67,7 @@ class PendingAction:
     user_id: int
     action: str
     unit: str | None
+    container: str | None
     expires_at: float
     requires_word: bool
 
@@ -71,10 +78,12 @@ class ActionRegistry:
         control: ServiceControl,
         auth: AuthService,
         *,
+        docker: DockerControl | None = None,
         ttl_seconds: float = 120.0,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.control = control
+        self.docker = docker or DockerControl()
         self.auth = auth
         self.ttl_seconds = float(ttl_seconds)
         self._clock = clock
@@ -87,6 +96,10 @@ class ActionRegistry:
             "service_actions": [
                 {"action": f"service.{name}", "label": SERVICE_ACTION_LABELS[name]}
                 for name in SERVICE_ACTIONS
+            ],
+            "docker_actions": [
+                {"action": f"docker.{name}", "label": ACTION_LABELS[f"docker.{name}"]}
+                for name in DOCKER_ACTIONS
             ],
             "cleanup": {"action": "cleanup.run", "label": "Убрать мусор"},
             "reboot": {
@@ -125,10 +138,13 @@ class ActionRegistry:
         code: str,
         message: str,
         remote_addr: str | None,
+        container: str | None = None,
         event: str = "action_refused",
         extra: dict[str, Any] | None = None,
     ) -> ActionError:
         details: dict[str, Any] = {"action": action, "unit": unit, "reason": reason}
+        if container is not None:
+            details["container"] = container
         if extra:
             details.update(extra)
         self._audit(event, ctx, details, remote_addr)
@@ -139,14 +155,16 @@ class ActionRegistry:
         ctx: SessionContext,
         action: str,
         unit: str | None,
+        container: str | None,
         remote_addr: str | None,
-    ) -> tuple[str, str, str | None]:
+    ) -> tuple[str, str, str | None, str | None]:
         spec = SUPPORTED_ACTIONS.get(action)
         if spec is None:
             raise self._refuse(
                 ctx,
                 action=action,
                 unit=unit,
+                container=container,
                 reason="action_not_allowed",
                 status_code=403,
                 code="action_not_allowed",
@@ -155,6 +173,18 @@ class ActionRegistry:
             )
         kind, service_action = spec
         if kind == "service":
+            if container:
+                raise self._refuse(
+                    ctx,
+                    action=action,
+                    unit=unit,
+                    container=container,
+                    reason="unexpected_container",
+                    status_code=400,
+                    code="invalid_action",
+                    message="Для действия с сервисом контейнер не указывается",
+                    remote_addr=remote_addr,
+                )
             if not unit:
                 raise self._refuse(
                     ctx,
@@ -178,7 +208,84 @@ class ActionRegistry:
                     remote_addr=remote_addr,
                 )
             assert service_action is not None
-            return kind, service_action, unit
+            return kind, service_action, unit, None
+        if kind == "docker":
+            if unit:
+                raise self._refuse(
+                    ctx,
+                    action=action,
+                    unit=unit,
+                    container=container,
+                    reason="unexpected_unit",
+                    status_code=400,
+                    code="invalid_action",
+                    message="Для действия с контейнером сервис не указывается",
+                    remote_addr=remote_addr,
+                )
+            if not container:
+                raise self._refuse(
+                    ctx,
+                    action=action,
+                    unit=None,
+                    container=container,
+                    reason="container_required",
+                    status_code=400,
+                    code="container_required",
+                    message="Не указан контейнер",
+                    remote_addr=remote_addr,
+                )
+            if not is_valid_container_name(container):
+                raise self._refuse(
+                    ctx,
+                    action=action,
+                    unit=None,
+                    container=container,
+                    reason="container_not_allowed",
+                    status_code=403,
+                    code="container_not_allowed",
+                    message="Недопустимое имя контейнера",
+                    remote_addr=remote_addr,
+                )
+            listing = self.docker.containers()
+            if listing.get("error"):
+                raise self._refuse(
+                    ctx,
+                    action=action,
+                    unit=None,
+                    container=container,
+                    reason="docker_unavailable",
+                    status_code=503,
+                    code="docker_unavailable",
+                    message=str(listing["error"]),
+                    remote_addr=remote_addr,
+                )
+            names = {item["name"] for item in listing.get("containers", [])}
+            if container not in names:
+                raise self._refuse(
+                    ctx,
+                    action=action,
+                    unit=None,
+                    container=container,
+                    reason="container_not_allowed",
+                    status_code=403,
+                    code="container_not_allowed",
+                    message="Контейнер не входит в белый список",
+                    remote_addr=remote_addr,
+                )
+            assert service_action is not None
+            return kind, service_action, None, container
+        if container:
+            raise self._refuse(
+                ctx,
+                action=action,
+                unit=unit,
+                container=container,
+                reason="unexpected_container",
+                status_code=400,
+                code="invalid_action",
+                message="Для этого действия контейнер не указывается",
+                remote_addr=remote_addr,
+            )
         if unit:
             raise self._refuse(
                 ctx,
@@ -190,7 +297,7 @@ class ActionRegistry:
                 message="Для этого действия сервис не указывается",
                 remote_addr=remote_addr,
             )
-        return kind, action, None
+        return kind, action, None, None
 
     def _purge_old_locked(self, now: float) -> None:
         cutoff = now - self.ttl_seconds
@@ -202,10 +309,13 @@ class ActionRegistry:
         ctx: SessionContext,
         action: str,
         unit: str | None = None,
+        container: str | None = None,
         *,
         remote_addr: str | None = None,
     ) -> dict[str, Any]:
-        _kind, _service_action, normalized_unit = self._normalize(ctx, action, unit, remote_addr)
+        _kind, _service_action, normalized_unit, normalized_container = self._normalize(
+            ctx, action, unit, container, remote_addr
+        )
         now = self._clock()
         token = secrets.token_urlsafe(24)
         expires_at = now + self.ttl_seconds
@@ -214,23 +324,23 @@ class ActionRegistry:
             user_id=ctx.user["id"],
             action=action,
             unit=normalized_unit,
+            container=normalized_container,
             expires_at=expires_at,
             requires_word=ACTION_REQUIRES_WORD.get(action, False),
         )
         with self._lock:
             self._purge_old_locked(now)
             self._pending[token] = pending
-        self._audit(
-            "action_requested",
-            ctx,
-            {"action": action, "unit": normalized_unit},
-            remote_addr,
-        )
+        details: dict[str, Any] = {"action": action, "unit": normalized_unit}
+        if normalized_container is not None:
+            details["container"] = normalized_container
+        self._audit("action_requested", ctx, details, remote_addr)
         return {
             "confirmation_id": token,
             "action": action,
             "label": ACTION_LABELS.get(action, action),
             "unit": normalized_unit,
+            "container": normalized_container,
             "expires_at": datetime.fromtimestamp(expires_at, UTC).isoformat(timespec="seconds"),
             "ttl_seconds": self.ttl_seconds,
             "requires_word": pending.requires_word,
@@ -262,6 +372,7 @@ class ActionRegistry:
                     ctx,
                     action=pending.action,
                     unit=pending.unit,
+                    container=pending.container,
                     reason="confirmation_user_mismatch",
                     status_code=403,
                     code="confirmation_forbidden",
@@ -275,6 +386,7 @@ class ActionRegistry:
                     ctx,
                     action=pending.action,
                     unit=pending.unit,
+                    container=pending.container,
                     reason="confirmation_expired",
                     status_code=400,
                     code="confirmation_expired",
@@ -288,6 +400,7 @@ class ActionRegistry:
                 ctx,
                 action=pending.action,
                 unit=pending.unit,
+                container=pending.container,
                 reason="confirm_word_invalid",
                 status_code=400,
                 code="confirm_word_invalid",
@@ -295,11 +408,12 @@ class ActionRegistry:
                 remote_addr=remote_addr,
             )
 
-        result = self._execute(ctx, pending.action, pending.unit, remote_addr)
+        result = self._execute(ctx, pending.action, pending.unit, pending.container, remote_addr)
         return {
             "action": pending.action,
             "label": ACTION_LABELS.get(pending.action, pending.action),
             "unit": pending.unit,
+            "container": pending.container,
             "status": "ok" if result.ok else "error",
             "message": result.message,
             "details": result.details,
@@ -310,6 +424,7 @@ class ActionRegistry:
         ctx: SessionContext,
         action: str,
         unit: str | None,
+        container: str | None,
         remote_addr: str | None,
     ) -> ControlResult:
         kind, service_action = SUPPORTED_ACTIONS[action]
@@ -317,6 +432,9 @@ class ActionRegistry:
             if kind == "service":
                 assert unit is not None and service_action is not None
                 result = self.control.service(service_action, unit)
+            elif kind == "docker":
+                assert container is not None and service_action is not None
+                result = self.docker.action(service_action, container)
             elif kind == "cleanup":
                 result = self.control.cleanup()
             else:
@@ -330,6 +448,8 @@ class ActionRegistry:
             "result": "success" if result.ok else "error",
             "message": result.message[:500],
         }
+        if container is not None:
+            details["container"] = container
         self._audit("action_executed", ctx, details, remote_addr)
         return result
 
@@ -371,6 +491,71 @@ class ActionRegistry:
             "error": data.get("error"),
         }
 
+    def read_docker_logs(
+        self,
+        ctx: SessionContext,
+        container: str,
+        lines: int = 200,
+        *,
+        remote_addr: str | None = None,
+    ) -> dict[str, Any]:
+        if not 1 <= lines <= MAX_LOG_LINES:
+            raise ActionError(
+                422,
+                "invalid_lines",
+                f"Число строк должно быть от 1 до {MAX_LOG_LINES}",
+            )
+        if not is_valid_container_name(container):
+            raise self._refuse(
+                ctx,
+                action="docker.logs",
+                unit=None,
+                container=container,
+                reason="container_not_allowed",
+                status_code=403,
+                code="container_not_allowed",
+                message="Недопустимое имя контейнера",
+                remote_addr=remote_addr,
+                event="logs_refused",
+            )
+        listing = self.docker.containers()
+        if listing.get("error"):
+            raise self._refuse(
+                ctx,
+                action="docker.logs",
+                unit=None,
+                container=container,
+                reason="docker_unavailable",
+                status_code=503,
+                code="docker_unavailable",
+                message=str(listing["error"]),
+                remote_addr=remote_addr,
+                event="logs_refused",
+            )
+        if container not in {item["name"] for item in listing.get("containers", [])}:
+            raise self._refuse(
+                ctx,
+                action="docker.logs",
+                unit=None,
+                container=container,
+                reason="container_not_allowed",
+                status_code=403,
+                code="container_not_allowed",
+                message="Контейнер не входит в белый список",
+                remote_addr=remote_addr,
+                event="logs_refused",
+            )
+        try:
+            data = self.docker.logs(container, lines)
+        except Exception:  # noqa: BLE001
+            logger.exception("Ошибка чтения логов контейнера %s", container)
+            data = {"container": container, "lines": [], "error": "Не удалось прочитать логи"}
+        return {
+            "container": container,
+            "lines": data.get("lines", []),
+            "error": data.get("error"),
+        }
+
     def audit_items(self, limit: int = 50) -> list[dict[str, Any]]:
         limit = max(1, min(200, limit))
         with self.auth.db.connect() as conn:
@@ -402,6 +587,7 @@ class ActionRegistry:
                     "details": details,
                     "action": details.get("action"),
                     "unit": details.get("unit"),
+                    "container": details.get("container"),
                     "result": details.get("result") or details.get("reason"),
                     "message": details.get("message"),
                 }
