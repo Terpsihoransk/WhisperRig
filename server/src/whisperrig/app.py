@@ -22,6 +22,7 @@ from .config import Settings, settings_from_path
 from .control import ServiceControl
 from .dashboard import DashboardService
 from .db import Database
+from .dispatcher import DispatcherService
 from .docker import DockerControl
 from .inspector import SystemInspector
 from .throttle import LoginThrottle
@@ -100,6 +101,7 @@ def create_app(
     dashboard: DashboardService | None = None,
     control: Any | None = None,
     docker: Any | None = None,
+    dispatcher: Any | None = None,
     action_clock: Callable[[], float] | None = None,
 ) -> FastAPI:
     settings = settings or settings_from_path()
@@ -126,10 +128,12 @@ def create_app(
     app.state.dashboard = dashboard or DashboardService(SystemInspector())
     app.state.control = control or ServiceControl()
     app.state.docker = docker or DockerControl()
+    app.state.dispatcher = dispatcher or DispatcherService()
     app.state.actions = ActionRegistry(
         app.state.control,
         auth,
         docker=app.state.docker,
+        dispatcher=app.state.dispatcher,
         ttl_seconds=settings.action_confirm_ttl_seconds,
         clock=action_clock or time.time,
     )
@@ -375,6 +379,26 @@ def create_app(
     @app.get("/api/v1/server/audit")
     def server_audit(_ctx: AuthDep, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
         return {"items": app.state.actions.audit_items(limit)}
+
+    @app.get("/api/v1/dispatcher/status")
+    def dispatcher_status(_ctx: AuthDep) -> dict[str, Any]:
+        return app.state.dispatcher.status()
+
+    @app.get("/api/v1/dispatcher/logs")
+    def dispatcher_logs(
+        _ctx: AuthDep,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        return app.state.dispatcher.logs(limit)
+
+    @app.get("/api/v1/dispatcher/log")
+    def dispatcher_log(
+        ctx: AuthDep,
+        request: Request,
+        name: str = Query(min_length=1, max_length=200),
+        lines: int = Query(default=200, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        return app.state.actions.read_dispatcher_log(ctx, name, lines, remote_addr=_client_ip(request))
 
     @app.websocket("/api/v1/ws")
     async def ws_dashboard(websocket: WebSocket) -> None:

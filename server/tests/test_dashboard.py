@@ -278,6 +278,56 @@ def test_dashboard_sections_and_problems_on_failures():
     assert severities["Не удалось прочитать /proc/loadavg"] == "warning"
 
 
+def test_dashboard_dispatcher_card_shows_active_job_network_and_errors():
+    data = _healthy_data()
+    data["dispatcher_state"].update(
+        {
+            "active_jobs": [
+                {
+                    "issue": "WR-5",
+                    "role": "developer",
+                    "project": "WhisperRig",
+                    "agent": "alice-developer",
+                    "user": "Alice",
+                    "started_at": 1798305367717,
+                }
+            ],
+            "last_job": {
+                "issue": "WR-4",
+                "role": "docs",
+                "agent": "alice-docs",
+                "user": "Alice",
+                "outcome": "success",
+                "finished_at": 1798304957051,
+            },
+            "last_poll_ok_at": 1798305390000,
+            "last_poll_duration_ms": 21970,
+            "poll_interval_seconds": 30,
+            "network_error_count": 2,
+            "last_network_error": {"text": "SSL EOF", "at": 1798305100000},
+            "recent_network_errors": [{"text": "SSL EOF", "at": 1798305100000}],
+            "consecutive_poll_failures": 3,
+            "last_action": {"at": 1798305367000, "text": "Старт: WR-5", "project": "WhisperRig"},
+            "recent_actions": [{"at": 1798305367000, "text": "Старт: WR-5", "project": "WhisperRig"}],
+        }
+    )
+    result = DashboardService(FakeInspector(**data)).snapshot()
+    section = result["sections"]["dispatcher"]
+    assert section["status"] == "warning"
+    assert "WR-5 (developer)" in section["summary"]
+    assert "Сетевых сбоев: 2" in section["summary"]
+    assert "Неудачных опросов подряд: 3" in section["summary"]
+    assert section["active_jobs"][0]["user"] == "Alice"
+    assert section["last_job"]["user"] == "Alice"
+    assert section["last_poll_ok_at"] == 1798305390000
+    assert section["last_poll_duration_ms"] == 21970
+    assert section["network_error_count"] == 2
+    assert section["last_network_error"] == {"text": "SSL EOF", "at": 1798305100000}
+    assert section["consecutive_poll_failures"] == 3
+    assert section["last_action"]["text"] == "Старт: WR-5"
+    assert result["problems"]["count"] == 0
+
+
 def test_dashboard_container_problems_and_missing_youtrack():
     data = _healthy_data()
     data["docker"] = {

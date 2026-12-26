@@ -22,6 +22,7 @@ from .control import (
     ControlResult,
     ServiceControl,
 )
+from .dispatcher import DispatcherLogError, DispatcherService
 from .docker import DOCKER_ACTIONS, DockerControl, is_valid_container_name
 
 logger = logging.getLogger(__name__)
@@ -79,11 +80,13 @@ class ActionRegistry:
         auth: AuthService,
         *,
         docker: DockerControl | None = None,
+        dispatcher: DispatcherService | None = None,
         ttl_seconds: float = 120.0,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.control = control
         self.docker = docker or DockerControl()
+        self.dispatcher = dispatcher or DispatcherService()
         self.auth = auth
         self.ttl_seconds = float(ttl_seconds)
         self._clock = clock
@@ -555,6 +558,45 @@ class ActionRegistry:
             "lines": data.get("lines", []),
             "error": data.get("error"),
         }
+
+    def read_dispatcher_log(
+        self,
+        ctx: SessionContext,
+        name: str,
+        lines: int = 200,
+        *,
+        remote_addr: str | None = None,
+    ) -> dict[str, Any]:
+        if not 1 <= lines <= MAX_LOG_LINES:
+            raise ActionError(
+                422,
+                "invalid_lines",
+                f"Число строк должно быть от 1 до {MAX_LOG_LINES}",
+            )
+        try:
+            data = self.dispatcher.read_log(name, lines)
+        except DispatcherLogError as exc:
+            raise self._refuse(
+                ctx,
+                action="dispatcher.logs",
+                unit=None,
+                reason=exc.reason,
+                status_code=exc.status_code,
+                code=exc.code,
+                message=exc.message,
+                remote_addr=remote_addr,
+                event="logs_refused",
+                extra={"log": name},
+            ) from None
+        except Exception:  # noqa: BLE001
+            logger.exception("Ошибка чтения лога запуска диспетчера")
+            data = {
+                "name": name,
+                "lines": [],
+                "error": "Не удалось прочитать лог запуска",
+                "size_bytes": None,
+            }
+        return data
 
     def audit_items(self, limit: int = 50) -> list[dict[str, Any]]:
         limit = max(1, min(200, limit))

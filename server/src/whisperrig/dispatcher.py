@@ -1,0 +1,574 @@
+"""Чтение статуса диспетчера YouTrack: status.json, state.json, status.py и логи запусков."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from .inspector import CommandResult, now_iso, run_command
+
+logger = logging.getLogger(__name__)
+
+DISPATCHER_UNIT = "youtrack-dispatcher"
+DISPATCHER_LABEL = "Диспетчер YouTrack"
+DEFAULT_STATE_DIR = Path("~/.local/state/youtrack-dispatcher")
+DEFAULT_STATUS_SCRIPT = Path("/home/user/opencode-dispatcher/status.py")
+MAX_LOG_LINES = 1000
+MAX_TAIL_BYTES = 4 * 1024 * 1024
+TAIL_CHUNK_BYTES = 64 * 1024
+LOG_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.log$")
+LOG_META_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-([A-Za-z]+-[0-9]+)-([A-Za-z0-9_]+)\.log$")
+
+
+class DispatcherLogError(Exception):
+    def __init__(self, status_code: int, code: str, message: str, reason: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.reason = reason
+
+
+@dataclass
+class DispatcherSources:
+    status_file: Path = DEFAULT_STATE_DIR / "status.json"
+    state_file: Path = DEFAULT_STATE_DIR / "state.json"
+    runs_dir: Path = DEFAULT_STATE_DIR / "runs"
+    status_script: Path = DEFAULT_STATUS_SCRIPT
+    python_bin: str = "/usr/bin/python3"
+    run_command: Callable[..., CommandResult] = run_command
+    clock: Callable[[], float] = time.time
+
+    def __post_init__(self) -> None:
+        for name in ("status_file", "state_file", "runs_dir", "status_script"):
+            setattr(self, name, Path(str(getattr(self, name))).expanduser())
+
+
+def is_valid_log_name(name: str) -> bool:
+    return isinstance(name, str) and bool(LOG_NAME_RE.fullmatch(name)) and ".." not in name
+
+
+def _clean_text(value: Any, limit: int = 500) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    return text[:limit] if text else None
+
+
+def _pick_number(value: Any) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
+
+
+def _pick_ms(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return int(value)
+
+
+def _pick_nonneg_int(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
+def _pick_error(value: Any) -> dict[str, Any] | None:
+    if isinstance(value, str):
+        text = _clean_text(value)
+        return {"text": text} if text else None
+    if not isinstance(value, dict):
+        return None
+    item: dict[str, Any] = {}
+    text = _clean_text(value.get("text"))
+    if text:
+        item["text"] = text
+    at = _pick_ms(value.get("at"))
+    if at is not None:
+        item["at"] = at
+    return item or None
+
+
+def _pick_errors(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    items = [item for item in (_pick_error(entry) for entry in value) if item is not None]
+    return items[-10:]
+
+
+def _pick_action(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    item: dict[str, Any] = {}
+    text = _clean_text(value.get("text"))
+    if text:
+        item["text"] = text
+    at = _pick_ms(value.get("at"))
+    if at is not None:
+        item["at"] = at
+    project = _clean_text(value.get("project"), 100)
+    if project:
+        item["project"] = project
+    return item or None
+
+
+def _pick_actions(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    items = [item for item in (_pick_action(entry) for entry in value) if item is not None]
+    return items[-20:]
+
+
+class DispatcherService:
+    def __init__(self, sources: DispatcherSources | None = None) -> None:
+        self.sources = sources or DispatcherSources()
+
+    @staticmethod
+    def _read_json(path: Path, kind: str, missing: str) -> tuple[dict[str, Any] | None, str | None]:
+        noun = "статус" if kind == "status" else "состояние"
+        invalid_prefix = "Некорректный" if kind == "status" else "Некорректное"
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None, missing
+        except OSError, ValueError, UnicodeDecodeError:
+            return None, f"Не удалось прочитать {noun} диспетчера"
+        if not isinstance(raw, dict):
+            return None, f"{invalid_prefix} {noun} диспетчера"
+        return raw, None
+
+    def _run_status_script(self) -> tuple[dict[str, Any] | None, str | None]:
+        script = self.sources.status_script
+        if not script.is_file():
+            return None, "Скрипт status.py диспетчера не найден"
+        args = [self.sources.python_bin, str(script), "--json"]
+        try:
+            result = self.sources.run_command(args, timeout=5.0)
+        except Exception as exc:  # noqa: BLE001 - внешний скрипт может отсутствовать или зависнуть
+            logger.warning("status.py диспетчера: %s", type(exc).__name__)
+            return None, "Не удалось получить статус процессов диспетчера"
+        if result.returncode != 0:
+            return None, "status.py диспетчера завершился с ошибкой"
+        try:
+            data = json.loads(result.stdout)
+        except ValueError:
+            return None, "status.py диспетчера вернул некорректный JSON"
+        if not isinstance(data, dict):
+            return None, "status.py диспетчера вернул некорректный JSON"
+        return data, None
+
+    def _service_state(
+        self,
+        status_py: dict[str, Any] | None,
+        warnings: list[str],
+    ) -> dict[str, Any]:
+        state: str | None = None
+        main_pid: str | None = None
+        if isinstance(status_py, dict):
+            service = status_py.get("service")
+            if isinstance(service, dict):
+                state = _clean_text(service.get("active"), 40)
+                pid = service.get("main_pid")
+                if isinstance(pid, str) and pid.strip():
+                    main_pid = pid.strip()
+                elif isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+                    main_pid = str(pid)
+        if state is None:
+            try:
+                result = self.sources.run_command(
+                    ["systemctl", "--user", "is-active", f"{DISPATCHER_UNIT}.service"],
+                    timeout=2.0,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Проверка сервиса %s: %s", DISPATCHER_UNIT, type(exc).__name__)
+                warnings.append("Не удалось проверить сервис диспетчера")
+            else:
+                state = _clean_text(result.stdout, 40)
+        return {
+            "unit": DISPATCHER_UNIT,
+            "label": DISPATCHER_LABEL,
+            "state": state,
+            "active": state == "active",
+            "main_pid": main_pid,
+        }
+
+    def _log_meta(self, path: Path) -> dict[str, Any] | None:
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        match = LOG_META_RE.fullmatch(path.name)
+        return {
+            "name": path.name,
+            "size_bytes": stat.st_size,
+            "size_kb": round(stat.st_size / 1024, 1),
+            "modified_at": datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(timespec="seconds"),
+            "issue": match.group(1) if match else None,
+            "role": match.group(2) if match else None,
+        }
+
+    def list_logs(self, limit: int = 100) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
+        runs_dir = self.sources.runs_dir
+        try:
+            entries = list(runs_dir.iterdir())
+        except OSError:
+            return []
+        logs: list[tuple[float, str, dict[str, Any]]] = []
+        for path in entries:
+            if not path.is_file() or not is_valid_log_name(path.name):
+                continue
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            meta = self._log_meta(path)
+            if meta is not None:
+                logs.append((mtime, path.name, meta))
+        logs.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return [item[2] for item in logs[:limit]]
+
+    def logs(self, limit: int = 100) -> dict[str, Any]:
+        runs_dir = self.sources.runs_dir
+        if not runs_dir.is_dir():
+            return {"items": [], "error": "Каталог логов запусков не найден"}
+        try:
+            return {"items": self.list_logs(limit), "error": None}
+        except OSError as exc:
+            logger.warning("Список логов диспетчера: %s", type(exc).__name__)
+            return {"items": [], "error": f"Не удалось прочитать каталог логов: {type(exc).__name__}"}
+
+    def _resolve_log(self, name: str) -> Path:
+        if not is_valid_log_name(name):
+            raise DispatcherLogError(
+                403,
+                "log_not_allowed",
+                "Недопустимое имя лога запуска",
+                "log_not_allowed",
+            )
+        base = self.sources.runs_dir.resolve()
+        target = (base / name).resolve()
+        if target.parent != base:
+            raise DispatcherLogError(
+                403,
+                "log_not_allowed",
+                "Недопустимое имя лога запуска",
+                "log_not_allowed",
+            )
+        if not target.is_file():
+            raise DispatcherLogError(404, "log_not_found", "Лог запуска не найден", "log_not_found")
+        return target
+
+    @staticmethod
+    def _read_tail(path: Path, lines: int) -> tuple[list[str], int]:
+        size = path.stat().st_size
+        data = b""
+        pos = size
+        with path.open("rb") as handle:
+            while pos > 0 and len(data) < MAX_TAIL_BYTES:
+                step = min(TAIL_CHUNK_BYTES, pos)
+                pos -= step
+                handle.seek(pos)
+                data = handle.read(step) + data
+                if data.count(b"\n") > lines:
+                    break
+        text = data.decode("utf-8", errors="replace")
+        result = text.splitlines()
+        # Если прочитан хвост файла, первая строка может быть обрезана посередине.
+        if pos > 0 and result:
+            result = result[1:]
+        return result[-lines:], size
+
+    def read_log(self, name: str, lines: int = 200) -> dict[str, Any]:
+        if not 1 <= lines <= MAX_LOG_LINES:
+            raise ValueError("Некорректное число строк логов")
+        path = self._resolve_log(name)
+        try:
+            tail, size = self._read_tail(path, lines)
+        except OSError as exc:
+            raise DispatcherLogError(
+                503,
+                "log_unavailable",
+                "Не удалось прочитать лог запуска",
+                "log_unavailable",
+            ) from exc
+        return {"name": name, "lines": tail, "error": None, "size_bytes": size}
+
+    def _normalize_job(self, raw: dict[str, Any], *, last: bool = False) -> dict[str, Any] | None:
+        issue = _clean_text(raw.get("issue"), 64)
+        role = _clean_text(raw.get("role"), 32)
+        if not issue and not role:
+            return None
+        job: dict[str, Any] = {
+            "project": _clean_text(raw.get("project"), 100),
+            "issue": issue,
+            "role": role,
+            "user": _clean_text(raw.get("user"), 64),
+            "agent": _clean_text(raw.get("agent"), 100),
+            "started_at": None if last else _pick_ms(raw.get("started_at")),
+            "finished_at": _pick_ms(raw.get("finished_at")) if last else None,
+            "outcome": _clean_text(raw.get("outcome"), 40) if last else None,
+            "pid": None,
+            "elapsed_seconds": None,
+            "log_name": None,
+            "log_size_kb": None,
+        }
+        return job
+
+    @staticmethod
+    def _find_log_for(
+        issue: str | None,
+        role: str | None,
+        logs: list[dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        if not issue or not role:
+            return None
+        suffix = f"-{issue}-{role}.log"
+        for item in logs:
+            if item.get("issue") == issue and item.get("role") == role:
+                return item
+            if isinstance(item.get("name"), str) and item["name"].endswith(suffix):
+                return item
+        return None
+
+    @staticmethod
+    def _log_from_file(raw_log: Any, logs: list[dict[str, Any]]) -> dict[str, Any] | None:
+        if not isinstance(raw_log, str) or not raw_log.strip():
+            return None
+        name = Path(raw_log).name
+        if not is_valid_log_name(name):
+            return None
+        for item in logs:
+            if item.get("name") == name:
+                return item
+        return {"name": name, "size_kb": None}
+
+    def _projects(
+        self,
+        raw_status: dict[str, Any] | None,
+        raw_state: dict[str, Any] | None,
+    ) -> list[dict[str, Any]]:
+        names: list[str] = []
+        status_projects = raw_status.get("projects") if raw_status else None
+        if isinstance(status_projects, list):
+            for name in status_projects:
+                if isinstance(name, str) and name and name not in names:
+                    names.append(name)
+        state_projects = raw_state.get("projects") if raw_state else None
+        if not isinstance(state_projects, dict):
+            state_projects = {}
+        for name in state_projects:
+            if isinstance(name, str) and name and name not in names:
+                names.append(name)
+        result: list[dict[str, Any]] = []
+        for name in names:
+            project_state = state_projects.get(name)
+            counts: Counter[str] = Counter()
+            issues = project_state.get("issues") if isinstance(project_state, dict) else None
+            if isinstance(issues, dict):
+                for issue in issues.values():
+                    if not isinstance(issue, dict):
+                        continue
+                    status_value = issue.get("last_status")
+                    if isinstance(status_value, str) and status_value.strip():
+                        counts[status_value.strip()] += 1
+                    else:
+                        counts["?"] += 1
+            result.append(
+                {
+                    "name": name,
+                    "counts": dict(counts),
+                    "total": sum(counts.values()),
+                }
+            )
+        return result
+
+    def status(self) -> dict[str, Any]:
+        warnings: list[str] = []
+        raw_status, status_error = self._read_json(
+            self.sources.status_file,
+            "status",
+            "Файл статуса диспетчера не найден",
+        )
+        if status_error:
+            warnings.append(status_error)
+        raw_state, state_error = self._read_json(
+            self.sources.state_file,
+            "state",
+            "Файл состояния диспетчера не найден",
+        )
+        if state_error:
+            warnings.append(state_error)
+
+        status_py, status_py_error = self._run_status_script()
+        if status_py_error:
+            warnings.append(status_py_error)
+        service = self._service_state(status_py, warnings)
+
+        runs_dir = self.sources.runs_dir
+        if not runs_dir.is_dir():
+            warnings.append("Каталог логов запусков не найден")
+        logs = self.list_logs(limit=200) if runs_dir.is_dir() else []
+        log_by_name = {item["name"]: item for item in logs}
+
+        raw_jobs = raw_status.get("active_jobs") if raw_status else None
+        if not isinstance(raw_jobs, list):
+            fallback = raw_status.get("active_job") if raw_status else None
+            raw_jobs = [fallback] if isinstance(fallback, dict) else []
+        agents_raw = status_py.get("agents") if isinstance(status_py, dict) else None
+        agents = (
+            [item for item in agents_raw if isinstance(item, dict)] if isinstance(agents_raw, list) else []
+        )
+        remaining_agents = list(agents)
+        now = self.sources.clock()
+
+        active_jobs: list[dict[str, Any]] = []
+        for raw_job in raw_jobs:
+            if not isinstance(raw_job, dict):
+                continue
+            job = self._normalize_job(raw_job)
+            if job is None:
+                continue
+            agent = next(
+                (
+                    item
+                    for item in remaining_agents
+                    if item.get("task") == job["issue"] and item.get("role") == job["role"]
+                ),
+                None,
+            )
+            if agent is None and len(remaining_agents) == 1:
+                only = remaining_agents[0]
+                if only.get("task") == job["issue"]:
+                    agent = only
+            if agent is not None:
+                remaining_agents.remove(agent)
+                pid = agent.get("pid")
+                if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+                    job["pid"] = pid
+                elapsed = agent.get("elapsed_seconds")
+                if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and elapsed >= 0:
+                    job["elapsed_seconds"] = int(elapsed)
+                log_name = _clean_text(agent.get("log_name"), 200)
+                if log_name and is_valid_log_name(log_name):
+                    job["log_name"] = log_name
+                    meta = log_by_name.get(log_name)
+                    if meta is not None:
+                        job["log_size_kb"] = meta["size_kb"]
+            if job["log_name"] is None:
+                meta = self._find_log_for(job["issue"], job["role"], logs)
+                if meta is not None:
+                    job["log_name"] = meta["name"]
+                    job["log_size_kb"] = meta["size_kb"]
+            if (
+                job["elapsed_seconds"] is None
+                and isinstance(job["started_at"], int)
+                and now >= job["started_at"] / 1000
+            ):
+                job["elapsed_seconds"] = max(0, int(now - job["started_at"] / 1000))
+            active_jobs.append(job)
+
+        for agent in remaining_agents:
+            issue = _clean_text(agent.get("task"), 64)
+            role = _clean_text(agent.get("role"), 32)
+            if not issue or not role:
+                continue
+            job = {
+                "project": None,
+                "issue": issue,
+                "role": role,
+                "user": _clean_text(agent.get("user"), 64),
+                "agent": _clean_text(agent.get("agent"), 100),
+                "started_at": None,
+                "finished_at": None,
+                "outcome": None,
+                "pid": None,
+                "elapsed_seconds": None,
+                "log_name": None,
+                "log_size_kb": None,
+            }
+            pid = agent.get("pid")
+            if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+                job["pid"] = pid
+            elapsed = agent.get("elapsed_seconds")
+            if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and elapsed >= 0:
+                job["elapsed_seconds"] = int(elapsed)
+            log_name = _clean_text(agent.get("log_name"), 200)
+            if log_name and is_valid_log_name(log_name):
+                job["log_name"] = log_name
+                meta = log_by_name.get(log_name)
+                if meta is not None:
+                    job["log_size_kb"] = meta["size_kb"]
+            if job["log_name"] is None:
+                meta = self._find_log_for(issue, role, logs)
+                if meta is not None:
+                    job["log_name"] = meta["name"]
+                    job["log_size_kb"] = meta["size_kb"]
+            active_jobs.append(job)
+
+        raw_last_job = raw_status.get("last_job") if raw_status else None
+        if not isinstance(raw_last_job, dict) and raw_state:
+            raw_last_job = raw_state.get("last_job")
+        last_job = None
+        if isinstance(raw_last_job, dict):
+            last_job = self._normalize_job(raw_last_job, last=True)
+            if last_job is not None:
+                meta = self._log_from_file(raw_last_job.get("log_file"), logs)
+                if meta is None:
+                    meta = self._find_log_for(last_job["issue"], last_job["role"], logs)
+                if meta is not None:
+                    last_job["log_name"] = meta["name"]
+                    last_job["log_size_kb"] = meta.get("size_kb")
+                if last_job["project"] is None and isinstance(raw_status, dict):
+                    last_job["project"] = _clean_text(raw_status.get("last_project"), 100)
+
+        dispatcher_errors = {
+            "error_count": _pick_nonneg_int(raw_status.get("error_count") if raw_status else 0),
+            "last_error": _pick_error(raw_status.get("last_error") if raw_status else None),
+            "recent_errors": _pick_errors(raw_status.get("recent_errors") if raw_status else None),
+            "network_error_count": _pick_nonneg_int(
+                raw_status.get("network_error_count") if raw_status else 0
+            ),
+            "last_network_error": _pick_error(raw_status.get("last_network_error") if raw_status else None),
+            "recent_network_errors": _pick_errors(
+                raw_status.get("recent_network_errors") if raw_status else None
+            ),
+            "consecutive_poll_failures": _pick_nonneg_int(
+                raw_status.get("consecutive_poll_failures") if raw_status else 0
+            ),
+        }
+
+        return {
+            "generated_at": now_iso(),
+            "service": service,
+            "started_at": _pick_ms(raw_status.get("started_at") if raw_status else None),
+            "last_poll_at": _pick_ms(raw_status.get("last_poll_at") if raw_status else None),
+            "last_poll_ok_at": _pick_ms(raw_status.get("last_poll_ok_at") if raw_status else None),
+            "last_poll_duration_ms": _pick_number(
+                raw_status.get("last_poll_duration_ms") if raw_status else None
+            ),
+            "poll_interval_seconds": _pick_number(
+                raw_status.get("poll_interval_seconds") if raw_status else None
+            ),
+            "active_jobs": active_jobs,
+            "last_job": last_job,
+            "dispatcher_errors": dispatcher_errors,
+            "last_action": _pick_action(raw_status.get("last_action") if raw_status else None),
+            "recent_actions": _pick_actions(raw_status.get("recent_actions") if raw_status else None),
+            "last_project": _clean_text(
+                raw_status.get("last_project") if raw_status else None,
+                100,
+            ),
+            "projects": self._projects(raw_status, raw_state),
+            "logs": logs[:50],
+            "warnings": warnings,
+        }

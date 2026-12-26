@@ -113,6 +113,15 @@ journalctl --user -u whisperrig.service -f
 - `GET /api/v1/server/audit?limit=<1..200>` — журнал действий и отказов (по убыванию даты).
   Для cookie-запросов `request`/`confirm` обязателен `X-CSRF-Token` (как для других изменяющих
   запросов).
+- `GET /api/v1/dispatcher/status` — статус диспетчера YouTrack: состояние сервиса, время
+  последнего и успешного опроса, активные job (задача, роль, агент, пользователь, проект,
+  PID, время, лог), последний job, ошибки и сетевые сбои, проекты из `state.json`, последние
+  действия и список логов запусков. Управление сервисом — через общие действия
+  `service.start`/`service.stop`/`service.restart` с юнитом `youtrack-dispatcher`.
+- `GET /api/v1/dispatcher/logs?limit=<1..500>` — список логов запусков из `runs/*.log`.
+- `GET /api/v1/dispatcher/log?name=<имя>&lines=<1..1000>` — последние строки лога запуска;
+  имя проверяется, path traversal и чужие файлы отклоняются с `log_not_allowed` и записью
+  `logs_refused` в аудите.
 - `GET /api/v1/ws` — WebSocket обновлений дашборда (аутентификация cookie или
   `Authorization: Bearer <token>`; токен в URL не принимается). Сервер присылает
   `{"type": "dashboard", "data": ...}` с интервалом `dashboard_interval_seconds`, heartbeat

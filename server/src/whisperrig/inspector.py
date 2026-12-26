@@ -738,6 +738,43 @@ class SystemInspector:
     def dispatcher_status(self) -> dict[str, Any]:
         path = self.sources.dispatcher_status_file
 
+        def pick_error(value: Any) -> dict[str, Any] | None:
+            if isinstance(value, str):
+                text = value.strip()
+                return {"text": text[:500]} if text else None
+            if not isinstance(value, dict):
+                return None
+            picked = {key: value[key] for key in ("text", "at") if key in value and value[key] is not None}
+            return picked or None
+
+        def pick_errors(value: Any) -> list[dict[str, Any]]:
+            if not isinstance(value, list):
+                return []
+            return [item for item in (pick_error(entry) for entry in value) if item is not None][-10:]
+
+        def pick_action(value: Any) -> dict[str, Any] | None:
+            if not isinstance(value, dict):
+                return None
+            picked = {
+                key: value[key]
+                for key in ("at", "text", "project")
+                if key in value and value[key] is not None
+            }
+            return picked or None
+
+        def pick_actions(value: Any) -> list[dict[str, Any]]:
+            if not isinstance(value, list):
+                return []
+            return [item for item in (pick_action(entry) for entry in value) if item is not None][-20:]
+
+        def pick_number(value: Any) -> int | float | None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None
+            return value
+
+        def pick_count(value: Any) -> int:
+            return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
         def empty(error: str) -> dict[str, Any]:
             return {
                 "error": error,
@@ -746,7 +783,17 @@ class SystemInspector:
                 "error_count": 0,
                 "last_error": None,
                 "last_poll_at": None,
+                "last_poll_ok_at": None,
+                "last_poll_duration_ms": None,
+                "poll_interval_seconds": None,
                 "last_project": None,
+                "recent_errors": [],
+                "network_error_count": 0,
+                "last_network_error": None,
+                "recent_network_errors": [],
+                "consecutive_poll_failures": 0,
+                "last_action": None,
+                "recent_actions": [],
             }
 
         try:
@@ -771,17 +818,9 @@ class SystemInspector:
             raw_jobs = [fallback_job] if isinstance(fallback_job, dict) else []
         active_jobs = [job for job in (pick_job(item) for item in raw_jobs) if job is not None]
         last_job = pick_job(raw.get("last_job"))
-        error_count_raw = raw.get("error_count")
-        error_count = error_count_raw if isinstance(error_count_raw, int) and error_count_raw >= 0 else 0
-        last_error_raw = raw.get("last_error")
-        last_error: dict[str, Any] | None = None
-        if isinstance(last_error_raw, dict):
-            last_error = {
-                key: last_error_raw[key]
-                for key in ("text", "at")
-                if key in last_error_raw and last_error_raw[key] is not None
-            } or None
-        last_poll_at = raw.get("last_poll_at")
+        error_count = pick_count(raw.get("error_count"))
+        last_error = pick_error(raw.get("last_error"))
+        last_poll_at = pick_number(raw.get("last_poll_at"))
         last_project = raw.get("last_project")
         return {
             "error": None,
@@ -789,8 +828,18 @@ class SystemInspector:
             "last_job": last_job,
             "error_count": error_count,
             "last_error": last_error,
-            "last_poll_at": last_poll_at if isinstance(last_poll_at, (int, float)) else None,
+            "last_poll_at": last_poll_at,
+            "last_poll_ok_at": pick_number(raw.get("last_poll_ok_at")),
+            "last_poll_duration_ms": pick_number(raw.get("last_poll_duration_ms")),
+            "poll_interval_seconds": pick_number(raw.get("poll_interval_seconds")),
             "last_project": last_project if isinstance(last_project, str) else None,
+            "recent_errors": pick_errors(raw.get("recent_errors")),
+            "network_error_count": pick_count(raw.get("network_error_count")),
+            "last_network_error": pick_error(raw.get("last_network_error")),
+            "recent_network_errors": pick_errors(raw.get("recent_network_errors")),
+            "consecutive_poll_failures": pick_count(raw.get("consecutive_poll_failures")),
+            "last_action": pick_action(raw.get("last_action")),
+            "recent_actions": pick_actions(raw.get("recent_actions")),
         }
 
     def jarvis_state(self) -> dict[str, Any]:
