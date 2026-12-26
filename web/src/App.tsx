@@ -77,6 +77,7 @@ export default function App() {
   const [dashboardLoading, setDashboardLoading] = useState(true)
   const [dashboardError, setDashboardError] = useState('')
   const [wsState, setWsState] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
+  const [page, setPage] = useState<'dashboard' | 'server'>('dashboard')
 
   const loadDevices = useCallback(async () => {
     const data = await apiFetch<{ devices: Device[] }>('/api/v1/devices')
@@ -241,6 +242,7 @@ export default function App() {
       setDashboardLoading(true)
       setDashboardError('')
       setWsState('connecting')
+      setPage('dashboard')
       setStage('unauth')
       setBusy(false)
     }
@@ -297,6 +299,8 @@ export default function App() {
       dashboardLoading={dashboardLoading}
       dashboardError={dashboardError}
       wsState={wsState}
+      page={page}
+      onPageChange={setPage}
       onLogout={handleLogout}
       onRevoke={handleRevoke}
       onRetry={handleRetry}

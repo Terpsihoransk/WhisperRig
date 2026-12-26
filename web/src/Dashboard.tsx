@@ -12,6 +12,7 @@ import {
   serverTileStatus,
 } from './dashboard'
 import type { DashboardData, DispatcherJob, SectionStatus } from './dashboard'
+import { ServerPage } from './ServerPage'
 
 const TEMPERATURE_KEYS = ['cpu', 'gpu', 'nvme'] as const
 
@@ -356,6 +357,8 @@ export function Dashboard({
   dashboardLoading,
   dashboardError,
   wsState,
+  page,
+  onPageChange,
   onLogout,
   onRevoke,
   onRetry,
@@ -368,6 +371,8 @@ export function Dashboard({
   dashboardLoading: boolean
   dashboardError: string
   wsState: 'connecting' | 'connected' | 'disconnected'
+  page: 'dashboard' | 'server'
+  onPageChange: (page: 'dashboard' | 'server') => void
   onLogout: () => void
   onRevoke: (id: number) => void
   onRetry: () => void
@@ -394,6 +399,25 @@ export function Dashboard({
         </div>
       </header>
 
+      <nav className="nav-tabs" aria-label="Разделы">
+        <button
+          type="button"
+          className={page === 'dashboard' ? 'tab tab-active' : 'tab'}
+          onClick={() => onPageChange('dashboard')}
+          aria-current={page === 'dashboard' ? 'page' : undefined}
+        >
+          Дашборд
+        </button>
+        <button
+          type="button"
+          className={page === 'server' ? 'tab tab-active' : 'tab'}
+          onClick={() => onPageChange('server')}
+          aria-current={page === 'server' ? 'page' : undefined}
+        >
+          Сервер
+        </button>
+      </nav>
+
       {wsState === 'disconnected' && (
         <p className="banner banner-warning" role="status">
           Соединение потеряно — данные могли устареть. Идёт переподключение…
@@ -405,7 +429,14 @@ export function Dashboard({
         </p>
       )}
 
-      {dashboardLoading && !dashboard ? (
+      {page === 'server' ? (
+        <ServerPage
+          dashboard={dashboard}
+          dashboardLoading={dashboardLoading}
+          dashboardError={dashboardError}
+          onRefresh={onRetry}
+        />
+      ) : dashboardLoading && !dashboard ? (
         <p className="muted">Загрузка данных дашборда…</p>
       ) : dashboard ? (
         <>
@@ -427,6 +458,7 @@ export function Dashboard({
         </section>
       )}
 
+      {page === 'dashboard' && (
       <section className="card">
         <h2>Устройства</h2>
         {devices.length === 0 ? (
@@ -460,6 +492,7 @@ export function Dashboard({
           </ul>
         )}
       </section>
+      )}
     </main>
   )
 }
