@@ -6,6 +6,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .jarvis import DEFAULT_JARVIS_TOKEN_FILE, DEFAULT_JARVIS_URL
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = Path("~/.config/whisperrig/config.toml")
@@ -42,6 +44,8 @@ class Settings:
     notifications_interval_seconds: float = 15.0
     action_confirm_ttl_seconds: float = 120.0
     opencode_watch_retry_seconds: float = 5.0
+    jarvis_url: str = DEFAULT_JARVIS_URL
+    jarvis_token_file: Path = DEFAULT_JARVIS_TOKEN_FILE
     opencode_instances: dict[str, OpenCodeInstance] = field(
         default_factory=lambda: {
             name: OpenCodeInstance(cfg.service_file.expanduser(), cfg.port)
@@ -131,6 +135,14 @@ def settings_from_path(path: Path | None = None) -> Settings:
                 port = _as_int(value.get("port"), f"opencode.instances.{name}.port", 1, 65535)
             opencode_instances[key] = OpenCodeInstance(service_file, port)
 
+    jarvis_raw = raw.get("jarvis", {})
+    if not isinstance(jarvis_raw, dict):
+        raise ValueError("Секция jarvis должна быть таблицей")
+    jarvis_url = jarvis_raw.get("url", DEFAULT_JARVIS_URL)
+    if not isinstance(jarvis_url, str) or not jarvis_url.strip():
+        raise ValueError("Параметр jarvis.url должен быть непустой строкой")
+    jarvis_token_file = _path(jarvis_raw.get("token_file"), DEFAULT_JARVIS_TOKEN_FILE, "jarvis.token_file")
+
     return Settings(
         host=host.strip(),
         port=_as_int(raw.get("port", 8787), "port", 1, 65535),
@@ -164,6 +176,8 @@ def settings_from_path(path: Path | None = None) -> Settings:
             "opencode_watch_retry_seconds",
             0.05,
         ),
+        jarvis_url=jarvis_url.strip(),
+        jarvis_token_file=jarvis_token_file,
         opencode_instances=opencode_instances,
     )
 

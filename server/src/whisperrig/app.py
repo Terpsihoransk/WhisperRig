@@ -28,6 +28,7 @@ from .db import Database
 from .dispatcher import DispatcherService
 from .docker import DockerControl
 from .inspector import SystemInspector
+from .jarvis import MAX_AUDIT_LIMIT, JarvisClient, JarvisError
 from .notifications import (
     DeviceConnection,
     DeviceHub,
@@ -45,6 +46,7 @@ COOKIE_SESSION = "whisperrig_session"
 COOKIE_CSRF = "whisperrig_csrf"
 CSRF_HEADER = "x-csrf-token"
 SESSION_ID_RE = re.compile(r"^ses_[A-Za-z0-9_-]{1,120}$")
+JARVIS_REMINDER_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
 class ApiError(Exception):
@@ -112,6 +114,36 @@ class OpenCodeSettingsRequest(BaseModel):
     model: OpenCodeModelRef | None = None
 
 
+class JarvisToggleRequest(BaseModel):
+    enabled: bool
+
+
+class JarvisCommandRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    person: Literal["Алиса", "Борис"] | None = None
+
+
+class JarvisReminderCreateRequest(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")
+    kind: Literal["timer", "reminder"] = "reminder"
+    due: float = Field(gt=0)
+    text: str | None = Field(default=None, max_length=500)
+    person: str | None = Field(default=None, max_length=64)
+    label: str | None = Field(default=None, max_length=120)
+    repeat_sec: int = Field(default=0, ge=0)
+    repeat_label: str | None = Field(default=None, max_length=120)
+
+
+class JarvisReminderUpdateRequest(BaseModel):
+    kind: Literal["timer", "reminder"] | None = None
+    due: float | None = Field(default=None, gt=0)
+    text: str | None = Field(default=None, max_length=500)
+    person: str | None = Field(default=None, max_length=64)
+    label: str | None = Field(default=None, max_length=120)
+    repeat_sec: int | None = Field(default=None, ge=0)
+    repeat_label: str | None = Field(default=None, max_length=120)
+
+
 def _error_response(
     status_code: int, code: str, message: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
@@ -160,6 +192,7 @@ def create_app(
     action_clock: Callable[[], float] | None = None,
     notification_clock: Callable[[], datetime] | None = None,
     opencode_factory: Callable[[str], OpenCodeClient] | None = None,
+    jarvis: Any | None = None,
 ) -> FastAPI:
     settings = settings or settings_from_path()
     db = Database(settings.db_path)
@@ -226,6 +259,7 @@ def create_app(
         clock=action_clock or time.time,
     )
     app.state.opencode_factory = opencode_factory or _default_opencode_factory(settings)
+    app.state.jarvis = jarvis or JarvisClient(settings.jarvis_url, settings.jarvis_token_file)
     app.state.watcher = SessionWatcher(
         db,
         app.state.notifications,
@@ -840,6 +874,218 @@ def create_app(
             details={"session_id": session_id, "device_id": ctx.device["id"], "removed": removed},
         )
         return {"session_id": session_id, "subscribed": False}
+
+    def _jarvis_api_error(exc: JarvisError) -> ApiError:
+        mapping = {
+            "unauthorized": (502, "jarvis_auth_failed"),
+            "token_not_configured": (503, "jarvis_not_configured"),
+            "token_permissions": (503, "jarvis_token_unavailable"),
+            "unavailable": (503, "jarvis_unavailable"),
+            "timeout": (504, "jarvis_timeout"),
+            "not_found": (404, "jarvis_not_found"),
+            "conflict": (409, "jarvis_conflict"),
+            "bad_response": (502, "jarvis_bad_response"),
+        }
+        status_code, code = mapping.get(exc.code, (400, "jarvis_bad_request"))
+        return ApiError(status_code, code, exc.message)
+
+    def _jc(call: Callable[[], Any]) -> Any:
+        try:
+            return call()
+        except JarvisError as exc:
+            raise _jarvis_api_error(exc) from exc
+
+    def _jarvis_service_info() -> dict[str, Any]:
+        info: dict[str, Any] = {
+            "unit": "jarvis-voice",
+            "label": "Джарвис",
+            "state": None,
+            "active": None,
+            "error": None,
+        }
+        inspector = getattr(app.state.dashboard, "inspector", None)
+        if inspector is None:
+            info["error"] = "Нет данных о сервисе jarvis-voice"
+            return info
+        try:
+            services = inspector.services()
+        except Exception:  # noqa: BLE001 - источник может упасть любым способом
+            logger.exception("Проверка сервиса jarvis-voice завершилась ошибкой")
+            info["error"] = "Не удалось проверить сервис jarvis-voice"
+            return info
+        items = services.get("items") if isinstance(services, dict) else None
+        item = next(
+            (
+                candidate
+                for candidate in (items or [])
+                if isinstance(candidate, dict) and candidate.get("unit") == "jarvis-voice"
+            ),
+            None,
+        )
+        if item is None:
+            error = services.get("error") if isinstance(services, dict) else None
+            info["error"] = str(error) if error else "Нет данных о сервисе jarvis-voice"
+            return info
+        info["state"] = item.get("state")
+        info["active"] = item.get("active")
+        info["error"] = item.get("error")
+        return info
+
+    def _require_jarvis_reminder_id(reminder_id: str) -> str:
+        if not JARVIS_REMINDER_ID_RE.fullmatch(reminder_id):
+            raise ApiError(404, "jarvis_not_found", "Напоминание не найдено")
+        return reminder_id
+
+    def _jarvis_audit_event(
+        event: str, ctx: SessionContext, request: Request, details: dict[str, Any]
+    ) -> None:
+        auth.log_audit(
+            event,
+            user_id=ctx.user["id"],
+            username=ctx.user["username"],
+            remote_addr=_client_ip(request),
+            details=details,
+        )
+
+    @app.get("/api/v1/jarvis/status")
+    def jarvis_status(_ctx: AuthDep) -> dict[str, Any]:
+        service = _jarvis_service_info()
+        if service["active"] is False:
+            return {
+                "service": service,
+                "available": False,
+                "jarvis": None,
+                "error": None,
+                "error_code": None,
+            }
+        try:
+            payload = app.state.jarvis.status()
+        except JarvisError as exc:
+            logger.warning("Статус Джарвиса недоступен: %s", exc.code)
+            return {
+                "service": service,
+                "available": False,
+                "jarvis": None,
+                "error": exc.message,
+                "error_code": exc.code,
+            }
+        return {
+            "service": service,
+            "available": True,
+            "jarvis": payload,
+            "error": None,
+            "error_code": None,
+        }
+
+    @app.get("/api/v1/jarvis/reminders")
+    def jarvis_reminders(_ctx: AuthDep) -> dict[str, Any]:
+        data = _jc(lambda: app.state.jarvis.list_reminders())
+        items = data.get("items") if isinstance(data, dict) else None
+        return {"items": items if isinstance(items, list) else []}
+
+    @app.post("/api/v1/jarvis/reminders")
+    def jarvis_create_reminder(
+        payload: JarvisReminderCreateRequest, request: Request, ctx: AuthDep
+    ) -> JSONResponse:
+        require_csrf(request, ctx)
+        fields = payload.model_dump(exclude_none=True)
+        data = _jc(lambda: app.state.jarvis.create_reminder(fields))
+        item = data.get("item") if isinstance(data.get("item"), dict) else None
+        created = bool(data.get("created"))
+        _jarvis_audit_event(
+            "jarvis_reminder_created",
+            ctx,
+            request,
+            {"id": item.get("id") if item else None, "created": created},
+        )
+        return JSONResponse(status_code=201 if created else 200, content={"item": item, "created": created})
+
+    @app.put("/api/v1/jarvis/reminders/{reminder_id}")
+    @app.patch("/api/v1/jarvis/reminders/{reminder_id}")
+    def jarvis_update_reminder(
+        reminder_id: str,
+        payload: JarvisReminderUpdateRequest,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        rid = _require_jarvis_reminder_id(reminder_id)
+        fields = payload.model_dump(exclude_unset=True, exclude_none=True)
+        if not fields:
+            raise ApiError(422, "validation_error", "Нужно передать хотя бы одно поле")
+        data = _jc(lambda: app.state.jarvis.update_reminder(rid, fields))
+        item = data.get("item") if isinstance(data.get("item"), dict) else None
+        _jarvis_audit_event("jarvis_reminder_updated", ctx, request, {"id": rid})
+        return {"item": item}
+
+    @app.delete("/api/v1/jarvis/reminders/{reminder_id}")
+    def jarvis_delete_reminder(reminder_id: str, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        rid = _require_jarvis_reminder_id(reminder_id)
+        data = _jc(lambda: app.state.jarvis.delete_reminder(rid))
+        deleted = bool(data.get("deleted"))
+        _jarvis_audit_event("jarvis_reminder_deleted", ctx, request, {"id": rid, "deleted": deleted})
+        return {"id": rid, "deleted": deleted}
+
+    @app.put("/api/v1/jarvis/alarm")
+    def jarvis_set_alarm(payload: JarvisToggleRequest, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        data = _jc(lambda: app.state.jarvis.set_alarm(payload.enabled))
+        _jarvis_audit_event("jarvis_alarm_changed", ctx, request, {"enabled": payload.enabled})
+        return {"alarm": data.get("alarm") if isinstance(data, dict) else None}
+
+    @app.post("/api/v1/jarvis/alarm/test", status_code=202)
+    def jarvis_test_alarm(request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        data = _jc(lambda: app.state.jarvis.test_alarm())
+        _jarvis_audit_event("jarvis_alarm_test", ctx, request, {})
+        return {
+            "scheduled": bool(data.get("scheduled")),
+            "already_scheduled": bool(data.get("already_scheduled")),
+        }
+
+    @app.put("/api/v1/jarvis/settings/opencode")
+    def jarvis_set_opencode(payload: JarvisToggleRequest, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        data = _jc(lambda: app.state.jarvis.set_opencode(payload.enabled))
+        _jarvis_audit_event("jarvis_opencode_toggled", ctx, request, {"enabled": payload.enabled})
+        settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
+        return {"settings": settings}
+
+    @app.post("/api/v1/jarvis/command")
+    def jarvis_command(payload: JarvisCommandRequest, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        text = payload.text.strip()
+        if not text:
+            raise ApiError(422, "validation_error", "Текст команды не может быть пустым")
+        person = payload.person or {"alice": "Алиса", "bob": "Борис"}.get(ctx.user["username"], "Борис")
+        data = _jc(lambda: app.state.jarvis.run_command(text, person))
+        handled = bool(data.get("handled"))
+        _jarvis_audit_event(
+            "jarvis_local_command",
+            ctx,
+            request,
+            {"person": person, "handled": handled, "text_length": len(text)},
+        )
+        result: dict[str, Any] = {
+            "handled": handled,
+            "answer": data.get("answer"),
+            "person": data.get("person") or person,
+            "text": data.get("text") or text,
+        }
+        if data.get("message"):
+            result["message"] = str(data["message"])
+        return result
+
+    @app.get("/api/v1/jarvis/audit")
+    def jarvis_audit(
+        _ctx: AuthDep,
+        limit: int = Query(default=50, ge=1, le=MAX_AUDIT_LIMIT),
+        kind: Literal["all", "api", "action"] = "all",
+    ) -> dict[str, Any]:
+        data = _jc(lambda: app.state.jarvis.audit(limit, kind))
+        items = data.get("items") if isinstance(data, dict) else None
+        return {"items": items if isinstance(items, list) else []}
 
     @app.api_route(
         "/api/{rest:path}",
