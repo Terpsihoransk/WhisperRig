@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+web/node_modules/
+web/dist/
+
+# Android
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/captures/
+android/local.properties
+android/keystore.properties
+android/.idea/
+*.jks
+*.keystore
+*.iml
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+*.log
