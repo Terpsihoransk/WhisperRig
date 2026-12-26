@@ -78,7 +78,7 @@ export default function App() {
   const [dashboardError, setDashboardError] = useState('')
   const [wsState, setWsState] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
   const [page, setPage] = useState<
-    'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode'
+    'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis'
   >('dashboard')
 
   const loadDevices = useCallback(async () => {

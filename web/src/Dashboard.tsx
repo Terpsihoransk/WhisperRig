@@ -13,6 +13,7 @@ import {
 } from './dashboard'
 import type { DashboardData, DispatcherJob, SectionStatus } from './dashboard'
 import { DispatcherPage } from './DispatcherPage'
+import { JarvisPage } from './JarvisPage'
 import { OpenCodePage } from './OpenCode'
 import { DockerPage } from './DockerPage'
 import { ServerPage } from './ServerPage'
@@ -88,7 +89,7 @@ function DashboardTiles({
   onPageChange,
 }: {
   data: DashboardData
-  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher') => void
+  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'jarvis') => void
 }) {
   const metrics = data.metrics
   const temperatures = TEMPERATURE_KEYS.map((key) => ({ key, ...metrics.temperatures[key] }))
@@ -373,6 +374,13 @@ function DashboardTiles({
             <span className="muted small">{flagText(data.sections.jarvis.opencode_enabled)}</span>
           </li>
         </ul>
+        <button
+          type="button"
+          className="secondary small-button"
+          onClick={() => onPageChange('jarvis')}
+        >
+          Открыть раздел
+        </button>
       </Tile>
 
       <Tile title="OpenCode" status={data.sections.opencode.status} error={data.sections.opencode.error}>
@@ -447,8 +455,8 @@ export function Dashboard({
   dashboardLoading: boolean
   dashboardError: string
   wsState: 'connecting' | 'connected' | 'disconnected'
-  page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode'
-  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode') => void
+  page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis'
+  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis') => void
   onLogout: () => void
   onRevoke: (id: number) => void
   onRetry: () => void
@@ -517,6 +525,14 @@ export function Dashboard({
         >
           OpenCode
         </button>
+        <button
+          type="button"
+          className={page === 'jarvis' ? 'tab tab-active' : 'tab'}
+          onClick={() => onPageChange('jarvis')}
+          aria-current={page === 'jarvis' ? 'page' : undefined}
+        >
+          Джарвис
+        </button>
       </nav>
 
       {wsState === 'disconnected' && (
@@ -532,6 +548,8 @@ export function Dashboard({
 
       {page === 'opencode' ? (
         <OpenCodePage onUnauthorized={onUnauthorized} />
+      ) : page === 'jarvis' ? (
+        <JarvisPage onUnauthorized={onUnauthorized} />
       ) : page === 'server' ? (
         <ServerPage
           dashboard={dashboard}

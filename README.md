@@ -174,6 +174,29 @@ journalctl --user -u whisperrig.service -f
   (`session.execution.succeeded`/`failed`/`interrupted`) публикует уведомление только
   подписанным устройствам через `NotificationService`/`DeviceHub` с учётом категории
   `opencode_reply`, тихих часов и дедупликации; сообщения пользователя уведомлений не создают.
+- `GET /api/v1/jarvis/status` — состояние службы `jarvis-voice` (systemd) и данные
+  управляющего API Джарвиса (`127.0.0.1:8788`, Bearer-токен из файла 600
+  `~/.config/jarvis/api_token`): активность, будильник, напоминания и таймеры,
+  переключатель «ходить в OpenCode». Пока служба остановлена, ответ содержит
+  `available: false` без обращения к API; веб-страница показывает состояние и кнопку запуска,
+  а правки недоступны. Запуск, остановка и перезапуск службы — через
+  `service.start`/`service.stop`/`service.restart` с юнитом `jarvis-voice`.
+- `GET /api/v1/jarvis/reminders`, `POST /api/v1/jarvis/reminders` (создание; `kind`
+  `timer`/`reminder`, `due` Unix-секунды, необязательные `text`, `person`, `label`,
+  `repeat_sec`, `repeat_label`, `id`), `PUT`/`PATCH /api/v1/jarvis/reminders/{id}`
+  (изменение переданных полей), `DELETE /api/v1/jarvis/reminders/{id}` — прокси к
+  управляющему API Джарвиса; изменения требуют `X-CSRF-Token` и пишутся в аудит.
+- `PUT /api/v1/jarvis/alarm` — `{enabled: bool}`, `POST /api/v1/jarvis/alarm/test` —
+  тестовый запуск будильника (4 цикла), `PUT /api/v1/jarvis/settings/opencode` —
+  переключатель «ходить в OpenCode». Коды ошибок — `jarvis_*`: `400`/`404`/`409` от API
+  Джарвиса, `502` при неверном токене, `503` при недоступности или отсутствии токена, `504`
+  при таймауте; токен не логируется и не попадает в ответы.
+- `POST /api/v1/jarvis/command` — локальная команда текстом `{text, person?}` (по умолчанию
+  `alice` → «Алиса», `bob` → «Борис»); ответ `{handled, answer, person, text, message?}`.
+- `GET /api/v1/jarvis/audit?limit=<1..200>&kind=all|api|action` — журнал действий
+  Джарвиса (изменяющие запросы API и действия голосом), новые сверху. Веб-раздел
+  «Джарвис» показывает состояние службы, будильник и напоминания, переключатель OpenCode,
+  локальную команду и журнал действий.
 - Тестовый WS-клиент: `cd server && uv run python -m whisperrig.ws_client --url
   ws://127.0.0.1:8787/api/v1/ws --token-file <файл-с-токеном> [--last-event-id N]
   [--max-messages N] [--reconnect]`. Отвечает на `ping` сообщением `pong`, печатает
