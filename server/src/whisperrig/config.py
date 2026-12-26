@@ -12,6 +12,11 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = Path("~/.config/whisperrig/config.toml")
 DEFAULT_DATA_DIR = Path("~/.local/share/whisperrig")
+DEFAULT_YOUTRACK_URL = "https://youtrack.example.com"
+DEFAULT_YOUTRACK_TOKENS = {
+    "alice": Path("~/.config/youtrack-token-alice"),
+    "bob": Path("~/.config/youtrack-token"),
+}
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,10 @@ class Settings:
     opencode_watch_retry_seconds: float = 5.0
     jarvis_url: str = DEFAULT_JARVIS_URL
     jarvis_token_file: Path = DEFAULT_JARVIS_TOKEN_FILE
+    youtrack_url: str = DEFAULT_YOUTRACK_URL
+    youtrack_tokens: dict[str, Path] = field(
+        default_factory=lambda: {name: path.expanduser() for name, path in DEFAULT_YOUTRACK_TOKENS.items()}
+    )
     opencode_instances: dict[str, OpenCodeInstance] = field(
         default_factory=lambda: {
             name: OpenCodeInstance(cfg.service_file.expanduser(), cfg.port)
@@ -143,6 +152,24 @@ def settings_from_path(path: Path | None = None) -> Settings:
         raise ValueError("Параметр jarvis.url должен быть непустой строкой")
     jarvis_token_file = _path(jarvis_raw.get("token_file"), DEFAULT_JARVIS_TOKEN_FILE, "jarvis.token_file")
 
+    youtrack_raw = raw.get("youtrack", {})
+    if not isinstance(youtrack_raw, dict):
+        raise ValueError("Секция youtrack должна быть таблицей")
+    youtrack_url = youtrack_raw.get("url", DEFAULT_YOUTRACK_URL)
+    if not isinstance(youtrack_url, str) or not youtrack_url.strip():
+        raise ValueError("Параметр youtrack.url должен быть непустой строкой")
+    tokens_raw = youtrack_raw.get("tokens")
+    if tokens_raw is None:
+        youtrack_tokens = {name: path.expanduser() for name, path in DEFAULT_YOUTRACK_TOKENS.items()}
+    else:
+        if not isinstance(tokens_raw, dict):
+            raise ValueError("Секция youtrack.tokens должна быть таблицей")
+        youtrack_tokens = {}
+        for name, value in tokens_raw.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Имя пользователя в youtrack.tokens должно быть непустой строкой")
+            youtrack_tokens[name.strip().lower()] = _path(value, Path(), f"youtrack.tokens.{name}")
+
     return Settings(
         host=host.strip(),
         port=_as_int(raw.get("port", 8787), "port", 1, 65535),
@@ -178,6 +205,8 @@ def settings_from_path(path: Path | None = None) -> Settings:
         ),
         jarvis_url=jarvis_url.strip(),
         jarvis_token_file=jarvis_token_file,
+        youtrack_url=youtrack_url.strip().rstrip("/"),
+        youtrack_tokens=youtrack_tokens,
         opencode_instances=opencode_instances,
     )
 

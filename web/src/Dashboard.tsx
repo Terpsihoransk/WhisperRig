@@ -17,6 +17,7 @@ import { JarvisPage } from './JarvisPage'
 import { OpenCodePage } from './OpenCode'
 import { DockerPage } from './DockerPage'
 import { ServerPage } from './ServerPage'
+import { YouTrackPage } from './YouTrack'
 
 const TEMPERATURE_KEYS = ['cpu', 'gpu', 'nvme'] as const
 
@@ -455,8 +456,10 @@ export function Dashboard({
   dashboardLoading: boolean
   dashboardError: string
   wsState: 'connecting' | 'connected' | 'disconnected'
-  page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis'
-  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis') => void
+  page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis' | 'youtrack'
+  onPageChange: (
+    page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis' | 'youtrack',
+  ) => void
   onLogout: () => void
   onRevoke: (id: number) => void
   onRetry: () => void
@@ -533,6 +536,14 @@ export function Dashboard({
         >
           Джарвис
         </button>
+        <button
+          type="button"
+          className={page === 'youtrack' ? 'tab tab-active' : 'tab'}
+          onClick={() => onPageChange('youtrack')}
+          aria-current={page === 'youtrack' ? 'page' : undefined}
+        >
+          YouTrack
+        </button>
       </nav>
 
       {wsState === 'disconnected' && (
@@ -550,6 +561,8 @@ export function Dashboard({
         <OpenCodePage onUnauthorized={onUnauthorized} />
       ) : page === 'jarvis' ? (
         <JarvisPage onUnauthorized={onUnauthorized} />
+      ) : page === 'youtrack' ? (
+        <YouTrackPage onUnauthorized={onUnauthorized} />
       ) : page === 'server' ? (
         <ServerPage
           dashboard={dashboard}

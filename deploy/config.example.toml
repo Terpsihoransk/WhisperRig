@@ -46,3 +46,12 @@ login_lockout_seconds = 900
 # [jarvis]
 # url = "http://127.0.0.1:8788"
 # token_file = "/home/user/.config/jarvis/api_token"
+
+# YouTrack: один URL на сервер и токен на каждого пользователя WhisperRig.
+# Значения по умолчанию: alice -> ~/.config/youtrack-token-alice,
+# bob -> ~/.config/youtrack-token.
+[youtrack]
+url = "https://youtrack.example.com"
+# [youtrack.tokens]
+# alice = "/home/user/.config/youtrack-token-alice"
+# bob = "/home/user/.config/youtrack-token"

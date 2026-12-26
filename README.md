@@ -88,6 +88,10 @@ journalctl --user -u whisperrig.service -f
 настройки уведомлений, подписки на сессии). Пароли хранятся как Argon2-хеши, токены устройств
 и CSRF — как SHA-256-хеши; в логах и аудите секретов нет.
 
+YouTrack: URL и токены пользователей задаются в `config.toml` в секции `[youtrack]`
+(см. `deploy/config.example.toml`); по умолчанию `alice` → `~/.config/youtrack-token-alice`,
+`bob` → `~/.config/youtrack-token`.
+
 ### Пользователи и пароли (CLI на сервере)
 
 ```bash
@@ -109,6 +113,17 @@ journalctl --user -u whisperrig.service -f
 - `GET /api/v1/me` — текущий пользователь и устройство.
 - `GET /api/v1/devices` — активные устройства пользователя.
 - `DELETE /api/v1/devices/{id}` — отзыв устройства.
+- `GET /api/v1/youtrack/...` — раздел YouTrack через REST API с токеном пользователя
+  (`[youtrack]` в конфиге: URL и файлы токенов для `alice` и `bob`): доски и колонки
+  (`GET /boards`), задачи доски (`GET /boards/{id}/issues`), задача с описанием и
+  комментариями (`GET /issues/{id}`), изменение `summary`/`description`/`state`/`assignee_id`
+  (`PATCH /issues/{id}`), комментарий (`POST /issues/{id}/comments`), создание задачи в
+  проекте из доступных досок (`POST /issues`), «Мои задачи» (`GET /my`), поиск
+  (`GET /search?q=...`), пользователи (`GET /users`) и текущая учётная запись (`GET /me`).
+  Локальной копии задач нет: источник правды — YouTrack. Веб-раздел показывает список досок,
+  канбан с переносом карточек, карточку задачи с комментариями, создание, «Мои задачи» и
+  поиск, опрашивая YouTrack каждые 12 секунд; ошибки API показываются без потери введённых
+  данных, токены не логируются.
 - `GET /api/v1/dashboard` — сводка дашборда: метрики сервера (CPU, load average, частота,
   RAM/swap, диск `/`, температуры k10temp/amdgpu/nvme, сеть `enp2s0`/`wlp3s0`, uptime),
   статусы пользовательских сервисов, ключевые проверки (приложение :5222, Prometheus, Grafana,
