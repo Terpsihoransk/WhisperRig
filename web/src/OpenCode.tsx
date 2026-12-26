@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
 import { ApiError } from './api'
 import {
   OPENCODE_EVENT_TYPES,
@@ -7,24 +7,98 @@ import {
   fetchOpenCodeAgents,
   fetchOpenCodeMessages,
   fetchOpenCodeModels,
+  fetchOpenCodePermissions,
   fetchOpenCodeProjects,
   fetchOpenCodeSessions,
   interruptOpenCode,
+  replyOpenCodePermission,
   sendOpenCodePrompt,
   updateOpenCodeSession,
 } from './opencode'
 import type {
   OcAgent,
+  OcAttachment,
   OcEvent,
   OcMessage,
   OcModel,
   OcModelRef,
+  OcPermission,
   OcProject,
   OcSession,
 } from './opencode'
 import './opencode.css'
 
 type ConnectionState = 'connecting' | 'live' | 'reconnecting'
+
+type PendingAttachment = OcAttachment & { data: string; localId: string }
+
+const ATTACHMENT_MIME_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'application/json',
+] as const
+const MAX_ATTACHMENTS = 5
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024
+const MIME_BY_EXTENSION: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  csv: 'text/csv',
+  json: 'application/json',
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`
+  return `${(bytes / (1024 * 1024)).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} МБ`
+}
+
+function attachmentMime(file: File): string {
+  if (file.type) return file.type.split(';', 1)[0].trim().toLowerCase()
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
+  return MIME_BY_EXTENSION[extension] ?? ''
+}
+
+function readFileBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = String(reader.result ?? '')
+      const comma = result.indexOf(',')
+      resolve(comma === -1 ? '' : result.slice(comma + 1))
+    }
+    reader.onerror = () => reject(new Error(`Не удалось прочитать файл ${file.name}`))
+    reader.readAsDataURL(file)
+  })
+}
+
+function PaperclipIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
+      <path d="M21 12.5 12.5 21a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8" />
+    </svg>
+  )
+}
 
 function displayName(username: string): string {
   if (username === 'alice') return 'Алиса'
@@ -102,6 +176,8 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
   const [sessions, setSessions] = useState<OcSession[]>([])
   const [sessionId, setSessionId] = useState('')
   const [messages, setMessages] = useState<OcMessage[]>([])
+  const [permissions, setPermissions] = useState<OcPermission[]>([])
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([])
   const [agents, setAgents] = useState<OcAgent[]>([])
   const [models, setModels] = useState<OcModel[]>([])
   const [createAgent, setCreateAgent] = useState('')
@@ -114,12 +190,14 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
   const [creating, setCreating] = useState(false)
   const [sending, setSending] = useState(false)
   const [interrupting, setInterrupting] = useState(false)
+  const [replyingPermission, setReplyingPermission] = useState('')
   const [connection, setConnection] = useState<ConnectionState>('connecting')
 
   const projectIdRef = useRef('')
   const sessionIdRef = useRef('')
   const agentRef = useRef<string | null>(null)
   const messagesRequestRef = useRef(0)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const reconnectRef = useRef(false)
   const onEventRef = useRef<(event: OcEvent) => void>(() => {})
   const refreshAfterReconnectRef = useRef<() => void>(() => {})
@@ -148,6 +226,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
           sessionIdRef.current = ''
           setSessionId('')
           setMessages([])
+          setPermissions([])
         }
       } catch (err) {
         if (isUnauthorized(err)) {
@@ -187,11 +266,26 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
     [onUnauthorized],
   )
 
+  const refreshPermissions = useCallback(
+    async (id: string) => {
+      try {
+        const list = await fetchOpenCodePermissions(id)
+        if (id === sessionIdRef.current) setPermissions(list)
+      } catch (err) {
+        if (isUnauthorized(err)) onUnauthorized()
+      }
+    },
+    [onUnauthorized],
+  )
+
   const refreshAfterReconnect = useCallback(async () => {
     await refreshSessionsQuiet()
     const id = sessionIdRef.current
-    if (id) await reconcileMessages(id)
-  }, [reconcileMessages, refreshSessionsQuiet])
+    if (id) {
+      await reconcileMessages(id)
+      await refreshPermissions(id)
+    }
+  }, [reconcileMessages, refreshPermissions, refreshSessionsQuiet])
 
   const onEvent = useCallback(
     (event: OcEvent) => {
@@ -239,8 +333,35 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
           prev.map((item) => (item.id === eventSession ? { ...item, busy: false } : item)),
         )
         if (eventSession === sessionIdRef.current) {
-          void reconcileMessages(eventSession).then(() => refreshSessionsQuiet())
+          void reconcileMessages(eventSession).then(() => {
+            refreshSessionsQuiet()
+            refreshPermissions(eventSession)
+          })
         }
+        return
+      }
+      if (event.type === 'permission.asked') {
+        const permissionId = typeof data.id === 'string' ? data.id : ''
+        if (!permissionId || !eventSession || eventSession !== sessionIdRef.current) return
+        const resources = Array.isArray(data.resources)
+          ? data.resources.filter((item): item is string => typeof item === 'string')
+          : []
+        const permission: OcPermission = {
+          id: permissionId,
+          session_id: eventSession,
+          action: typeof data.action === 'string' ? data.action : '',
+          resources,
+          message: typeof data.message === 'string' && data.message ? data.message : null,
+        }
+        setPermissions((prev) =>
+          prev.some((item) => item.id === permissionId) ? prev : [...prev, permission],
+        )
+        return
+      }
+      if (event.type === 'permission.replied') {
+        const requestId = typeof data.requestID === 'string' ? data.requestID : ''
+        if (!requestId || !eventSession || eventSession !== sessionIdRef.current) return
+        setPermissions((prev) => prev.filter((item) => item.id !== requestId))
         return
       }
       if (event.type === 'session.deleted') {
@@ -248,6 +369,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
           sessionIdRef.current = ''
           setSessionId('')
           setMessages([])
+          setPermissions([])
         }
         void refreshSessionsQuiet()
         return
@@ -256,7 +378,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
         void refreshSessionsQuiet()
       }
     },
-    [reconcileMessages, refreshSessionsQuiet],
+    [reconcileMessages, refreshPermissions, refreshSessionsQuiet],
   )
 
   useEffect(() => {
@@ -337,6 +459,26 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
   }, [sessionId, onUnauthorized])
 
   useEffect(() => {
+    if (!sessionId) return
+    let active = true
+    fetchOpenCodePermissions(sessionId)
+      .then((list) => {
+        if (active && sessionId === sessionIdRef.current) setPermissions(list)
+      })
+      .catch((err: unknown) => {
+        if (!active) return
+        if (isUnauthorized(err)) {
+          onUnauthorized()
+        } else {
+          setActionError(err instanceof Error ? err.message : 'Не удалось загрузить разрешения')
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [sessionId, onUnauthorized])
+
+  useEffect(() => {
     const source = new EventSource('/api/v1/opencode/events')
     const handleOpen = () => {
       setConnection('live')
@@ -388,6 +530,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
     sessionIdRef.current = ''
     setSessionId('')
     setMessages([])
+    setPermissions([])
     setActionError('')
     void loadProjectSessions(value, true)
   }
@@ -397,6 +540,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
     messagesRequestRef.current += 1
     setActionError('')
     setMessages([])
+    setPermissions([])
     sessionIdRef.current = session.id
     setSessionId(session.id)
   }
@@ -419,6 +563,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
       sessionIdRef.current = created.id
       setSessionId(created.id)
       setMessages([])
+      setPermissions([])
     } catch (err) {
       if (isUnauthorized(err)) {
         onUnauthorized()
@@ -430,19 +575,87 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
     }
   }
 
+  async function handleFileSelect(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (files.length === 0) return
+    setActionError('')
+    const next = attachments.slice()
+    let total = next.reduce((sum, item) => sum + item.size, 0)
+    for (const file of files) {
+      const mime = attachmentMime(file)
+      if (!(ATTACHMENT_MIME_TYPES as readonly string[]).includes(mime)) {
+        setActionError(`Файл «${file.name}»: этот тип не поддерживается`)
+        continue
+      }
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        setActionError(`Файл «${file.name}» больше 10 МБ`)
+        continue
+      }
+      if (next.length >= MAX_ATTACHMENTS) {
+        setActionError(`Нельзя прикрепить больше ${MAX_ATTACHMENTS} файлов`)
+        break
+      }
+      if (total + file.size > MAX_TOTAL_ATTACHMENT_BYTES) {
+        setActionError('Суммарный размер вложений больше 20 МБ')
+        break
+      }
+      try {
+        const data = await readFileBase64(file)
+        if (!data) {
+          setActionError(`Не удалось прочитать файл «${file.name}»`)
+          continue
+        }
+        next.push({
+          localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          name: file.name,
+          mime,
+          size: file.size,
+          data,
+        })
+        total += file.size
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Не удалось прочитать файл')
+      }
+    }
+    setAttachments(next)
+  }
+
+  function handleRemoveAttachment(localId: string) {
+    setAttachments((prev) => prev.filter((item) => item.localId !== localId))
+  }
+
   async function handleSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const text = input.trim()
-    if (!sessionId || !text || sending) return
+    if (!sessionId || (!text && attachments.length === 0) || sending) return
     setSending(true)
     setActionError('')
     const targetSession = sessionId
+    const pendingAttachments = attachments
+    const sentAttachments = pendingAttachments.map((item) => ({
+      name: item.name,
+      mime: item.mime,
+      data: item.data,
+    }))
     try {
-      await sendOpenCodePrompt(targetSession, text)
+      await sendOpenCodePrompt(targetSession, text, sentAttachments)
       setInput('')
+      setAttachments([])
+      const messageAttachments: OcAttachment[] = pendingAttachments.map((item) => ({
+        name: item.name,
+        mime: item.mime,
+        size: item.size,
+      }))
       setMessages((prev) => [
         ...prev,
-        { id: `local-${Date.now()}`, role: 'user', text, created: Date.now() },
+        {
+          id: `local-${Date.now()}`,
+          role: 'user',
+          text,
+          created: Date.now(),
+          attachments: messageAttachments,
+        },
       ])
       setSessions((prev) =>
         prev.map((item) => (item.id === targetSession ? { ...item, busy: true } : item)),
@@ -455,6 +668,24 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
       }
     } finally {
       setSending(false)
+    }
+  }
+
+  async function handleReplyPermission(permission: OcPermission, decision: 'allow' | 'reject') {
+    if (!sessionId || replyingPermission) return
+    setReplyingPermission(permission.id)
+    setActionError('')
+    try {
+      await replyOpenCodePermission(sessionId, permission.id, decision)
+      setPermissions((prev) => prev.filter((item) => item.id !== permission.id))
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        onUnauthorized()
+      } else {
+        setActionError(err instanceof Error ? err.message : 'Не удалось ответить на запрос разрешения')
+      }
+    } finally {
+      setReplyingPermission('')
     }
   }
 
@@ -774,7 +1005,20 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
                               {displayName(username)}
                               {message.created ? `, ${formatClock(message.created)}` : ''}
                             </span>
-                            <div className="oc-msg__body">{message.text}</div>
+                            {message.text && <div className="oc-msg__body">{message.text}</div>}
+                            {message.attachments && message.attachments.length > 0 && (
+                              <div className="oc-msg__foot">
+                                {message.attachments.map((attachment, attachmentIndex) => (
+                                  <span
+                                    key={`${attachment.name}-${attachmentIndex}`}
+                                    className="oc-attach"
+                                  >
+                                    <PaperclipIcon />
+                                    {attachment.name}, {formatBytes(attachment.size)}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </article>
                         )
                       }
@@ -812,6 +1056,51 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
                     )}
                   </div>
 
+                  {permissions.map((permission) => (
+                    <div
+                      key={permission.id}
+                      className="oc-perm"
+                      role="group"
+                      aria-labelledby={`oc-perm-${permission.id}`}
+                    >
+                      <p className="oc-perm__title" id={`oc-perm-${permission.id}`}>
+                        Запрос разрешения: инструмент {permission.action || 'неизвестный'}
+                      </p>
+                      <p className="oc-perm__text">
+                        Ассистент просит подтвердить действие:{' '}
+                        {permission.resources.length === 0
+                          ? 'без дополнительных параметров'
+                          : permission.resources.map((resource, resourceIndex) => (
+                              <span key={`${permission.id}-${resourceIndex}`}>
+                                {resourceIndex > 0 ? ', ' : ''}
+                                <code>{resource}</code>
+                              </span>
+                            ))}
+                      </p>
+                      {permission.message && (
+                        <p className="oc-perm__text">{permission.message}</p>
+                      )}
+                      <div className="oc-perm__actions">
+                        <button
+                          className="oc-btn oc-btn--primary"
+                          type="button"
+                          onClick={() => void handleReplyPermission(permission, 'allow')}
+                          disabled={replyingPermission === permission.id}
+                        >
+                          Разрешить
+                        </button>
+                        <button
+                          className="oc-btn"
+                          type="button"
+                          onClick={() => void handleReplyPermission(permission, 'reject')}
+                          disabled={replyingPermission === permission.id}
+                        >
+                          Отклонить
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
                   <form className="oc-composer" onSubmit={handleSend}>
                     <label className="oc-sr-only" htmlFor="oc-input">
                       Сообщение в сессию
@@ -823,8 +1112,50 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
                       onChange={(event) => setInput(event.target.value)}
                       disabled={sending}
                     />
+                    {attachments.length > 0 && (
+                      <ul className="oc-attach-list" aria-label="Прикреплённые файлы">
+                        {attachments.map((attachment) => (
+                          <li key={attachment.localId} className="oc-attach">
+                            <PaperclipIcon />
+                            <span>
+                              {attachment.name}, {formatBytes(attachment.size)}
+                            </span>
+                            <button
+                              className="oc-attach__remove"
+                              type="button"
+                              aria-label={`Убрать ${attachment.name}`}
+                              onClick={() => handleRemoveAttachment(attachment.localId)}
+                              disabled={sending}
+                            >
+                              ×
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     <div className="oc-composer__bar">
                       <div className="oc-composer__tools">
+                        <input
+                          ref={fileInputRef}
+                          id="oc-file-input"
+                          className="oc-sr-only"
+                          type="file"
+                          multiple
+                          accept={ATTACHMENT_MIME_TYPES.join(',')}
+                          aria-label="Выбрать файлы для вложения"
+                          tabIndex={-1}
+                          onChange={(event) => void handleFileSelect(event)}
+                          disabled={sending}
+                        />
+                        <button
+                          className="oc-btn oc-btn--ghost"
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={sending}
+                        >
+                          <PaperclipIcon />
+                          Прикрепить файл
+                        </button>
                         <label className="oc-field oc-field--inline" htmlFor="oc-agent-select">
                           <span className="oc-sr-only">Агент</span>
                           <select
@@ -874,7 +1205,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
                       <button
                         className="oc-btn oc-btn--primary"
                         type="submit"
-                        disabled={sending || !input.trim()}
+                        disabled={sending || (!input.trim() && attachments.length === 0)}
                       >
                         {sending ? 'Отправляем…' : 'Отправить'}
                       </button>
