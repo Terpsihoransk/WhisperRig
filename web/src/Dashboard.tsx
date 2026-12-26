@@ -12,6 +12,7 @@ import {
   serverTileStatus,
 } from './dashboard'
 import type { DashboardData, DispatcherJob, SectionStatus } from './dashboard'
+import { DockerPage } from './DockerPage'
 import { ServerPage } from './ServerPage'
 
 const TEMPERATURE_KEYS = ['cpu', 'gpu', 'nvme'] as const
@@ -371,8 +372,8 @@ export function Dashboard({
   dashboardLoading: boolean
   dashboardError: string
   wsState: 'connecting' | 'connected' | 'disconnected'
-  page: 'dashboard' | 'server'
-  onPageChange: (page: 'dashboard' | 'server') => void
+  page: 'dashboard' | 'server' | 'docker'
+  onPageChange: (page: 'dashboard' | 'server' | 'docker') => void
   onLogout: () => void
   onRevoke: (id: number) => void
   onRetry: () => void
@@ -416,6 +417,14 @@ export function Dashboard({
         >
           Сервер
         </button>
+        <button
+          type="button"
+          className={page === 'docker' ? 'tab tab-active' : 'tab'}
+          onClick={() => onPageChange('docker')}
+          aria-current={page === 'docker' ? 'page' : undefined}
+        >
+          Docker
+        </button>
       </nav>
 
       {wsState === 'disconnected' && (
@@ -436,6 +445,8 @@ export function Dashboard({
           dashboardError={dashboardError}
           onRefresh={onRetry}
         />
+      ) : page === 'docker' ? (
+        <DockerPage />
       ) : dashboardLoading && !dashboard ? (
         <p className="muted">Загрузка данных дашборда…</p>
       ) : dashboard ? (

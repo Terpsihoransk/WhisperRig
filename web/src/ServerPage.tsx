@@ -34,7 +34,11 @@ const RESULT_LABELS: Record<string, string> = {
   action_not_allowed: 'действие вне белого списка',
   unit_not_allowed: 'сервис вне белого списка',
   unit_required: 'не указан сервис',
+  container_not_allowed: 'контейнер вне белого списка',
+  container_required: 'не указан контейнер',
+  docker_unavailable: 'Docker недоступен',
   unexpected_unit: 'лишний параметр',
+  unexpected_container: 'лишний параметр',
   confirmation_not_found: 'подтверждение не найдено',
   confirmation_expired: 'срок подтверждения истёк',
   confirmation_user_mismatch: 'подтверждение другого пользователя',
@@ -62,6 +66,10 @@ function actionName(catalog: ServerCatalog | null, action: string | null): strin
   const service = catalog?.service_actions.find((item) => item.action === action)
   if (service) {
     return service.label
+  }
+  const docker = catalog?.docker_actions.find((item) => item.action === action)
+  if (docker) {
+    return docker.label
   }
   if (catalog?.cleanup.action === action) {
     return catalog.cleanup.label
@@ -102,10 +110,17 @@ function auditResultText(item: AuditItem): string {
 function auditTitle(item: AuditItem, catalog: ServerCatalog | null): string {
   const base = EVENT_LABELS[item.event] ?? item.event
   if (item.action === 'logs.read' || item.event === 'logs_refused') {
-    return `${base}: логи ${unitName(catalog, item.unit)}`
+    const target = item.container
+      ? `контейнера ${item.container}`
+      : unitName(catalog, item.unit)
+    return `${base}: логи ${target}`
   }
-  const unit = item.unit ? ` · ${unitName(catalog, item.unit)}` : ''
-  return `${base}: ${actionName(catalog, item.action)}${unit}`
+  const target = item.container
+    ? `контейнер ${item.container}`
+    : item.unit
+      ? unitName(catalog, item.unit)
+      : ''
+  return `${base}: ${actionName(catalog, item.action)}${target ? ` · ${target}` : ''}`
 }
 
 function Metrics({ data }: { data: DashboardData }) {
