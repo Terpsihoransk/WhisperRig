@@ -77,7 +77,7 @@ export default function App() {
   const [dashboardLoading, setDashboardLoading] = useState(true)
   const [dashboardError, setDashboardError] = useState('')
   const [wsState, setWsState] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
-  const [page, setPage] = useState<'dashboard' | 'server' | 'docker'>('dashboard')
+  const [page, setPage] = useState<'dashboard' | 'server' | 'docker' | 'dispatcher'>('dashboard')
 
   const loadDevices = useCallback(async () => {
     const data = await apiFetch<{ devices: Device[] }>('/api/v1/devices')

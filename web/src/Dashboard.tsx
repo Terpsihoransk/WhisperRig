@@ -12,6 +12,7 @@ import {
   serverTileStatus,
 } from './dashboard'
 import type { DashboardData, DispatcherJob, SectionStatus } from './dashboard'
+import { DispatcherPage } from './DispatcherPage'
 import { DockerPage } from './DockerPage'
 import { ServerPage } from './ServerPage'
 
@@ -32,6 +33,14 @@ function statusText(status: SectionStatus): string {
 
 function jobValue(job: DispatcherJob, key: string): string {
   const value = job[key]
+  return value === null || value === undefined ? '—' : String(value)
+}
+
+function jobTime(job: DispatcherJob, key: string): string {
+  const value = job[key]
+  if (typeof value === 'number') {
+    return formatMsTime(value)
+  }
   return value === null || value === undefined ? '—' : String(value)
 }
 
@@ -73,7 +82,13 @@ function Metric({ label, value }: { label: string; value: string }) {
   )
 }
 
-function DashboardTiles({ data }: { data: DashboardData }) {
+function DashboardTiles({
+  data,
+  onPageChange,
+}: {
+  data: DashboardData
+  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher') => void
+}) {
   const metrics = data.metrics
   const temperatures = TEMPERATURE_KEYS.map((key) => ({ key, ...metrics.temperatures[key] }))
 
@@ -260,27 +275,85 @@ function DashboardTiles({ data }: { data: DashboardData }) {
         error={data.sections.dispatcher.error}
       >
         <p className="summary">{data.sections.dispatcher.summary}</p>
-        {data.sections.dispatcher.active_jobs.length > 0 && (
+        <h3>Кто чем занят</h3>
+        {data.sections.dispatcher.active_jobs.length === 0 ? (
+          <p className="muted small">Агентов в работе нет.</p>
+        ) : (
           <ul className="status-list">
             {data.sections.dispatcher.active_jobs.map((job, index) => (
               <li key={`${jobValue(job, 'issue')}-${index}`}>
-                <span className="status-name">{jobValue(job, 'issue')}</span>
+                <span className="status-name">
+                  {jobValue(job, 'issue')} · {jobValue(job, 'role')}
+                </span>
                 <span className="muted small">
-                  {jobValue(job, 'role')} · {jobValue(job, 'project')} · {jobValue(job, 'agent')}
+                  {jobValue(job, 'agent')} · {jobValue(job, 'user')} · {jobValue(job, 'project')} · с{' '}
+                  {jobTime(job, 'started_at')}
                 </span>
               </li>
             ))}
           </ul>
         )}
+        {data.sections.dispatcher.last_job && (
+          <>
+            <h3>Последний job</h3>
+            <p className="small">
+              {jobValue(data.sections.dispatcher.last_job, 'issue')} ·{' '}
+              {jobValue(data.sections.dispatcher.last_job, 'role')} ·{' '}
+              {jobValue(data.sections.dispatcher.last_job, 'agent')} ·{' '}
+              {jobValue(data.sections.dispatcher.last_job, 'user')} ·{' '}
+              {jobValue(data.sections.dispatcher.last_job, 'outcome')} ·{' '}
+              {jobTime(data.sections.dispatcher.last_job, 'finished_at')}
+            </p>
+          </>
+        )}
+        <h3>Ошибки и сеть</h3>
+        <ul className="status-list">
+          <li>
+            <span className="status-name">Ошибок</span>
+            <span className="muted small">{data.sections.dispatcher.error_count}</span>
+          </li>
+          <li>
+            <span className="status-name">Сетевых сбоев</span>
+            <span className="muted small">{data.sections.dispatcher.network_error_count ?? 0}</span>
+          </li>
+          <li>
+            <span className="status-name">Неудачных опросов подряд</span>
+            <span className="muted small">
+              {data.sections.dispatcher.consecutive_poll_failures ?? 0}
+            </span>
+          </li>
+        </ul>
         <p className="muted small">
-          Ошибок: {data.sections.dispatcher.error_count}
           {data.sections.dispatcher.last_poll_at !== null
-            ? ` · опрос: ${formatMsTime(data.sections.dispatcher.last_poll_at)}`
-            : ''}
-          {data.sections.dispatcher.last_error?.text
-            ? ` · ${data.sections.dispatcher.last_error.text}`
+            ? `Опрос: ${formatMsTime(data.sections.dispatcher.last_poll_at)}`
+            : 'Опрос: —'}
+          {data.sections.dispatcher.last_poll_ok_at !== null
+            ? ` · успешный: ${formatMsTime(data.sections.dispatcher.last_poll_ok_at)}`
             : ''}
         </p>
+        {data.sections.dispatcher.last_error?.text && (
+          <p className="muted small">
+            Ошибка{data.sections.dispatcher.last_error.at
+              ? ` (${formatMsTime(data.sections.dispatcher.last_error.at)})`
+              : ''}
+            : {data.sections.dispatcher.last_error.text}
+          </p>
+        )}
+        {data.sections.dispatcher.last_network_error?.text && (
+          <p className="muted small">
+            Сеть{data.sections.dispatcher.last_network_error.at
+              ? ` (${formatMsTime(data.sections.dispatcher.last_network_error.at)})`
+              : ''}
+            : {data.sections.dispatcher.last_network_error.text}
+          </p>
+        )}
+        <button
+          type="button"
+          className="secondary small-button"
+          onClick={() => onPageChange('dispatcher')}
+        >
+          Открыть раздел
+        </button>
       </Tile>
 
       <Tile title="Джарвис" status={data.sections.jarvis.status} error={data.sections.jarvis.error}>
@@ -372,8 +445,8 @@ export function Dashboard({
   dashboardLoading: boolean
   dashboardError: string
   wsState: 'connecting' | 'connected' | 'disconnected'
-  page: 'dashboard' | 'server' | 'docker'
-  onPageChange: (page: 'dashboard' | 'server' | 'docker') => void
+  page: 'dashboard' | 'server' | 'docker' | 'dispatcher'
+  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher') => void
   onLogout: () => void
   onRevoke: (id: number) => void
   onRetry: () => void
@@ -425,6 +498,14 @@ export function Dashboard({
         >
           Docker
         </button>
+        <button
+          type="button"
+          className={page === 'dispatcher' ? 'tab tab-active' : 'tab'}
+          onClick={() => onPageChange('dispatcher')}
+          aria-current={page === 'dispatcher' ? 'page' : undefined}
+        >
+          Диспетчер
+        </button>
       </nav>
 
       {wsState === 'disconnected' && (
@@ -447,6 +528,8 @@ export function Dashboard({
         />
       ) : page === 'docker' ? (
         <DockerPage />
+      ) : page === 'dispatcher' ? (
+        <DispatcherPage />
       ) : dashboardLoading && !dashboard ? (
         <p className="muted">Загрузка данных дашборда…</p>
       ) : dashboard ? (
@@ -456,7 +539,7 @@ export function Dashboard({
               {dashboardError}
             </p>
           )}
-          <DashboardTiles data={dashboard} />
+          <DashboardTiles data={dashboard} onPageChange={onPageChange} />
         </>
       ) : (
         <section className="card">

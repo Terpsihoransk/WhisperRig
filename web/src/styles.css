@@ -400,6 +400,7 @@ button:disabled {
 .nav-tabs {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .tab {
@@ -456,8 +457,18 @@ button.danger {
   flex-wrap: wrap;
 }
 
-.service-actions-list li.docker-item-active {
+.service-actions-list li.docker-item-active,
+.service-actions-list li.log-item-active {
   border-color: #3a6ea5;
+}
+
+.server-card h3 {
+  margin: 12px 0 4px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #9aa3ad;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .button-row {

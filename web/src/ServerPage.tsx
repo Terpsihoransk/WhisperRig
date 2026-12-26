@@ -37,6 +37,8 @@ const RESULT_LABELS: Record<string, string> = {
   container_not_allowed: 'контейнер вне белого списка',
   container_required: 'не указан контейнер',
   docker_unavailable: 'Docker недоступен',
+  log_not_allowed: 'недопустимое имя лога',
+  log_not_found: 'лог не найден',
   unexpected_unit: 'лишний параметр',
   unexpected_container: 'лишний параметр',
   confirmation_not_found: 'подтверждение не найдено',
@@ -101,7 +103,7 @@ function auditResultText(item: AuditItem): string {
   if (item.event === 'action_requested') {
     return 'ожидает подтверждения'
   }
-  if (item.event === 'logs_refused') {
+  if (item.event === 'logs_refused' && item.action !== 'dispatcher.logs') {
     return 'сервис вне белого списка'
   }
   return RESULT_LABELS[item.result ?? ''] ?? item.result ?? '—'
@@ -109,10 +111,13 @@ function auditResultText(item: AuditItem): string {
 
 function auditTitle(item: AuditItem, catalog: ServerCatalog | null): string {
   const base = EVENT_LABELS[item.event] ?? item.event
-  if (item.action === 'logs.read' || item.event === 'logs_refused') {
+  const logName = typeof item.details.log === 'string' ? item.details.log : null
+  if (item.action === 'logs.read' || item.action === 'dispatcher.logs' || item.event === 'logs_refused') {
     const target = item.container
       ? `контейнера ${item.container}`
-      : unitName(catalog, item.unit)
+      : logName
+        ? `запуска ${logName}`
+        : unitName(catalog, item.unit)
     return `${base}: логи ${target}`
   }
   const target = item.container
