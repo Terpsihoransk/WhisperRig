@@ -456,6 +456,10 @@ button.danger {
   flex-wrap: wrap;
 }
 
+.service-actions-list li.docker-item-active {
+  border-color: #3a6ea5;
+}
+
 .button-row {
   display: flex;
   gap: 8px;

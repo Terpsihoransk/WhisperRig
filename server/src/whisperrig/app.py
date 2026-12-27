@@ -22,6 +22,7 @@ from .config import Settings, settings_from_path
 from .control import ServiceControl
 from .dashboard import DashboardService
 from .db import Database
+from .docker import DockerControl
 from .inspector import SystemInspector
 from .throttle import LoginThrottle
 
@@ -57,6 +58,7 @@ class LoginRequest(BaseModel):
 class ActionRequestBody(BaseModel):
     action: str = Field(min_length=1, max_length=64)
     unit: str | None = Field(default=None, max_length=64)
+    container: str | None = Field(default=None, max_length=128)
 
 
 class ActionConfirmBody(BaseModel):
@@ -97,6 +99,7 @@ def create_app(
     password_hasher: PasswordHasher | None = None,
     dashboard: DashboardService | None = None,
     control: Any | None = None,
+    docker: Any | None = None,
     action_clock: Callable[[], float] | None = None,
 ) -> FastAPI:
     settings = settings or settings_from_path()
@@ -122,9 +125,11 @@ def create_app(
     app.state.throttle = throttle
     app.state.dashboard = dashboard or DashboardService(SystemInspector())
     app.state.control = control or ServiceControl()
+    app.state.docker = docker or DockerControl()
     app.state.actions = ActionRegistry(
         app.state.control,
         auth,
+        docker=app.state.docker,
         ttl_seconds=settings.action_confirm_ttl_seconds,
         clock=action_clock or time.time,
     )
@@ -330,7 +335,13 @@ def create_app(
     @app.post("/api/v1/server/actions/request")
     def server_action_request(payload: ActionRequestBody, request: Request, ctx: AuthDep) -> dict[str, Any]:
         require_csrf(request, ctx)
-        return app.state.actions.request(ctx, payload.action, payload.unit, remote_addr=_client_ip(request))
+        return app.state.actions.request(
+            ctx,
+            payload.action,
+            payload.unit,
+            payload.container,
+            remote_addr=_client_ip(request),
+        )
 
     @app.post("/api/v1/server/actions/confirm")
     def server_action_confirm(payload: ActionConfirmBody, request: Request, ctx: AuthDep) -> dict[str, Any]:
@@ -347,6 +358,19 @@ def create_app(
         lines: int = Query(default=200, ge=1, le=1000),
     ) -> dict[str, Any]:
         return app.state.actions.read_logs(ctx, unit, lines, remote_addr=_client_ip(request))
+
+    @app.get("/api/v1/docker/containers")
+    def docker_containers(_ctx: AuthDep) -> dict[str, Any]:
+        return app.state.docker.containers()
+
+    @app.get("/api/v1/docker/logs")
+    def docker_logs(
+        ctx: AuthDep,
+        request: Request,
+        container: str = Query(min_length=1, max_length=128),
+        lines: int = Query(default=200, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        return app.state.actions.read_docker_logs(ctx, container, lines, remote_addr=_client_ip(request))
 
     @app.get("/api/v1/server/audit")
     def server_audit(_ctx: AuthDep, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:

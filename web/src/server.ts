@@ -11,6 +11,7 @@ export type ServerActionOption = {
 export type ServerCatalog = {
   units: ServerUnit[]
   service_actions: ServerActionOption[]
+  docker_actions: ServerActionOption[]
   cleanup: { action: string; label: string }
   reboot: { action: string; label: string; word: string; delay_seconds: number }
   log_units: ServerUnit[]
@@ -22,6 +23,7 @@ export type Confirmation = {
   action: string
   label: string
   unit: string | null
+  container: string | null
   expires_at: string
   ttl_seconds: number
   requires_word: boolean
@@ -31,6 +33,7 @@ export type ActionResult = {
   action: string
   label: string
   unit: string | null
+  container: string | null
   status: 'ok' | 'error'
   message: string
   details?: Record<string, unknown>
@@ -52,6 +55,7 @@ export type AuditItem = {
   details: Record<string, unknown>
   action: string | null
   unit: string | null
+  container: string | null
   result: string | null
   message: string | null
 }

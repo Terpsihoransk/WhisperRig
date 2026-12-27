@@ -90,9 +90,11 @@ journalctl --user -u whisperrig.service -f
   `error` и `null` вместо выдуманных значений.
 - `GET /api/v1/server/actions` — каталог разрешённых действий: юниты `youtrack-dispatcher`,
   `jarvis-voice`, `opencode-server`, `opencode-server-bob`, `opentunnel-default` (без
-  `whisperrig`), старт/стоп/рестарт, уборка мусора по белому списку `cleanup.py`,
-  отложенная перезагрузка (слово `ПЕРЕЗАГРУЗИТЬ`), TTL подтверждения.
-- `POST /api/v1/server/actions/request` — `{action, unit?}`: проверка белого списка и выдача
+  `whisperrig`), старт/стоп/рестарт, старт/стоп/рестарт существующих Docker-контейнеров
+  (`docker.start`/`docker.stop`/`docker.restart`), уборка мусора по белому списку
+  `cleanup.py`, отложенная перезагрузка (слово `ПЕРЕЗАГРУЗИТЬ`), TTL подтверждения.
+- `POST /api/v1/server/actions/request` — `{action, unit?, container?}`: проверка белого
+  списка (для Docker-действий контейнер должен существовать в `docker ps -a`) и выдача
   одноразового `confirmation_id` с TTL (`action_confirm_ttl_seconds`, по умолчанию 120 с).
   Действие ещё не выполняется; запрос пишется в аудит.
 - `POST /api/v1/server/actions/confirm` — `{confirmation_id, word?}`: одноразовое выполнение
@@ -102,6 +104,12 @@ journalctl --user -u whisperrig.service -f
 - `GET /api/v1/server/logs?unit=<юнит>&lines=<1..1000>` — последние строки
   `journalctl --user -u <юнит>.service` только для разрешённых юнитов; произвольный юнит
   отклоняется с `unit_not_allowed` и записью в аудит.
+- `GET /api/v1/docker/containers` — список контейнеров из `docker ps -a`: имя, образ,
+  состояние, статус, health и порты; ошибка Docker возвращается в `error` с пустым списком.
+- `GET /api/v1/docker/logs?container=<имя>&lines=<1..1000>` — последние строки
+  `docker logs --tail`; имя контейнера проверяется по `docker ps -a`, неизвестный или
+  недопустимый контейнер отклоняется с `container_not_allowed` и записью `logs_refused`
+  в аудите.
 - `GET /api/v1/server/audit?limit=<1..200>` — журнал действий и отказов (по убыванию даты).
   Для cookie-запросов `request`/`confirm` обязателен `X-CSRF-Token` (как для других изменяющих
   запросов).
