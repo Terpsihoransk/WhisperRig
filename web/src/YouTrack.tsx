@@ -131,6 +131,8 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
   const dirtyRef = useRef(false)
   const taskPanelRef = useRef<HTMLElement>(null)
   const taskCloseRef = useRef<HTMLButtonElement>(null)
+  const createDialogRef = useRef<HTMLDivElement>(null)
+  const createTriggerRef = useRef<HTMLButtonElement>(null)
   const lastFocusRef = useRef<HTMLElement | null>(null)
   const boardRequest = useRef(0)
   const myRequest = useRef(0)
@@ -161,6 +163,15 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
     lastFocusRef.current = null
     if (target && document.contains(target)) {
       window.requestAnimationFrame(() => target.focus())
+    }
+  }, [])
+
+  const closeCreate = useCallback(() => {
+    setCreateOpen(false)
+    setCreateError('')
+    const trigger = createTriggerRef.current
+    if (trigger && document.contains(trigger)) {
+      window.requestAnimationFrame(() => trigger.focus())
     }
   }, [])
 
@@ -336,7 +347,7 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
   }, [selectedId, loadDetail])
 
   useEffect(() => {
-    if (!selectedId) {
+    if (!selectedId && !createOpen) {
       return
     }
     const previousOverflow = document.body.style.overflow
@@ -344,7 +355,7 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
     return () => {
       document.body.style.overflow = previousOverflow
     }
-  }, [selectedId])
+  }, [selectedId, createOpen])
 
   useEffect(() => {
     if (!selectedId) {
@@ -357,7 +368,64 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
   }, [selectedId])
 
   useEffect(() => {
-    if (!selectedId) {
+    if (!createOpen) {
+      return
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const dialog = createDialogRef.current
+      const field = dialog?.querySelector<HTMLElement>(
+        'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+      )
+      field?.focus()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [createOpen])
+
+  useEffect(() => {
+    if (!createOpen) {
+      return
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        if (!busy) {
+          event.preventDefault()
+          closeCreate()
+        }
+        return
+      }
+      if (event.key !== 'Tab') {
+        return
+      }
+      const dialog = createDialogRef.current
+      if (!dialog) {
+        return
+      }
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.getAttribute('aria-hidden') !== 'true')
+      if (focusable.length === 0) {
+        event.preventDefault()
+        dialog.focus()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [createOpen, busy, closeCreate])
+
+  useEffect(() => {
+    if (!selectedId || createOpen) {
       return
     }
     function onKeyDown(event: KeyboardEvent) {
@@ -397,7 +465,7 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedId, busy, closeDetail])
+  }, [selectedId, createOpen, busy, closeDetail])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -807,6 +875,7 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
               className="yt-btn yt-btn--primary"
               onClick={openCreate}
               disabled={boards.length === 0}
+              ref={createTriggerRef}
             >
               Создать задачу
             </button>
@@ -1150,12 +1219,22 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
       </main>
 
       {createOpen && (
-        <div className="yt-modal-backdrop" role="presentation">
+        <div
+          className="yt-modal-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !busy) {
+              closeCreate()
+            }
+          }}
+        >
           <div
             className="yt-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="yt-create-title"
+            ref={createDialogRef}
+            tabIndex={-1}
           >
             <h2 className="yt-dialog-title" id="yt-create-title">
               Создать задачу
@@ -1248,7 +1327,7 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
                 <button
                   type="button"
                   className="yt-btn"
-                  onClick={() => setCreateOpen(false)}
+                  onClick={closeCreate}
                   disabled={busy}
                 >
                   Отмена
