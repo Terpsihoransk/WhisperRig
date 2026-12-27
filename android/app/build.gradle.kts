@@ -59,7 +59,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     implementation("io.ktor:ktor-client-core:3.4.3")
-    implementation("io.ktor:ktor-client-okhttp:3.4.3")
+    implementation("io.ktor:ktor-client-okhttp:3.6.3")
     implementation("io.ktor:ktor-client-content-negotiation:3.4.3")
     implementation("io.ktor:ktor-serialization-kotlinx-json:3.4.3")
     implementation("io.ktor:ktor-client-websockets:3.4.3")
