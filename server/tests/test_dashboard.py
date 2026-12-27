@@ -1,0 +1,308 @@
+from __future__ import annotations
+
+from typing import Any
+
+from whisperrig.dashboard import DashboardService
+
+
+def _healthy_data() -> dict[str, Any]:
+    return {
+        "metrics": {"errors": []},
+        "services": {
+            "error": None,
+            "items": [
+                {
+                    "unit": "youtrack-dispatcher",
+                    "label": "Диспетчер YouTrack",
+                    "state": "active",
+                    "active": True,
+                    "error": None,
+                },
+                {
+                    "unit": "jarvis-voice",
+                    "label": "Джарвис",
+                    "state": "active",
+                    "active": True,
+                    "error": None,
+                },
+                {
+                    "unit": "opencode-server",
+                    "label": "Экземпляр OpenCode (alice)",
+                    "state": "active",
+                    "active": True,
+                    "error": None,
+                },
+                {
+                    "unit": "opencode-server-bob",
+                    "label": "Экземпляр OpenCode (bob)",
+                    "state": "active",
+                    "active": True,
+                    "error": None,
+                },
+                {
+                    "unit": "opentunnel-default",
+                    "label": "OpenTunnel",
+                    "state": "active",
+                    "active": True,
+                    "error": None,
+                },
+                {
+                    "unit": "whisperrig",
+                    "label": "WhisperRig",
+                    "state": "active",
+                    "active": True,
+                    "error": None,
+                },
+            ],
+        },
+        "docker": {
+            "error": None,
+            "containers": [
+                {"name": "youtrack", "state": "running", "status": "Up 3 hours", "health": None},
+            ],
+            "summary": {"total": 1, "running": 1, "healthy": 0, "unhealthy": 0, "stopped": 0},
+        },
+        "checks": {
+            "error": None,
+            "items": [
+                {"key": "app", "label": "Приложение :5222", "ok": True, "detail": "HTTP 200", "error": None},
+                {"key": "prometheus", "label": "Prometheus", "ok": True, "detail": "HTTP 200", "error": None},
+                {"key": "grafana", "label": "Grafana", "ok": True, "detail": "HTTP 200", "error": None},
+                {
+                    "key": "postgresql",
+                    "label": "PostgreSQL",
+                    "ok": True,
+                    "detail": "порт 5432 доступен",
+                    "error": None,
+                },
+                {"key": "youtrack", "label": "YouTrack", "ok": True, "detail": "HTTP 200", "error": None},
+                {
+                    "key": "docker",
+                    "label": "Docker-контейнеры",
+                    "ok": True,
+                    "detail": "контейнеров: 1, запущено: 1",
+                    "error": None,
+                },
+            ],
+        },
+        "backup": {
+            "error": None,
+            "status": "ok",
+            "latest_file": "spending_tracker-2026-12-25.dump",
+            "age_seconds": 86400,
+            "checked_path": "/mnt/router-backup/pg",
+            "detail": "1 дн назад",
+        },
+        "opencode_go": {
+            "error": None,
+            "plan": "OpenCode Go Plus",
+            "meters": [
+                {
+                    "key": "fiveHour",
+                    "label": "За пять часов",
+                    "used_percent": 27,
+                    "remaining_percent": 73,
+                    "exhausted": False,
+                },
+            ],
+            "note": None,
+            "checked_at": "2026-12-27T00:00:00+00:00",
+        },
+        "dispatcher_state": {
+            "error": None,
+            "active_jobs": [],
+            "last_job": {"issue": "JRV-1", "role": "docs", "outcome": "success"},
+            "error_count": 0,
+            "last_error": None,
+            "last_poll_at": 1798305397724,
+            "last_project": "WhisperRig",
+        },
+        "jarvis_state": {
+            "error": None,
+            "reminders_count": 0,
+            "alarm_enabled": True,
+            "opencode_enabled": True,
+        },
+    }
+
+
+class FakeInspector:
+    def __init__(self, **overrides: Any) -> None:
+        self.data = _healthy_data()
+        self.data.update(overrides)
+
+    def metrics(self) -> dict[str, Any]:
+        return self.data["metrics"]
+
+    def services(self) -> dict[str, Any]:
+        return self.data["services"]
+
+    def docker(self) -> dict[str, Any]:
+        return self.data["docker"]
+
+    def checks(self, docker_summary: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self.data["checks"]
+
+    def backup(self) -> dict[str, Any]:
+        return self.data["backup"]
+
+    def opencode_go(self) -> dict[str, Any]:
+        return self.data["opencode_go"]
+
+    def dispatcher_status(self) -> dict[str, Any]:
+        return self.data["dispatcher_state"]
+
+    def jarvis_state(self) -> dict[str, Any]:
+        return self.data["jarvis_state"]
+
+
+def test_dashboard_healthy_snapshot():
+    data = DashboardService(FakeInspector()).snapshot()
+    assert data["problems"] == {"count": 0, "items": []}
+    assert data["sections"]["docker"] == {
+        "status": "ok",
+        "summary": "Контейнеров: 1, запущено: 1",
+        "error": None,
+    }
+    dispatcher = data["sections"]["dispatcher"]
+    assert dispatcher["status"] == "ok"
+    assert dispatcher["error"] is None
+    assert "В работе: нет" in dispatcher["summary"]
+    assert "JRV-1 (docs, success)" in dispatcher["summary"]
+    jarvis = data["sections"]["jarvis"]
+    assert jarvis["status"] == "ok"
+    assert jarvis["reminders_count"] == 0
+    assert jarvis["alarm_enabled"] is True
+    assert jarvis["opencode_enabled"] is True
+    assert data["sections"]["opencode"]["status"] == "ok"
+    assert data["sections"]["opencode"]["instances"][0]["user"] == "alice"
+    assert data["sections"]["youtrack"] == {
+        "status": "ok",
+        "summary": "Контейнер: running · HTTP: HTTP 200",
+        "error": None,
+    }
+
+
+def test_dashboard_sections_and_problems_on_failures():
+    data = _healthy_data()
+    data["metrics"] = {"errors": ["Не удалось прочитать /proc/loadavg"]}
+    for item in data["services"]["items"]:
+        if item["unit"] == "youtrack-dispatcher":
+            item.update({"state": "inactive", "active": False})
+        if item["unit"] == "opencode-server-bob":
+            item.update({"state": "failed", "active": False})
+    data["docker"] = {
+        "error": "Docker недоступен: TimeoutError",
+        "containers": [],
+        "summary": {"total": 0, "running": 0, "healthy": 0, "unhealthy": 0, "stopped": 0},
+    }
+    for item in data["checks"]["items"]:
+        if item["key"] == "prometheus":
+            item.update({"ok": False, "detail": "таймаут", "error": "таймаут"})
+        if item["key"] == "grafana":
+            item.update({"ok": False, "detail": "HTTP 503", "error": "HTTP 503"})
+        if item["key"] == "docker":
+            item.update(
+                {"ok": False, "detail": "Docker недоступен", "error": "Docker недоступен: TimeoutError"}
+            )
+    data["backup"] = {
+        "error": None,
+        "status": "warning",
+        "latest_file": "spending_tracker-2026-12-22.dump",
+        "age_seconds": 5 * 86400,
+        "checked_path": "/mnt/router-backup/pg",
+        "detail": "5 дн назад",
+    }
+    data["opencode_go"]["meters"] = [
+        {
+            "key": "fiveHour",
+            "label": "За пять часов",
+            "used_percent": 100,
+            "remaining_percent": 0,
+            "exhausted": True,
+        },
+        {"key": "week", "label": "За неделю", "used_percent": 95, "remaining_percent": 5, "exhausted": False},
+    ]
+    data["dispatcher_state"].update(
+        {
+            "active_jobs": [{"issue": "WR-2", "role": "developer", "project": "WhisperRig"}],
+            "error_count": 3,
+        }
+    )
+    data["jarvis_state"].update(
+        {
+            "error": "Нет файла settings.json",
+            "opencode_enabled": None,
+        }
+    )
+
+    result = DashboardService(FakeInspector(**data)).snapshot()
+    sections = result["sections"]
+
+    assert sections["docker"]["status"] == "error"
+    assert sections["docker"]["summary"] == "Docker недоступен"
+    assert sections["docker"]["error"] == "Docker недоступен: TimeoutError"
+
+    assert sections["dispatcher"]["status"] == "error"
+    assert "WR-2 (developer)" in sections["dispatcher"]["summary"]
+    assert "Ошибок: 3" in sections["dispatcher"]["summary"]
+    assert "Сервис не активен (inactive)" in sections["dispatcher"]["error"]
+
+    assert sections["jarvis"]["status"] == "error"
+    assert "Нет файла settings.json" in sections["jarvis"]["error"]
+    assert sections["jarvis"]["opencode_enabled"] is None
+
+    assert sections["opencode"]["status"] == "error"
+    assert "bob" in sections["opencode"]["error"]
+
+    assert sections["youtrack"]["status"] == "error"
+    assert sections["youtrack"]["error"] == "Docker недоступен: TimeoutError"
+
+    problems = result["problems"]
+    assert problems["count"] == len(problems["items"])
+    texts = [item["text"] for item in problems["items"]]
+    assert "Не удалось прочитать /proc/loadavg" in texts
+    assert any("youtrack-dispatcher" in text and "inactive" in text for text in texts)
+    assert any("opencode-server-bob" in text and "failed" in text for text in texts)
+    assert "Prometheus: таймаут" in texts
+    assert "Grafana: HTTP 503" in texts
+    assert "Docker недоступен: TimeoutError" in texts
+    assert any("Бэкап" in text and "5 дн назад" in text for text in texts)
+    assert "Лимит подписки OpenCode Go (За пять часов) исчерпан" in texts
+    assert "Лимит подписки OpenCode Go (За неделю): использовано 95%" in texts
+    assert "Диспетчер: ошибок 3" in texts
+    assert "Джарвис: Нет файла settings.json" in texts
+    severities = {item["text"]: item["severity"] for item in problems["items"]}
+    assert severities["Лимит подписки OpenCode Go (За пять часов) исчерпан"] == "error"
+    assert severities["Лимит подписки OpenCode Go (За неделю): использовано 95%"] == "warning"
+    assert severities["Не удалось прочитать /proc/loadavg"] == "warning"
+
+
+def test_dashboard_container_problems_and_missing_youtrack():
+    data = _healthy_data()
+    data["docker"] = {
+        "error": None,
+        "containers": [
+            {"name": "youtrack", "state": "running", "status": "Up (unhealthy)", "health": "unhealthy"},
+            {"name": "stopped", "state": "exited", "status": "Exited (1)", "health": None},
+            {"name": "starting", "state": "running", "status": "Up (health: starting)", "health": "starting"},
+        ],
+        "summary": {"total": 3, "running": 2, "healthy": 0, "unhealthy": 1, "stopped": 1},
+    }
+    result = DashboardService(FakeInspector(**data)).snapshot()
+    texts = [item["text"] for item in result["problems"]["items"]]
+    assert "Контейнер youtrack: unhealthy" in texts
+    assert "Контейнер stopped: exited" in texts
+    assert "Контейнер starting: health starting" in texts
+    assert result["sections"]["docker"]["status"] == "error"
+    assert result["sections"]["youtrack"]["status"] == "error"
+    assert "Контейнер youtrack: unhealthy" in result["sections"]["youtrack"]["error"]
+
+    data["docker"] = {
+        "error": None,
+        "containers": [],
+        "summary": {"total": 0, "running": 0, "healthy": 0, "unhealthy": 0, "stopped": 0},
+    }
+    missing = DashboardService(FakeInspector(**data)).snapshot()
+    assert missing["sections"]["youtrack"]["error"] == "Контейнер youtrack не найден"
+    assert "Контейнер youtrack не найден" in [item["text"] for item in missing["problems"]["items"]]

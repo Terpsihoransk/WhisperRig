@@ -17,3 +17,9 @@ session_max_age_seconds = 2592000
 login_max_attempts = 5
 login_window_seconds = 300
 login_lockout_seconds = 900
+
+# Дашборд: интервал обновления метрик по WebSocket (сек), heartbeat и таймаут
+# клиента без ответа (сек). Значения по умолчанию — 2, 20 и 60.
+# dashboard_interval_seconds = 2
+# ws_heartbeat_seconds = 20
+# ws_client_timeout_seconds = 60

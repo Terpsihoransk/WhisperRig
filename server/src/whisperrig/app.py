@@ -1,18 +1,25 @@
+import asyncio
+import contextlib
+import json
 import logging
+import time
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from argon2 import PasswordHasher
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
 from .auth import AuthService, SessionContext
 from .config import Settings, settings_from_path
+from .dashboard import DashboardService
 from .db import Database
+from .inspector import SystemInspector
 from .throttle import LoginThrottle
 
 logger = logging.getLogger(__name__)
@@ -58,10 +65,24 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _ws_token(websocket: WebSocket) -> str | None:
+    authorization = websocket.headers.get("authorization")
+    if authorization is not None:
+        scheme, _, value = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not value.strip():
+            return None
+        return value.strip()
+    cookie = websocket.cookies.get(COOKIE_SESSION)
+    if cookie:
+        return cookie
+    return None
+
+
 def create_app(
     settings: Settings | None = None,
     *,
     password_hasher: PasswordHasher | None = None,
+    dashboard: DashboardService | None = None,
 ) -> FastAPI:
     settings = settings or settings_from_path()
     db = Database(settings.db_path)
@@ -84,6 +105,7 @@ def create_app(
     app.state.db = db
     app.state.auth = auth
     app.state.throttle = throttle
+    app.state.dashboard = dashboard or DashboardService(SystemInspector())
 
     def _set_web_cookies(response: Response, token: str, csrf_token: str) -> None:
         max_age = settings.session_max_age_seconds
@@ -270,6 +292,82 @@ def create_app(
         if device_id == ctx.device["id"]:
             _clear_web_cookies(response)
         return response
+
+    @app.get("/api/v1/dashboard")
+    def dashboard(_ctx: AuthDep) -> dict[str, Any]:
+        return app.state.dashboard.snapshot()
+
+    @app.websocket("/api/v1/ws")
+    async def ws_dashboard(websocket: WebSocket) -> None:
+        token = _ws_token(websocket)
+        ctx = auth.authenticate_token(token) if token else None
+        if ctx is None:
+            await websocket.accept()
+            await websocket.close(code=4401, reason="unauthorized")
+            return
+        await websocket.accept()
+        dashboard_service = app.state.dashboard
+        interval = settings.dashboard_interval_seconds
+        heartbeat = settings.ws_heartbeat_seconds
+        client_timeout = settings.ws_client_timeout_seconds
+        loop = asyncio.get_running_loop()
+        last_update = float("-inf")
+        last_ping = loop.time()
+        last_seen = loop.time()
+        receiver = asyncio.create_task(websocket.receive_text())
+        try:
+            while True:
+                now = loop.time()
+                if now - last_update >= interval:
+                    try:
+                        data = await run_in_threadpool(dashboard_service.snapshot)
+                    except Exception:
+                        logger.exception("Ошибка сбора данных дашборда")
+                        await websocket.send_json(
+                            {"type": "error", "message": "Не удалось собрать данные дашборда"}
+                        )
+                    else:
+                        await websocket.send_json({"type": "dashboard", "data": data})
+                    last_update = loop.time()
+                if loop.time() - last_ping >= heartbeat:
+                    await websocket.send_json({"type": "ping", "ts": int(time.time() * 1000)})
+                    last_ping = loop.time()
+                now = loop.time()
+                if now - last_seen >= client_timeout:
+                    await websocket.close(code=4408, reason="heartbeat timeout")
+                    return
+                deadline = min(
+                    last_update + interval,
+                    last_ping + heartbeat,
+                    last_seen + client_timeout,
+                )
+                wait = max(0.01, deadline - loop.time())
+                done, _ = await asyncio.wait({receiver}, timeout=wait)
+                if not done:
+                    continue
+                try:
+                    message = receiver.result()
+                except WebSocketDisconnect:
+                    return
+                receiver = asyncio.create_task(websocket.receive_text())
+                last_seen = loop.time()
+                try:
+                    payload = json.loads(message)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+                if payload.get("type") == "ping":
+                    await websocket.send_json({"type": "pong", "ts": int(time.time() * 1000)})
+                elif payload.get("type") == "pong":
+                    last_seen = loop.time()
+        except WebSocketDisconnect:
+            return
+        finally:
+            if not receiver.done():
+                receiver.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await receiver
 
     @app.api_route(
         "/api/{rest:path}",

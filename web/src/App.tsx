@@ -2,15 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, apiFetch } from './api'
 import type { Device, MeResponse } from './api'
+import { Dashboard } from './Dashboard'
+import type { DashboardData } from './dashboard'
 
 function deviceName(): string {
   const platform = navigator.platform?.trim()
   return platform ? `Браузер (${platform})`.slice(0, 80) : 'Веб-браузер'
-}
-
-function formatDate(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('ru-RU')
 }
 
 function LoginForm({
@@ -70,82 +67,16 @@ function LoginForm({
   )
 }
 
-function Dashboard({
-  me,
-  devices,
-  busy,
-  error,
-  onLogout,
-  onRevoke,
-}: {
-  me: MeResponse
-  devices: Device[]
-  busy: boolean
-  error: string
-  onLogout: () => void
-  onRevoke: (id: number) => void
-}) {
-  return (
-    <main className="page">
-      <section className="card wide">
-        <header className="row">
-          <div>
-            <h1>WhisperRig</h1>
-            <p className="muted">Вы вошли как {me.user.username}</p>
-          </div>
-          <button type="button" className="secondary" onClick={onLogout} disabled={busy}>
-            Выйти
-          </button>
-        </header>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <p>
-          Каркас панели готов. Разделы дашборда, сервера, Docker, диспетчера, YouTrack, OpenCode и
-          Джарвиса появятся в следующих задачах.
-        </p>
-        <h2>Устройства</h2>
-        {devices.length === 0 ? (
-          <p className="muted">Активных устройств нет.</p>
-        ) : (
-          <ul className="devices">
-            {devices.map((device) => (
-              <li key={device.id}>
-                <div>
-                  <strong>{device.name}</strong>{' '}
-                  <span className="muted">
-                    {device.kind === 'web' ? 'Веб' : 'Android'}
-                    {device.current ? ' · это устройство' : ''}
-                  </span>
-                  <div className="muted small">
-                    Вход: {formatDate(device.created_at)} · Активность: {formatDate(device.last_seen_at)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => onRevoke(device.id)}
-                  disabled={busy}
-                >
-                  Отозвать
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </main>
-  )
-}
-
 export default function App() {
   const [stage, setStage] = useState<'loading' | 'unauth' | 'authed'>('loading')
   const [me, setMe] = useState<MeResponse | null>(null)
   const [devices, setDevices] = useState<Device[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null)
+  const [dashboardLoading, setDashboardLoading] = useState(true)
+  const [dashboardError, setDashboardError] = useState('')
+  const [wsState, setWsState] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
 
   const loadDevices = useCallback(async () => {
     const data = await apiFetch<{ devices: Device[] }>('/api/v1/devices')
@@ -177,6 +108,101 @@ export default function App() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadSession()
   }, [loadSession])
+
+  const loadDashboard = useCallback(async () => {
+    try {
+      const data = await apiFetch<DashboardData>('/api/v1/dashboard')
+      setDashboard(data)
+      setDashboardError('')
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setMe(null)
+        setDevices([])
+        setDashboard(null)
+        setDashboardLoading(true)
+        setStage('unauth')
+        return
+      }
+      setDashboardError(err instanceof Error ? err.message : 'Не удалось загрузить данные дашборда')
+    } finally {
+      setDashboardLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (stage !== 'authed') {
+      return
+    }
+    let cancelled = false
+    let socket: WebSocket | null = null
+    let reconnectTimer: number | null = null
+
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadDashboard()
+
+    const connect = () => {
+      const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+      socket = new WebSocket(`${proto}://${window.location.host}/api/v1/ws`)
+      socket.onopen = () => {
+        if (!cancelled) {
+          setWsState('connected')
+        }
+      }
+      socket.onmessage = (event) => {
+        if (cancelled) {
+          return
+        }
+        try {
+          const raw = typeof event.data === 'string' ? event.data : ''
+          const message = JSON.parse(raw) as { type?: string; data?: DashboardData }
+          if (message.type === 'dashboard' && message.data) {
+            setDashboard(message.data)
+            setDashboardError('')
+            setDashboardLoading(false)
+          } else if (message.type === 'ping') {
+            socket?.send(JSON.stringify({ type: 'pong' }))
+          }
+        } catch {
+          // Некорректное сообщение сервера пропускаем — следующее обновление придёт по таймеру.
+        }
+      }
+      socket.onerror = () => {
+        socket?.close()
+      }
+      socket.onclose = (event) => {
+        if (cancelled) {
+          return
+        }
+        if (event.code === 4401) {
+          setMe(null)
+          setDevices([])
+          setDashboard(null)
+          setDashboardLoading(true)
+          setStage('unauth')
+          return
+        }
+        setWsState('disconnected')
+        reconnectTimer = window.setTimeout(connect, 3000)
+      }
+    }
+    connect()
+
+    return () => {
+      cancelled = true
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer)
+      }
+      if (socket) {
+        socket.onclose = null
+        socket.close()
+      }
+    }
+  }, [stage, loadDashboard])
+
+  const handleRetry = useCallback(() => {
+    setDashboardLoading(true)
+    void loadDashboard()
+  }, [loadDashboard])
 
   async function handleLogin(username: string, password: string) {
     setBusy(true)
@@ -211,6 +237,10 @@ export default function App() {
     } finally {
       setMe(null)
       setDevices([])
+      setDashboard(null)
+      setDashboardLoading(true)
+      setDashboardError('')
+      setWsState('connecting')
       setStage('unauth')
       setBusy(false)
     }
@@ -224,6 +254,10 @@ export default function App() {
       if (me?.device.id === id) {
         setMe(null)
         setDevices([])
+        setDashboard(null)
+        setDashboardLoading(true)
+        setDashboardError('')
+        setWsState('connecting')
         setStage('unauth')
       } else {
         await loadDevices()
@@ -259,8 +293,13 @@ export default function App() {
       devices={devices}
       busy={busy}
       error={error}
+      dashboard={dashboard}
+      dashboardLoading={dashboardLoading}
+      dashboardError={dashboardError}
+      wsState={wsState}
       onLogout={handleLogout}
       onRevoke={handleRevoke}
+      onRetry={handleRetry}
     />
   )
 }
