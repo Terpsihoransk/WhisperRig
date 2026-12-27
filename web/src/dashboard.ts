@@ -287,11 +287,15 @@ export function flagText(value: boolean | null): string {
   return value ? 'вкл' : 'выкл'
 }
 
-export function problemTileStatus(data: DashboardData): SectionStatus {
-  if (data.problems.items.some((item) => item.severity === 'error')) {
+export function problemTileStatus(
+  data: DashboardData,
+  extras?: DashboardExtras,
+): SectionStatus {
+  const items = [...data.problems.items, ...(extras ? sourceProblems(extras) : [])]
+  if (items.some((item) => item.severity === 'error')) {
     return 'error'
   }
-  if (data.problems.items.length > 0) {
+  if (items.length > 0) {
     return 'warning'
   }
   return 'ok'
@@ -341,7 +345,7 @@ export function serverTileStatus(data: DashboardData): SectionStatus {
 
 export const DISPATCHER_SLOTS = 3
 
-export type StatusTone = 'ok' | 'warn' | 'error' | 'off'
+export type StatusTone = 'ok' | 'warn' | 'error' | 'accent' | 'off'
 
 export const ORBIT_ROLES: ReadonlyArray<{ role: string; description: string }> = [
   {
@@ -392,6 +396,8 @@ const OUTCOME_WORDS: Record<string, string> = {
   failed: 'ошибка',
   error: 'ошибка',
   timeout: 'таймаут',
+  ci_failed: 'проверки не прошли',
+  blocked: 'заблокирован',
 }
 
 export function formatOutcome(outcome: string | null | undefined): string {
@@ -410,16 +416,23 @@ export function outcomeTone(outcome: string | null | undefined): StatusTone {
   if (text === 'success' || text === 'ok') {
     return 'ok'
   }
-  if (text === 'failure' || text === 'failed' || text === 'error' || text === 'timeout') {
+  if (
+    text === 'failure' ||
+    text === 'failed' ||
+    text === 'error' ||
+    text === 'timeout' ||
+    text === 'ci_failed'
+  ) {
     return 'error'
   }
   return 'warn'
 }
 
 export function localizeOutcomeWords(text: string): string {
-  return text.replace(/\b(success|ok|failure|failed|error|timeout)\b/gi, (match) => {
-    return OUTCOME_WORDS[match.toLowerCase()] ?? match
-  })
+  return text.replace(
+    /\b(success|ok|failure|failed|error|timeout|ci_failed|blocked)\b/gi,
+    (match) => OUTCOME_WORDS[match.toLowerCase()] ?? match,
+  )
 }
 
 export function sectionStatusText(status: SectionStatus): string {
@@ -686,11 +699,31 @@ export function dashboardAttention(
 export type RoleView = {
   role: string
   description: string
-  state: 'active' | 'recent' | 'error' | 'idle'
+  state: 'active' | 'recent' | 'warning' | 'error' | 'idle'
   statusLabel: string
   statusTone: StatusTone
   job: DispatcherJob | null
   lastJob: DispatcherJob | null
+}
+
+function outcomeStatusLabel(outcome: string, tone: StatusTone): string {
+  const text = outcome.trim().toLowerCase()
+  if (!text) {
+    return 'Завершён'
+  }
+  if (text === 'timeout') {
+    return 'Таймаут'
+  }
+  if (text === 'ci_failed') {
+    return 'Проверки не прошли'
+  }
+  if (text === 'blocked') {
+    return 'Заблокирован'
+  }
+  if (tone === 'error') {
+    return 'Ошибка'
+  }
+  return formatOutcome(outcome)
 }
 
 export function buildRoleViews(data: DashboardData): RoleView[] {
@@ -714,13 +747,13 @@ export function buildRoleViews(data: DashboardData): RoleView[] {
         description,
         state: 'active',
         statusLabel: 'В работе',
-        statusTone: 'accent' as StatusTone,
+        statusTone: 'accent',
         job,
         lastJob: null,
       }
     }
     if (lastJob) {
-      const outcome = jobText(lastJob, 'outcome')
+      const outcome = jobText(lastJob, 'outcome') ?? ''
       const tone = outcomeTone(outcome)
       if (tone === 'ok') {
         return {
@@ -738,7 +771,7 @@ export function buildRoleViews(data: DashboardData): RoleView[] {
           role,
           description,
           state: 'error',
-          statusLabel: formatOutcome(outcome) === 'таймаут' ? 'Таймаут' : 'Ошибка',
+          statusLabel: outcomeStatusLabel(outcome, tone),
           statusTone: 'error',
           job: null,
           lastJob,
@@ -747,9 +780,9 @@ export function buildRoleViews(data: DashboardData): RoleView[] {
       return {
         role,
         description,
-        state: 'recent',
-        statusLabel: outcome ? formatOutcome(outcome) : 'Завершён',
-        statusTone: 'off',
+        state: 'warning',
+        statusLabel: outcomeStatusLabel(outcome, tone),
+        statusTone: tone === 'warn' ? 'warn' : 'off',
         job: null,
         lastJob,
       }
@@ -782,6 +815,26 @@ export function roleContext(view: RoleView): string {
     }, ${outcome}.`
   }
   return `${view.description} В текущем срезе запусков этой роли нет; роль свободна.`
+}
+
+export type NotificationItem = {
+  id: number
+  category: string
+  kind: string
+  severity: string
+  title: string
+  body: string
+  created_at: string
+}
+
+// API отдаёт уведомления от новых к старым; сортируем явно, чтобы не зависеть от порядка ответа.
+export function latestNotifications<T extends { id: number; created_at: string }>(
+  items: readonly T[],
+  limit = 5,
+): T[] {
+  return [...items]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)
+    .slice(0, limit)
 }
 
 export type DashboardExtras = {
@@ -924,8 +977,9 @@ export function entitySummaries(
     .filter(Boolean)
     .join(' · ')
 
-  const problemsStatus = problemTileStatus(data)
-  const problemCount = data.problems.count
+  const sourceIssues = sourceProblems(extras)
+  const problemsStatus = problemTileStatus(data, extras)
+  const problemCount = data.problems.count + sourceIssues.length
   const notificationsCount = extras.notificationsCount
   const problemsMetaParts: string[] = []
   if (problemCount === 0 && (notificationsCount === null || notificationsCount === 0)) {
@@ -936,8 +990,8 @@ export function entitySummaries(
       problemsMetaParts.push(`последних уведомлений: ${notificationsCount}`)
     }
   }
-  if (extras.notificationsError) {
-    problemsMetaParts.push(`ошибка: ${extras.notificationsError}`)
+  for (const issue of sourceIssues) {
+    problemsMetaParts.push(issue.text)
   }
 
   return [
@@ -993,7 +1047,7 @@ export function entitySummaries(
       tone: sectionStatusTone(problemsStatus),
       value: String(problemCount),
       meta: problemsMetaParts.join(' · '),
-      error: extras.notificationsError,
+      error: extras.notificationsError || sourceIssues[0]?.text || null,
     },
   ]
 }

@@ -871,7 +871,19 @@ class SystemInspector:
         def pick_job(value: Any) -> dict[str, Any] | None:
             if not isinstance(value, dict):
                 return None
-            keys = ("issue", "role", "project", "agent", "user", "outcome", "started_at", "finished_at")
+            keys = (
+                "issue",
+                "role",
+                "project",
+                "agent",
+                "user",
+                "outcome",
+                "started_at",
+                "finished_at",
+                "elapsed_seconds",
+                "log_name",
+                "log_size_kb",
+            )
             picked = {key: value[key] for key in keys if key in value and value[key] is not None}
             return picked or None
 

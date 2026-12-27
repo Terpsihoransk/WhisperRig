@@ -1481,6 +1481,10 @@ button.small-button.btn {
   background: var(--error);
 }
 
+.role-node--warning .role-dot {
+  background: var(--warn);
+}
+
 .role-node--idle .role-dot {
   background: var(--off);
   opacity: 0.7;

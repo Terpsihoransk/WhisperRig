@@ -9,8 +9,11 @@ import {
   formatOutcome,
   formatSnapshotTime,
   formatTime,
+  latestNotifications,
   localizeOutcomeWords,
+  outcomeTone,
   plural,
+  problemTileStatus,
   roleContext,
   shiftState,
   slotCaption,
@@ -165,6 +168,59 @@ test('ошибочный последний запуск роли показыв
   assert.equal(tester.statusTone, 'error')
 })
 
+test('неуспешные исходы ci_failed и blocked переводятся и не выглядят успехом', () => {
+  const data = makeData()
+  data.sections.dispatcher.last_job = {
+    issue: 'WR-1',
+    role: 'git',
+    outcome: 'ci_failed',
+    finished_at: 1798363940741,
+  }
+  const git = buildRoleViews(data).find((view) => view.role === 'git')
+  assert.equal(git.state, 'error')
+  assert.equal(git.statusLabel, 'Проверки не прошли')
+  assert.equal(git.statusTone, 'error')
+  assert.match(roleContext(git), /WR-1, проверки не прошли/)
+
+  data.sections.dispatcher.last_job = {
+    issue: 'WR-2',
+    role: 'git',
+    outcome: 'blocked',
+    finished_at: 1798363940741,
+  }
+  const blocked = buildRoleViews(data).find((view) => view.role === 'git')
+  assert.equal(blocked.state, 'warning')
+  assert.equal(blocked.statusLabel, 'Заблокирован')
+  assert.equal(blocked.statusTone, 'warn')
+  assert.equal(outcomeTone('ci_failed'), 'error')
+  assert.equal(outcomeTone('blocked'), 'warn')
+  assert.equal(formatOutcome('ci_failed'), 'проверки не прошли')
+  assert.equal(formatOutcome('blocked'), 'заблокирован')
+  assert.equal(
+    localizeOutcomeWords('tester: ci_failed, git: blocked'),
+    'tester: проверки не прошли, git: заблокирован',
+  )
+})
+
+test('последние уведомления берутся свежими независимо от порядка ответа', () => {
+  const items = [
+    { id: 1, created_at: '2026-12-26T10:00:00+00:00' },
+    { id: 2, created_at: '2026-12-26T11:00:00+00:00' },
+    { id: 3, created_at: '2026-12-26T12:00:00+00:00' },
+    { id: 4, created_at: '2026-12-26T13:00:00+00:00' },
+    { id: 5, created_at: '2026-12-26T14:00:00+00:00' },
+    { id: 6, created_at: '2026-12-26T15:00:00+00:00' },
+  ]
+  assert.deepEqual(
+    latestNotifications(items).map((item) => item.id),
+    [6, 5, 4, 3, 2],
+  )
+  assert.deepEqual(
+    latestNotifications([...items].reverse(), 3).map((item) => item.id),
+    [6, 5, 4],
+  )
+})
+
 test('сущности показывают реальные значения и честные «нет данных»', () => {
   const data = makeData()
   data.metrics.uptime_seconds = null
@@ -221,6 +277,7 @@ test('ошибки дополнительных источников перев�
     ...EMPTY_EXTRAS,
     opencodeSessionsError: '401 Unauthorized',
     youtrackError: '502 Bad Gateway',
+    notificationsError: '503 Service Unavailable',
   })
   const byKey = Object.fromEntries(entities.map((item) => [item.key, item]))
   assert.equal(byKey.opencode.status, 'error')
@@ -228,6 +285,16 @@ test('ошибки дополнительных источников перев�
   assert.match(byKey.opencode.meta, /сессии: 401 Unauthorized/)
   assert.equal(byKey.youtrack.status, 'error')
   assert.match(byKey.youtrack.meta, /ошибка: 502 Bad Gateway/)
+  assert.equal(problemTileStatus(data), 'ok')
+  assert.equal(
+    problemTileStatus(data, { ...EMPTY_EXTRAS, notificationsError: '503 Service Unavailable' }),
+    'error',
+  )
+  assert.equal(byKey.problems.status, 'error')
+  assert.equal(byKey.problems.value, '3')
+  assert.match(byKey.problems.meta, /OpenCode: 401 Unauthorized/)
+  assert.match(byKey.problems.meta, /YouTrack: 502 Bad Gateway/)
+  assert.match(byKey.problems.meta, /Уведомления: 503 Service Unavailable/)
 })
 
 test('серверная сущность содержит uptime, CPU, память, диск и температуры', () => {
@@ -248,6 +315,8 @@ test('время и снимок форматируются в UTC+7', () => {
 test('статусы исходов и действий переводятся на русский', () => {
   assert.equal(formatOutcome('success'), 'успех')
   assert.equal(formatOutcome('failure'), 'ошибка')
+  assert.equal(formatOutcome('ci_failed'), 'проверки не прошли')
+  assert.equal(formatOutcome('blocked'), 'заблокирован')
   assert.equal(formatOutcome(null), '—')
   assert.equal(
     localizeOutcomeWords('Готово: WR-24 · tester: success'),

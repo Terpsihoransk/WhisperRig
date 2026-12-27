@@ -14,6 +14,7 @@ import {
   jobText,
   jobTimeValue,
   localizeOutcomeWords,
+  latestNotifications,
   plural,
   roleContext,
   sectionStatusText,
@@ -25,6 +26,7 @@ import type {
   DashboardExtras,
   DispatcherJob,
   EntitySummary,
+  NotificationItem,
   RoleView,
   StatusTone,
 } from './dashboard'
@@ -33,16 +35,6 @@ import type { OcProject, OcSession } from './opencode'
 import type { Confirmation, ActionResult, ServerCatalog } from './server'
 import { ConfirmDialog, ErrorState, LoadingState } from './ui'
 import type { YtBoard, YtIssue } from './youtrack'
-
-type NotificationItem = {
-  id: number
-  category: string
-  kind: string
-  severity: string
-  title: string
-  body: string
-  created_at: string
-}
 
 type ExtrasState = {
   sessions: OcSession[] | null
@@ -77,8 +69,10 @@ function errorMessage(err: unknown, fallback: string): string {
 function useDashboardExtras(): ExtrasState {
   const [extras, setExtras] = useState<ExtrasState>(INITIAL_EXTRAS)
   const alive = useRef(true)
+  const requestSeq = useRef(0)
 
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current
     const results = await Promise.allSettled([
       apiFetch<{ sessions: OcSession[] }>('/api/v1/opencode/sessions'),
       apiFetch<{ projects: OcProject[] }>('/api/v1/opencode/projects'),
@@ -87,7 +81,7 @@ function useDashboardExtras(): ExtrasState {
       apiFetch<{ items: NotificationItem[] }>('/api/v1/notifications?limit=20'),
       apiFetch<ServerCatalog>('/api/v1/server/actions'),
     ])
-    if (!alive.current) {
+    if (!alive.current || seq !== requestSeq.current) {
       return
     }
     const [sessionsResult, projectsResult, boardsResult, myResult, notificationsResult, catalogResult] =
@@ -209,8 +203,9 @@ function OrbitPanel({
             <title>Орбита ролей и активных агентов</title>
             <desc>
               Лаймовая точка показывает активный запуск, зелёная — успешный последний запуск в
-              срезе, коралл — ошибку, серая — роль без запусков. Занято слотов:{' '}
-              {activeViews.length} из {DISPATCHER_SLOTS}.
+              срезе, жёлтая — предупреждение (блокировка или неопределённый итог), коралл —
+              ошибку, серая — роль без запусков. Занято слотов: {activeViews.length} из{' '}
+              {DISPATCHER_SLOTS}.
             </desc>
             <defs>
               <radialGradient id="orbCore" cx="36%" cy="32%" r="74%">
@@ -352,7 +347,8 @@ function OrbitPanel({
       </div>
       <p className="field__hint">
         Данные: снимок диспетчера и status.json на {snapshotTime} UTC+7. Лаймовая точка означает
-        активный запуск, зелёная — успешный последний запуск в срезе, коралл — ошибку, серая —
+        активный запуск, зелёная — успешный последний запуск в срезе, жёлтая — предупреждение
+        вроде блокировки или неполного запуска, коралл — ошибку, серая —
         роль без запусков сегодня. Время сервера UTC+7.
       </p>
     </section>
@@ -590,7 +586,7 @@ export function DashboardScreen({
   const stoppedServices = attention.stoppedServices
   const problems = attention.problems
   const notifications = extras.notifications ?? []
-  const visibleNotifications = notifications.slice(-5).reverse()
+  const visibleNotifications = latestNotifications(notifications)
   const snapshotShort = formatSnapshotTime(dashboard.generated_at).slice(0, 5)
   const sessions = extras.sessions ?? []
   const busySessions = sessions.filter((session) => session.busy)
@@ -751,7 +747,7 @@ export function DashboardScreen({
                               <span className="entity-link__name">{service.label}</span>
                               <span className="data-row__meta">
                                 {' '}
-                                · {service.error ?? 'причина не указана'}
+                                · {service.error ?? `состояние: ${serviceStateText(service.state)}`}
                               </span>
                             </span>
                           </span>
