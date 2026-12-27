@@ -194,7 +194,7 @@ internal class FakeWhisperRigApi : WhisperRigApi {
     ): DispatcherLogsResponseDto {
         lastDispatcherLogsLimit = limit
         return DispatcherLogsResponseDto(
-            items = listOf(DispatcherLogDto(name = "run-WR-3-developer.log", sizeKb = 12)),
+            items = listOf(DispatcherLogDto(name = "run-WR-3-developer.log", sizeKb = 12.0)),
         )
     }
 

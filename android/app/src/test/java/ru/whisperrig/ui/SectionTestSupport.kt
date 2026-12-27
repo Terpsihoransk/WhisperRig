@@ -275,12 +275,12 @@ internal fun sampleDispatcherStatus(): DispatcherStatusDto = DispatcherStatusDto
         role = "reviewer",
         outcome = "success",
         logName = "run-WR-2-reviewer.log",
-        logSizeKb = 8,
+        logSizeKb = 8.0,
     ),
     logs = listOf(
         DispatcherLogDto(
             name = "run-WR-3-developer.log",
-            sizeKb = 12,
+            sizeKb = 12.0,
             modifiedAt = "2026-12-27T01:02:00+07:00",
             issue = "WR-3",
             role = "developer",

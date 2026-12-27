@@ -43,6 +43,7 @@ import ru.whisperrig.data.DispatcherServiceDto
 import ru.whisperrig.data.DispatcherStatusDto
 import ru.whisperrig.data.TileStatus
 import ru.whisperrig.data.formatElapsed
+import ru.whisperrig.data.formatKilobytes
 import ru.whisperrig.data.formatMillisTime
 import ru.whisperrig.data.formatServerDateTime
 import ru.whisperrig.data.formatServerTime
@@ -308,7 +309,7 @@ private fun ServiceStatusLine(service: DispatcherServiceDto) {
                 text = stringResource(
                     R.string.dispatcher_service_meta,
                     service.unit.ifBlank { DISPATCHER_UNIT },
-                    service.state ?: stringResource(R.string.server_service_unknown),
+                    serviceStateText(service.state),
                     pidSuffix,
                 ),
                 style = MaterialTheme.typography.bodySmall,
@@ -506,7 +507,7 @@ private fun LastJobCard(
                 )
                 val logValue = lastJob.logName?.takeIf { it.isNotBlank() }?.let { name ->
                     if (lastJob.logSizeKb != null) {
-                        stringResource(R.string.dispatcher_log_value, name, lastJob.logSizeKb)
+                        stringResource(R.string.dispatcher_log_value, name, formatKilobytes(lastJob.logSizeKb))
                     } else {
                         name
                     }
@@ -687,7 +688,7 @@ private fun LogListRow(
     val meta = stringResource(
         R.string.dispatcher_log_meta,
         formatServerDateTime(log.modifiedAt),
-        log.sizeKb ?: 0,
+        formatKilobytes(log.sizeKb ?: 0.0),
     )
     val issueText = log.issue?.takeIf { it.isNotBlank() }?.let {
         stringResource(R.string.dispatcher_log_issue, it)

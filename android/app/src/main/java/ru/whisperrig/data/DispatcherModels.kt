@@ -18,7 +18,7 @@ data class DispatcherJobDto(
     val pid: Long? = null,
     @SerialName("elapsed_seconds") val elapsedSeconds: Long? = null,
     @SerialName("log_name") val logName: String? = null,
-    @SerialName("log_size_kb") val logSizeKb: Long? = null,
+    @SerialName("log_size_kb") val logSizeKb: Double? = null,
 )
 
 @Serializable
@@ -49,7 +49,7 @@ data class DispatcherErrorsDto(
 data class DispatcherLogDto(
     val name: String = "",
     @SerialName("size_bytes") val sizeBytes: Long? = null,
-    @SerialName("size_kb") val sizeKb: Long? = null,
+    @SerialName("size_kb") val sizeKb: Double? = null,
     @SerialName("modified_at") val modifiedAt: String? = null,
     val issue: String? = null,
     val role: String? = null,
@@ -96,6 +96,13 @@ data class DispatcherLogResponseDto(
     val error: String? = null,
     @SerialName("size_bytes") val sizeBytes: Long? = null,
 )
+
+fun formatKilobytes(value: Double?): String {
+    if (value == null) return "—"
+    val rounded = kotlin.math.round(value * 10) / 10
+    val whole = rounded.toLong()
+    return if (rounded == whole.toDouble()) whole.toString() else rounded.toString()
+}
 
 fun formatElapsed(seconds: Long?): String {
     if (seconds == null) return "—"
