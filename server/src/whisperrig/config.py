@@ -27,6 +27,7 @@ class Settings:
     dashboard_interval_seconds: float = 2.0
     ws_heartbeat_seconds: float = 20.0
     ws_client_timeout_seconds: float = 60.0
+    action_confirm_ttl_seconds: float = 120.0
 
 
 def _as_int(value: object, name: str, minimum: int, maximum: int | None = None) -> int:
@@ -95,6 +96,9 @@ def settings_from_path(path: Path | None = None) -> Settings:
         ws_heartbeat_seconds=_as_float(raw.get("ws_heartbeat_seconds", 20.0), "ws_heartbeat_seconds", 0.01),
         ws_client_timeout_seconds=_as_float(
             raw.get("ws_client_timeout_seconds", 60.0), "ws_client_timeout_seconds", 0.01
+        ),
+        action_confirm_ttl_seconds=_as_float(
+            raw.get("action_confirm_ttl_seconds", 120.0), "action_confirm_ttl_seconds", 1.0
         ),
     )
 
