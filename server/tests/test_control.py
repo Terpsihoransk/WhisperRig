@@ -26,7 +26,7 @@ def test_allowed_units_exclude_whisperrig():
         "youtrack-dispatcher",
         "jarvis-voice",
         "opencode-server",
-        "opencode-server-bob",
+        "opencode-server-stepan",
         "opentunnel-default",
     ]
     assert "whisperrig" not in ALLOWED_UNITS

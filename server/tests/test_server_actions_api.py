@@ -58,13 +58,13 @@ def _make_app(settings, control: FakeControl | None = None, clock: list[float] |
         control=control,
         action_clock=lambda: now[0],
     )
-    app.state.auth.create_user("alice", "correct-horse-battery")
-    app.state.auth.create_user("bob", "another-secret-password")
+    app.state.auth.create_user("kate", "correct-horse-battery")
+    app.state.auth.create_user("stepan", "another-secret-password")
     return app, control, now
 
 
-def _bearer(client: TestClient, username: str = "alice") -> dict[str, str]:
-    password = "correct-horse-battery" if username == "alice" else "another-secret-password"
+def _bearer(client: TestClient, username: str = "kate") -> dict[str, str]:
+    password = "correct-horse-battery" if username == "kate" else "another-secret-password"
     response = client.post(
         "/api/v1/auth/login",
         json={"username": username, "password": password, "client": "android"},
@@ -73,8 +73,8 @@ def _bearer(client: TestClient, username: str = "alice") -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['token']}"}
 
 
-def _web_login(client: TestClient, username: str = "alice") -> tuple[dict[str, str], str]:
-    password = "correct-horse-battery" if username == "alice" else "another-secret-password"
+def _web_login(client: TestClient, username: str = "kate") -> tuple[dict[str, str], str]:
+    password = "correct-horse-battery" if username == "kate" else "another-secret-password"
     response = client.post(
         "/api/v1/auth/login",
         json={"username": username, "password": password, "client": "web"},
@@ -113,7 +113,7 @@ def test_catalog_whitelist_excludes_whisperrig(settings):
             "youtrack-dispatcher",
             "jarvis-voice",
             "opencode-server",
-            "opencode-server-bob",
+            "opencode-server-stepan",
             "opentunnel-default",
         ]
         assert "whisperrig" not in units
@@ -193,7 +193,7 @@ def test_service_restart_two_step_audit_csrf_and_reuse(settings):
         assert "action_executed" in events
         assert "action_requested" in events
         executed = next(item for item in items if item["event"] == "action_executed")
-        assert executed["username"] == "alice"
+        assert executed["username"] == "kate"
         assert executed["action"] == "service.restart"
         assert executed["unit"] == "jarvis-voice"
         assert executed["result"] == "success"
@@ -202,7 +202,7 @@ def test_service_restart_two_step_audit_csrf_and_reuse(settings):
 
         rows = _audit_rows(settings)
         executed_row = next(row for row in rows if row["event"] == "action_executed")
-        assert executed_row["username"] == "alice"
+        assert executed_row["username"] == "kate"
         assert executed_row["at"]
         details = json.loads(executed_row["details"])
         assert details["action"] == "service.restart"
@@ -248,7 +248,7 @@ def test_actions_outside_whitelist_rejected_and_audited(settings):
         audit = client.get("/api/v1/server/audit", headers=headers).json()["items"]
         refused = [item for item in audit if item["event"] == "action_refused"]
         assert len(refused) == 7
-        assert all(item["username"] == "alice" for item in refused)
+        assert all(item["username"] == "kate" for item in refused)
         reasons = {item["details"]["reason"] for item in refused}
         assert {"unit_not_allowed", "action_not_allowed", "unexpected_unit", "unit_required"} <= reasons
 
@@ -295,26 +295,26 @@ def test_confirmation_expires_and_is_not_executed(settings):
             for item in audit
             if item["event"] == "action_refused" and item["details"]["reason"] == "confirmation_expired"
         )
-        assert expired_item["username"] == "alice"
+        assert expired_item["username"] == "kate"
         assert expired_item["unit"] == "opencode-server"
 
 
 def test_confirmation_is_bound_to_user(settings):
     app, control, _now = _make_app(settings)
     with TestClient(app) as client:
-        alice = _bearer(client, "alice")
-        bob = _bearer(client, "bob")
+        kate = _bearer(client, "kate")
+        stepan = _bearer(client, "stepan")
         requested = client.post(
             "/api/v1/server/actions/request",
             json={"action": "service.restart", "unit": "youtrack-dispatcher"},
-            headers=alice,
+            headers=kate,
         ).json()
         confirmation_id = requested["confirmation_id"]
 
         foreign = client.post(
             "/api/v1/server/actions/confirm",
             json={"confirmation_id": confirmation_id},
-            headers=bob,
+            headers=stepan,
         )
         assert foreign.status_code == 403
         assert foreign.json()["error"]["code"] == "confirmation_forbidden"
@@ -323,18 +323,18 @@ def test_confirmation_is_bound_to_user(settings):
         ok = client.post(
             "/api/v1/server/actions/confirm",
             json={"confirmation_id": confirmation_id},
-            headers=alice,
+            headers=kate,
         )
         assert ok.status_code == 200
         assert control.service_calls == [("restart", "youtrack-dispatcher")]
 
-        audit = client.get("/api/v1/server/audit", headers=alice).json()["items"]
+        audit = client.get("/api/v1/server/audit", headers=kate).json()["items"]
         refused = next(
             item
             for item in audit
             if item["event"] == "action_refused" and item["details"]["reason"] == "confirmation_user_mismatch"
         )
-        assert refused["username"] == "bob"
+        assert refused["username"] == "stepan"
 
 
 def test_reboot_requires_word_and_uses_mock_control(settings):

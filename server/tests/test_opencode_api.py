@@ -141,16 +141,16 @@ class FakeOpenCode:
                 yield event
 
 
-def _fake_alice() -> FakeOpenCode:
+def _fake_kate() -> FakeOpenCode:
     return FakeOpenCode(
         port=49374,
-        projects=[{"id": "p_alice", "name": "WhisperRig", "canonical": "/home/user/work/WhisperRig"}],
+        projects=[{"id": "p_kate", "name": "WhisperRig", "canonical": "/home/user/work/WhisperRig"}],
         sessions=[
             {
-                "id": "ses_alice",
-                "project_id": "p_alice",
+                "id": "ses_kate",
+                "project_id": "p_kate",
                 "title": "Сессия Кати",
-                "agent": "alice-developer",
+                "agent": "kate-developer",
                 "model": {"id": "m1", "provider_id": "prov"},
                 "created": 100,
                 "updated": 200,
@@ -159,49 +159,49 @@ def _fake_alice() -> FakeOpenCode:
             }
         ],
         messages={
-            "ses_alice": [
+            "ses_kate": [
                 {"id": "msg_1", "role": "user", "text": "Привет", "created": 100},
                 {
                     "id": "msg_2",
                     "role": "assistant",
                     "text": "Ответ",
                     "created": 150,
-                    "agent": "alice-developer",
+                    "agent": "kate-developer",
                     "model": "m1",
                     "finish": "stop",
                     "tools": [],
                 },
             ]
         },
-        agents=[{"id": "alice-developer", "name": "alice-developer", "mode": "all", "description": ""}],
+        agents=[{"id": "kate-developer", "name": "kate-developer", "mode": "all", "description": ""}],
         models=[{"id": "m1", "provider_id": "prov", "name": "Модель 1"}],
         events=[
             {
                 "type": "session.text.delta",
                 "data": {
-                    "sessionID": "ses_alice",
+                    "sessionID": "ses_kate",
                     "assistantMessageID": "msg_3",
                     "ordinal": 0,
                     "delta": "ок",
                 },
             },
             {"type": "heartbeat"},
-            {"type": "session.tool.called", "data": {"sessionID": "ses_alice"}},
-            {"type": "session.execution.succeeded", "data": {"sessionID": "ses_alice"}},
+            {"type": "session.tool.called", "data": {"sessionID": "ses_kate"}},
+            {"type": "session.execution.succeeded", "data": {"sessionID": "ses_kate"}},
         ],
     )
 
 
-def _fake_bob() -> FakeOpenCode:
+def _fake_stepan() -> FakeOpenCode:
     return FakeOpenCode(
         port=49375,
-        projects=[{"id": "p_bob", "name": "Jarvis", "canonical": "/home/user/work/Jarvis"}],
+        projects=[{"id": "p_stepan", "name": "Jarvis", "canonical": "/home/user/work/Jarvis"}],
         sessions=[
             {
-                "id": "ses_bob",
-                "project_id": "p_bob",
+                "id": "ses_stepan",
+                "project_id": "p_stepan",
                 "title": "Сессия Стёпы",
-                "agent": "bob-developer",
+                "agent": "stepan-developer",
                 "model": None,
                 "created": 100,
                 "updated": 200,
@@ -209,7 +209,7 @@ def _fake_bob() -> FakeOpenCode:
                 "outcome": "succeeded",
             }
         ],
-        messages={"ses_bob": [{"id": "msg_s", "role": "user", "text": "секрет", "created": 1}]},
+        messages={"ses_stepan": [{"id": "msg_s", "role": "user", "text": "секрет", "created": 1}]},
     )
 
 
@@ -221,13 +221,13 @@ def _app(settings, clients: dict[str, FakeOpenCode]):
         return clients[username]
 
     app = create_app(settings, password_hasher=FAST_HASHER, opencode_factory=factory)
-    app.state.auth.create_user("alice", "correct-horse-battery")
-    app.state.auth.create_user("bob", "another-secret-password")
+    app.state.auth.create_user("kate", "correct-horse-battery")
+    app.state.auth.create_user("stepan", "another-secret-password")
     app.state.factory_calls = factory_calls
     return app
 
 
-def _login(client: TestClient, username: str = "alice", password: str = "correct-horse-battery") -> str:
+def _login(client: TestClient, username: str = "kate", password: str = "correct-horse-battery") -> str:
     response = client.post(
         "/api/v1/auth/login",
         json={"username": username, "password": password, "client": "web"},
@@ -240,16 +240,16 @@ def test_opencode_endpoints_require_auth(settings, client):
     for method, path in [
         ("get", "/api/v1/opencode/projects"),
         ("get", "/api/v1/opencode/sessions"),
-        ("get", "/api/v1/opencode/sessions/ses_alice/messages"),
+        ("get", "/api/v1/opencode/sessions/ses_kate/messages"),
         ("get", "/api/v1/opencode/agents"),
         ("get", "/api/v1/opencode/models"),
         ("get", "/api/v1/opencode/events"),
-        ("get", "/api/v1/opencode/sessions/ses_alice/permissions"),
+        ("get", "/api/v1/opencode/sessions/ses_kate/permissions"),
         ("post", "/api/v1/opencode/sessions"),
-        ("post", "/api/v1/opencode/sessions/ses_alice/prompt"),
-        ("post", "/api/v1/opencode/sessions/ses_alice/interrupt"),
-        ("post", "/api/v1/opencode/sessions/ses_alice/settings"),
-        ("post", "/api/v1/opencode/sessions/ses_alice/permissions/per_1/reply"),
+        ("post", "/api/v1/opencode/sessions/ses_kate/prompt"),
+        ("post", "/api/v1/opencode/sessions/ses_kate/interrupt"),
+        ("post", "/api/v1/opencode/sessions/ses_kate/settings"),
+        ("post", "/api/v1/opencode/sessions/ses_kate/permissions/per_1/reply"),
     ]:
         response = client.request(method, path, json={})
         assert response.status_code == 401
@@ -257,70 +257,70 @@ def test_opencode_endpoints_require_auth(settings, client):
 
 
 def test_users_see_only_their_own_instance(settings):
-    app = _app(settings, {"alice": _fake_alice(), "bob": _fake_bob()})
-    with TestClient(app) as alice_client, TestClient(app) as bob_client:
-        _login(alice_client)
-        _login(bob_client, "bob", "another-secret-password")
+    app = _app(settings, {"kate": _fake_kate(), "stepan": _fake_stepan()})
+    with TestClient(app) as kate_client, TestClient(app) as stepan_client:
+        _login(kate_client)
+        _login(stepan_client, "stepan", "another-secret-password")
 
-        alice_projects = alice_client.get("/api/v1/opencode/projects")
-        assert alice_projects.status_code == 200
-        assert alice_projects.json() == {
-            "username": "alice",
+        kate_projects = kate_client.get("/api/v1/opencode/projects")
+        assert kate_projects.status_code == 200
+        assert kate_projects.json() == {
+            "username": "kate",
             "port": 49374,
-            "projects": [{"id": "p_alice", "name": "WhisperRig", "canonical": "/home/user/work/WhisperRig"}],
+            "projects": [{"id": "p_kate", "name": "WhisperRig", "canonical": "/home/user/work/WhisperRig"}],
         }
-        bob_projects = bob_client.get("/api/v1/opencode/projects")
-        assert bob_projects.json()["username"] == "bob"
-        assert bob_projects.json()["port"] == 49375
-        assert bob_projects.json()["projects"][0]["id"] == "p_bob"
+        stepan_projects = stepan_client.get("/api/v1/opencode/projects")
+        assert stepan_projects.json()["username"] == "stepan"
+        assert stepan_projects.json()["port"] == 49375
+        assert stepan_projects.json()["projects"][0]["id"] == "p_stepan"
 
-        own_messages = alice_client.get("/api/v1/opencode/sessions/ses_alice/messages")
+        own_messages = kate_client.get("/api/v1/opencode/sessions/ses_kate/messages")
         assert own_messages.status_code == 200
         assert own_messages.json()["messages"][0]["text"] == "Привет"
 
-        foreign_messages = alice_client.get("/api/v1/opencode/sessions/ses_bob/messages")
+        foreign_messages = kate_client.get("/api/v1/opencode/sessions/ses_stepan/messages")
         assert foreign_messages.status_code == 404
         assert foreign_messages.json()["error"]["code"] == "opencode_not_found"
         assert "секрет" not in foreign_messages.text
 
-        foreign_prompt = alice_client.post("/api/v1/opencode/sessions/ses_bob/prompt", json={"text": "x"})
+        foreign_prompt = kate_client.post("/api/v1/opencode/sessions/ses_stepan/prompt", json={"text": "x"})
         assert foreign_prompt.status_code == 403
-        csrf = alice_client.cookies.get("whisperrig_csrf")
+        csrf = kate_client.cookies.get("whisperrig_csrf")
         assert csrf
-        foreign_prompt = alice_client.post(
-            "/api/v1/opencode/sessions/ses_bob/prompt",
+        foreign_prompt = kate_client.post(
+            "/api/v1/opencode/sessions/ses_stepan/prompt",
             json={"text": "x"},
             headers={"X-CSRF-Token": csrf},
         )
         assert foreign_prompt.status_code == 404
 
-        bob_foreign = bob_client.get("/api/v1/opencode/sessions/ses_alice/messages")
-        assert bob_foreign.status_code == 404
+        stepan_foreign = stepan_client.get("/api/v1/opencode/sessions/ses_kate/messages")
+        assert stepan_foreign.status_code == 404
 
-        wrong_project = alice_client.post(
+        wrong_project = kate_client.post(
             "/api/v1/opencode/sessions",
-            json={"project_id": "p_bob"},
+            json={"project_id": "p_stepan"},
             headers={"X-CSRF-Token": csrf},
         )
         assert wrong_project.status_code == 404
         assert wrong_project.json()["error"]["code"] == "opencode_not_found"
 
-    assert "alice" in app.state.factory_calls
-    assert "bob" in app.state.factory_calls
+    assert "kate" in app.state.factory_calls
+    assert "stepan" in app.state.factory_calls
 
 
 def test_sessions_create_prompt_interrupt_and_settings(settings):
-    fake = _fake_alice()
-    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    fake = _fake_kate()
+    app = _app(settings, {"kate": fake, "stepan": _fake_stepan()})
     with TestClient(app) as client:
         csrf = _login(client)
 
-        sessions = client.get("/api/v1/opencode/sessions", params={"project_id": "p_alice"})
+        sessions = client.get("/api/v1/opencode/sessions", params={"project_id": "p_kate"})
         assert sessions.status_code == 200
         body = sessions.json()["sessions"]
-        assert body[0]["id"] == "ses_alice"
+        assert body[0]["id"] == "ses_kate"
         assert body[0]["busy"] is True
-        assert fake.calls[-1] == ("list_sessions", ("p_alice",), {})
+        assert fake.calls[-1] == ("list_sessions", ("p_kate",), {})
 
         all_sessions = client.get("/api/v1/opencode/sessions")
         assert all_sessions.status_code == 200
@@ -328,7 +328,7 @@ def test_sessions_create_prompt_interrupt_and_settings(settings):
 
         without_csrf = client.post(
             "/api/v1/opencode/sessions",
-            json={"project_id": "p_alice", "agent": "alice-developer"},
+            json={"project_id": "p_kate", "agent": "kate-developer"},
         )
         assert without_csrf.status_code == 403
         assert without_csrf.json()["error"]["code"] == "csrf_failed"
@@ -336,8 +336,8 @@ def test_sessions_create_prompt_interrupt_and_settings(settings):
         created = client.post(
             "/api/v1/opencode/sessions",
             json={
-                "project_id": "p_alice",
-                "agent": "  alice-developer  ",
+                "project_id": "p_kate",
+                "agent": "  kate-developer  ",
                 "model": {"provider_id": " prov ", "id": " m1 "},
             },
             headers={"X-CSRF-Token": csrf},
@@ -345,78 +345,78 @@ def test_sessions_create_prompt_interrupt_and_settings(settings):
         assert created.status_code == 201
         session = created.json()["session"]
         assert session["id"] == "ses_new"
-        assert session["project_id"] == "p_alice"
+        assert session["project_id"] == "p_kate"
         assert fake.calls[-1] == (
             "create_session",
-            ("p_alice",),
-            {"agent": "alice-developer", "model": {"provider_id": "prov", "id": "m1"}},
+            ("p_kate",),
+            {"agent": "kate-developer", "model": {"provider_id": "prov", "id": "m1"}},
         )
 
         invalid_agent = client.post(
             "/api/v1/opencode/sessions",
-            json={"project_id": "p_alice", "agent": "   "},
+            json={"project_id": "p_kate", "agent": "   "},
             headers={"X-CSRF-Token": csrf},
         )
         assert invalid_agent.status_code == 422
         invalid_model = client.post(
             "/api/v1/opencode/sessions",
-            json={"project_id": "p_alice", "model": {"provider_id": " ", "id": "m1"}},
+            json={"project_id": "p_kate", "model": {"provider_id": " ", "id": "m1"}},
             headers={"X-CSRF-Token": csrf},
         )
         assert invalid_model.status_code == 422
 
         prompt_without_csrf = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt", json={"text": "Привет"}
+            "/api/v1/opencode/sessions/ses_kate/prompt", json={"text": "Привет"}
         )
         assert prompt_without_csrf.status_code == 403
         prompt = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={"text": "  Привет  "},
             headers={"X-CSRF-Token": csrf},
         )
         assert prompt.status_code == 200
         assert prompt.json() == {"sent": True}
-        assert fake.calls[-1] == ("send_prompt", ("ses_alice", "Привет"), {})
+        assert fake.calls[-1] == ("send_prompt", ("ses_kate", "Привет"), {})
 
         empty_prompt = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={"text": "   "},
             headers={"X-CSRF-Token": csrf},
         )
         assert empty_prompt.status_code == 422
 
         interrupted = client.post(
-            "/api/v1/opencode/sessions/ses_alice/interrupt", headers={"X-CSRF-Token": csrf}
+            "/api/v1/opencode/sessions/ses_kate/interrupt", headers={"X-CSRF-Token": csrf}
         )
         assert interrupted.status_code == 200
         assert interrupted.json() == {"interrupted": True}
-        assert fake.calls[-1] == ("interrupt_session", ("ses_alice",), {})
+        assert fake.calls[-1] == ("interrupt_session", ("ses_kate",), {})
 
         settings_update = client.post(
-            "/api/v1/opencode/sessions/ses_alice/settings",
-            json={"agent": "alice-tester", "model": {"provider_id": "prov", "id": "m2"}},
+            "/api/v1/opencode/sessions/ses_kate/settings",
+            json={"agent": "kate-tester", "model": {"provider_id": "prov", "id": "m2"}},
             headers={"X-CSRF-Token": csrf},
         )
         assert settings_update.status_code == 200
         assert settings_update.json() == {
             "ok": True,
-            "agent": "alice-tester",
+            "agent": "kate-tester",
             "model": {"provider_id": "prov", "id": "m2"},
         }
-        assert fake.calls[-2] == ("set_agent", ("ses_alice", "alice-tester"), {})
+        assert fake.calls[-2] == ("set_agent", ("ses_kate", "kate-tester"), {})
         assert fake.calls[-1] == (
             "set_model",
-            ("ses_alice", {"provider_id": "prov", "id": "m2"}),
+            ("ses_kate", {"provider_id": "prov", "id": "m2"}),
             {},
         )
 
         empty_settings = client.post(
-            "/api/v1/opencode/sessions/ses_alice/settings", json={}, headers={"X-CSRF-Token": csrf}
+            "/api/v1/opencode/sessions/ses_kate/settings", json={}, headers={"X-CSRF-Token": csrf}
         )
         assert empty_settings.status_code == 422
 
         agents = client.get("/api/v1/opencode/agents")
-        assert agents.json()["agents"][0]["id"] == "alice-developer"
+        assert agents.json()["agents"][0]["id"] == "kate-developer"
         models = client.get("/api/v1/opencode/models")
         assert models.json()["models"][0]["id"] == "m1"
 
@@ -428,26 +428,26 @@ def test_sessions_create_prompt_interrupt_and_settings(settings):
 
 
 def test_bearer_auth_can_send_prompt_without_csrf(settings):
-    fake = _fake_alice()
-    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    fake = _fake_kate()
+    app = _app(settings, {"kate": fake, "stepan": _fake_stepan()})
     with TestClient(app) as client:
         login = client.post(
             "/api/v1/auth/login",
-            json={"username": "alice", "password": "correct-horse-battery", "client": "android"},
+            json={"username": "kate", "password": "correct-horse-battery", "client": "android"},
         )
         token = login.json()["token"]
         response = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={"text": "С телефона"},
             headers={"Authorization": f"Bearer {token}"},
         )
         assert response.status_code == 200
-        assert fake.calls[-1] == ("send_prompt", ("ses_alice", "С телефона"), {})
+        assert fake.calls[-1] == ("send_prompt", ("ses_kate", "С телефона"), {})
 
 
 def test_events_stream_forwards_filtered_events(settings):
-    fake = _fake_alice()
-    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    fake = _fake_kate()
+    app = _app(settings, {"kate": fake, "stepan": _fake_stepan()})
     with TestClient(app) as client:
         _login(client)
         response = client.get("/api/v1/opencode/events")
@@ -466,9 +466,9 @@ def test_events_stream_forwards_filtered_events(settings):
 
 
 def test_events_stream_reports_upstream_error(settings):
-    fake = _fake_alice()
+    fake = _fake_kate()
     fake.stream_error = OpenCodeError("unavailable", "Экземпляр OpenCode недоступен")
-    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    app = _app(settings, {"kate": fake, "stepan": _fake_stepan()})
     with TestClient(app) as client:
         _login(client)
         response = client.get("/api/v1/opencode/events")
@@ -480,15 +480,15 @@ def test_events_stream_reports_upstream_error(settings):
 
 
 def test_prompt_attachments_are_validated_and_sent(settings, monkeypatch):
-    fake = _fake_alice()
-    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    fake = _fake_kate()
+    app = _app(settings, {"kate": fake, "stepan": _fake_stepan()})
     payload_b64 = base64.b64encode(b"hello").decode()
     with TestClient(app) as client:
         csrf = _login(client)
         headers = {"X-CSRF-Token": csrf}
 
         sent = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={
                 "text": "  Смотри  ",
                 "attachments": [
@@ -504,12 +504,12 @@ def test_prompt_attachments_are_validated_and_sent(settings, monkeypatch):
         assert sent.status_code == 200
         assert fake.calls[-1] == (
             "send_prompt",
-            ("ses_alice", "Смотри"),
+            ("ses_kate", "Смотри"),
             {"attachments": [{"name": "photo.TXT", "mime": "text/plain", "data": payload_b64}]},
         )
 
         only_attachment = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={
                 "text": "   ",
                 "attachments": [{"name": "note.txt", "mime": "text/plain", "data": payload_b64}],
@@ -519,12 +519,12 @@ def test_prompt_attachments_are_validated_and_sent(settings, monkeypatch):
         assert only_attachment.status_code == 200
         assert fake.calls[-1] == (
             "send_prompt",
-            ("ses_alice", ""),
+            ("ses_kate", ""),
             {"attachments": [{"name": "note.txt", "mime": "text/plain", "data": payload_b64}]},
         )
 
         no_csrf = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={
                 "text": "x",
                 "attachments": [{"name": "note.txt", "mime": "text/plain", "data": payload_b64}],
@@ -533,7 +533,7 @@ def test_prompt_attachments_are_validated_and_sent(settings, monkeypatch):
         assert no_csrf.status_code == 403
 
         unsupported = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={
                 "text": "x",
                 "attachments": [{"name": "run.sh", "mime": "application/x-sh", "data": payload_b64}],
@@ -544,7 +544,7 @@ def test_prompt_attachments_are_validated_and_sent(settings, monkeypatch):
         assert unsupported.json()["error"]["code"] == "validation_error"
 
         bad_base64 = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={
                 "text": "x",
                 "attachments": [{"name": "note.txt", "mime": "text/plain", "data": "!!!not-base64"}],
@@ -554,7 +554,7 @@ def test_prompt_attachments_are_validated_and_sent(settings, monkeypatch):
         assert bad_base64.status_code == 422
 
         too_many = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={
                 "text": "x",
                 "attachments": [
@@ -566,7 +566,7 @@ def test_prompt_attachments_are_validated_and_sent(settings, monkeypatch):
         assert too_many.status_code == 422
 
         empty_text = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={"text": "   "},
             headers=headers,
         )
@@ -574,7 +574,7 @@ def test_prompt_attachments_are_validated_and_sent(settings, monkeypatch):
 
         monkeypatch.setattr(app_module, "MAX_ATTACHMENT_BYTES", 4)
         oversized = client.post(
-            "/api/v1/opencode/sessions/ses_alice/prompt",
+            "/api/v1/opencode/sessions/ses_kate/prompt",
             json={
                 "text": "x",
                 "attachments": [{"name": "note.txt", "mime": "text/plain", "data": payload_b64}],
@@ -586,59 +586,59 @@ def test_prompt_attachments_are_validated_and_sent(settings, monkeypatch):
 
 
 def test_permissions_list_reply_and_errors(settings):
-    fake = _fake_alice()
-    fake.permissions["ses_alice"] = [
+    fake = _fake_kate()
+    fake.permissions["ses_kate"] = [
         {
             "id": "per_1",
-            "session_id": "ses_alice",
+            "session_id": "ses_kate",
             "action": "shell",
             "resources": ["git branch -D x"],
             "message": None,
         },
         {
             "id": "per_2",
-            "session_id": "ses_alice",
+            "session_id": "ses_kate",
             "action": "read",
             "resources": ["secret.key"],
             "message": "Нужно чтение",
         },
     ]
-    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    app = _app(settings, {"kate": fake, "stepan": _fake_stepan()})
     with TestClient(app) as client:
         csrf = _login(client)
         headers = {"X-CSRF-Token": csrf}
 
-        listed = client.get("/api/v1/opencode/sessions/ses_alice/permissions")
+        listed = client.get("/api/v1/opencode/sessions/ses_kate/permissions")
         assert listed.status_code == 200
         assert [item["id"] for item in listed.json()["permissions"]] == ["per_1", "per_2"]
-        assert fake.calls[-1] == ("list_permissions", ("ses_alice",), {})
+        assert fake.calls[-1] == ("list_permissions", ("ses_kate",), {})
 
         without_csrf = client.post(
-            "/api/v1/opencode/sessions/ses_alice/permissions/per_1/reply",
+            "/api/v1/opencode/sessions/ses_kate/permissions/per_1/reply",
             json={"decision": "allow"},
         )
         assert without_csrf.status_code == 403
         assert without_csrf.json()["error"]["code"] == "csrf_failed"
 
         allow = client.post(
-            "/api/v1/opencode/sessions/ses_alice/permissions/per_1/reply",
+            "/api/v1/opencode/sessions/ses_kate/permissions/per_1/reply",
             json={"decision": "allow"},
             headers=headers,
         )
         assert allow.status_code == 200
         assert allow.json() == {"ok": True, "decision": "allow"}
-        assert fake.calls[-1] == ("reply_permission", ("ses_alice", "per_1", "once"), {})
+        assert fake.calls[-1] == ("reply_permission", ("ses_kate", "per_1", "once"), {})
 
         reject = client.post(
-            "/api/v1/opencode/sessions/ses_alice/permissions/per_2/reply",
+            "/api/v1/opencode/sessions/ses_kate/permissions/per_2/reply",
             json={"decision": "reject"},
             headers=headers,
         )
         assert reject.status_code == 200
-        assert fake.calls[-1] == ("reply_permission", ("ses_alice", "per_2", "reject"), {})
+        assert fake.calls[-1] == ("reply_permission", ("ses_kate", "per_2", "reject"), {})
 
         already_gone = client.post(
-            "/api/v1/opencode/sessions/ses_alice/permissions/per_1/reply",
+            "/api/v1/opencode/sessions/ses_kate/permissions/per_1/reply",
             json={"decision": "reject"},
             headers=headers,
         )
@@ -647,7 +647,7 @@ def test_permissions_list_reply_and_errors(settings):
         assert "уже обработан" in already_gone.json()["error"]["message"]
 
         bad_id = client.post(
-            "/api/v1/opencode/sessions/ses_alice/permissions/per!bad/reply",
+            "/api/v1/opencode/sessions/ses_kate/permissions/per!bad/reply",
             json={"decision": "allow"},
             headers=headers,
         )
@@ -655,35 +655,35 @@ def test_permissions_list_reply_and_errors(settings):
         assert bad_id.json()["error"]["code"] == "opencode_not_found"
 
         bad_decision = client.post(
-            "/api/v1/opencode/sessions/ses_alice/permissions/per_1/reply",
+            "/api/v1/opencode/sessions/ses_kate/permissions/per_1/reply",
             json={"decision": "always"},
             headers=headers,
         )
         assert bad_decision.status_code == 422
 
-        foreign = client.get("/api/v1/opencode/sessions/ses_bob/permissions")
+        foreign = client.get("/api/v1/opencode/sessions/ses_stepan/permissions")
         assert foreign.status_code == 404
         assert foreign.json()["error"]["code"] == "opencode_not_found"
 
 
 def test_events_stream_forwards_permission_events(settings):
-    fake = _fake_alice()
+    fake = _fake_kate()
     fake.events = [
         {
             "type": "permission.asked",
             "data": {
                 "id": "per_1",
-                "sessionID": "ses_alice",
+                "sessionID": "ses_kate",
                 "action": "shell",
                 "resources": ["echo ok"],
             },
         },
         {
             "type": "permission.replied",
-            "data": {"sessionID": "ses_alice", "requestID": "per_1", "reply": "once"},
+            "data": {"sessionID": "ses_kate", "requestID": "per_1", "reply": "once"},
         },
     ]
-    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    app = _app(settings, {"kate": fake, "stepan": _fake_stepan()})
     with TestClient(app) as client:
         _login(client)
         response = client.get("/api/v1/opencode/events")
@@ -705,9 +705,9 @@ def test_events_stream_forwards_permission_events(settings):
     ],
 )
 def test_opencode_error_mapping(settings, error, status, code):
-    fake = _fake_alice()
+    fake = _fake_kate()
     fake.error = error
-    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    app = _app(settings, {"kate": fake, "stepan": _fake_stepan()})
     with TestClient(app) as client:
         _login(client)
         response = client.get("/api/v1/opencode/projects")
@@ -719,10 +719,10 @@ def test_opencode_error_mapping(settings, error, status, code):
 def test_missing_service_file_returns_503(settings, tmp_path: Path):
     app_settings = replace(
         settings,
-        opencode_instances={"alice": OpenCodeInstance(tmp_path / "missing-service.json", 49374)},
+        opencode_instances={"kate": OpenCodeInstance(tmp_path / "missing-service.json", 49374)},
     )
     app = create_app(app_settings, password_hasher=FAST_HASHER)
-    app.state.auth.create_user("alice", "correct-horse-battery")
+    app.state.auth.create_user("kate", "correct-horse-battery")
     with TestClient(app) as client:
         _login(client)
         response = client.get("/api/v1/opencode/projects")
@@ -737,8 +737,8 @@ def test_missing_service_file_returns_503(settings, tmp_path: Path):
 def test_config_reads_opencode_section(tmp_path: Path):
     config_path = tmp_path / "config.toml"
     config_path.write_text(
-        "[opencode.instances.alice]\n"
-        'service_file = "/tmp/alice-service.json"\n'
+        "[opencode.instances.kate]\n"
+        'service_file = "/tmp/kate-service.json"\n'
         "port = 50001\n"
         "[opencode.instances.custom]\n"
         'service_file = "/tmp/custom-service.json"\n'
@@ -747,22 +747,22 @@ def test_config_reads_opencode_section(tmp_path: Path):
     )
     config_path.chmod(0o600)
     settings = settings_from_path(config_path)
-    assert settings.opencode_instances["alice"] == OpenCodeInstance(Path("/tmp/alice-service.json"), 50001)
+    assert settings.opencode_instances["kate"] == OpenCodeInstance(Path("/tmp/kate-service.json"), 50001)
     assert settings.opencode_instances["custom"] == OpenCodeInstance(Path("/tmp/custom-service.json"), 50002)
-    assert settings.opencode_instances["bob"].port == 49375
+    assert settings.opencode_instances["stepan"].port == 49375
 
     defaults = settings_from_path(tmp_path / "missing.toml")
-    assert defaults.opencode_instances["alice"].port == 49374
-    assert defaults.opencode_instances["bob"].port == 49375
+    assert defaults.opencode_instances["kate"].port == 49374
+    assert defaults.opencode_instances["stepan"].port == 49375
     assert (
-        defaults.opencode_instances["alice"].service_file
+        defaults.opencode_instances["kate"].service_file
         == Path("~/.config/opencode/service.json").expanduser()
     )
 
 
 def test_invalid_opencode_config_rejected(tmp_path: Path):
     config_path = tmp_path / "config.toml"
-    config_path.write_text('[opencode.instances.alice]\nservice_file = "   "\n', encoding="utf-8")
+    config_path.write_text('[opencode.instances.kate]\nservice_file = "   "\n', encoding="utf-8")
     config_path.chmod(0o600)
     with pytest.raises(ValueError):
         settings_from_path(config_path)

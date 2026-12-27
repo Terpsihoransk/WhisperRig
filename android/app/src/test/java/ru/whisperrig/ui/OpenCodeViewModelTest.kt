@@ -38,7 +38,7 @@ import ru.whisperrig.data.UnauthorizedException
 
 private class FakeOpenCodeRepository : OpenCodeRepository {
     var projects = OcProjectsResponseDto(
-        username = "alice",
+        username = "kate",
         port = 49374,
         projects = listOf(
             OcProjectDto(id = "prj-1", name = "WhisperRig", canonical = "/home/user/WhisperRig"),
@@ -51,7 +51,7 @@ private class FakeOpenCodeRepository : OpenCodeRepository {
                 id = "ses_1",
                 projectId = "prj-1",
                 title = "Первая",
-                agent = "alice-developer",
+                agent = "kate-developer",
                 busy = false,
                 subscribed = true,
                 updated = 0,
@@ -86,7 +86,7 @@ private class FakeOpenCodeRepository : OpenCodeRepository {
         ),
     )
     var agents = listOf(
-        OcAgentDto(id = "alice-developer", name = "Developer", mode = "primary"),
+        OcAgentDto(id = "kate-developer", name = "Developer", mode = "primary"),
         OcAgentDto(id = "agent-2", name = "Reviewer", mode = "primary"),
     )
     var models = listOf(
@@ -276,7 +276,7 @@ class OpenCodeViewModelTest {
         vm.start()
 
         val state = vm.state.value
-        assertEquals("alice", state.username)
+        assertEquals("kate", state.username)
         assertEquals(49374, state.port)
         assertEquals(2, state.projects.size)
         assertEquals("prj-1", state.projectId)
@@ -295,7 +295,7 @@ class OpenCodeViewModelTest {
 
     @Test
     fun `empty project list loads without error`() {
-        repository.projects = OcProjectsResponseDto(username = "alice", port = 49374)
+        repository.projects = OcProjectsResponseDto(username = "kate", port = 49374)
         val vm = viewModel()
 
         vm.start()
@@ -610,7 +610,7 @@ class OpenCodeViewModelTest {
         assertEquals("agent-2", vm.state.value.sessions.first { it.id == "ses_1" }.agent)
 
         repository.settingsError = ApiException(400, "opencode_bad_request", "OpenCode отклонил запрос")
-        vm.selectAgent("alice-developer")
+        vm.selectAgent("kate-developer")
         assertEquals("agent-2", vm.state.value.sessions.first { it.id == "ses_1" }.agent)
         assertEquals(
             DashboardError.Server("OpenCode отклонил запрос"),

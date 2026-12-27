@@ -10,7 +10,7 @@ class AuthModelsTest {
         val encoded = WhisperRigJson.encodeToString(
             LoginRequest.serializer(),
             LoginRequest(
-                username = "alice",
+                username = "kate",
                 password = "secret",
                 client = "android",
                 deviceName = "Test Phone",
@@ -27,14 +27,14 @@ class AuthModelsTest {
             LoginResponse.serializer(),
             """
             {
-              "user": {"id": 1, "username": "alice", "created_at": "2026-12-26T00:00:00+00:00"},
+              "user": {"id": 1, "username": "kate", "created_at": "2026-12-26T00:00:00+00:00"},
               "device": {"id": 4, "name": "Test Phone", "kind": "android"},
               "token": "device-token"
             }
             """.trimIndent(),
         )
 
-        assertEquals("alice", response.user.username)
+        assertEquals("kate", response.user.username)
         assertEquals("android", response.device.kind)
         assertEquals("device-token", response.token)
     }

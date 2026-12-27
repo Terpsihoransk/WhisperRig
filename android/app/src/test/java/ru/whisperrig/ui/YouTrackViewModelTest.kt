@@ -30,8 +30,8 @@ import ru.whisperrig.data.YouTrackRepository
 import ru.whisperrig.data.sampleYtBoard
 import ru.whisperrig.data.sampleYtIssue
 
-private val USER_1 = YtUserDto(id = "2-1", login = "Alice", fullName = "Alice")
-private val USER_2 = YtUserDto(id = "2-2", login = "bob", fullName = "Борис")
+private val USER_1 = YtUserDto(id = "2-1", login = "Kate", fullName = "Kate")
+private val USER_2 = YtUserDto(id = "2-2", login = "stepan", fullName = "Стёпа")
 
 private class FakeYouTrackRepository : YouTrackRepository {
     var currentIssue: YtIssueDto = sampleYtIssue()

@@ -35,7 +35,7 @@ class OpenCodeRepositoryTest {
         val repo = repository()
 
         val projects = repo.fetchProjects()
-        assertEquals("alice", projects.username)
+        assertEquals("kate", projects.username)
         assertEquals("https://example.test", api.lastUrl)
         assertEquals("tok-1", api.lastToken)
 
@@ -43,12 +43,12 @@ class OpenCodeRepositoryTest {
         assertEquals("prj-1", api.lastOcProjectId)
         assertEquals("ses_abc", sessions.single().id)
 
-        val created = repo.createSession("prj-1", "alice-developer", OcModelRefDto("p", "m"))
+        val created = repo.createSession("prj-1", "kate-developer", OcModelRefDto("p", "m"))
         assertEquals("ses_created", created.id)
         assertEquals(
             OcSessionCreateBody(
                 projectId = "prj-1",
-                agent = "alice-developer",
+                agent = "kate-developer",
                 model = OcModelRefDto("p", "m"),
             ),
             api.lastOcCreateBody,
@@ -74,8 +74,8 @@ class OpenCodeRepositoryTest {
         assertEquals("per_1", api.lastOcPermissionReply?.second)
         assertEquals("allow", api.lastOcPermissionReply?.third?.decision)
 
-        repo.updateSettings("ses_abc", agent = "alice-developer")
-        assertEquals("alice-developer", api.lastOcSettings?.second?.agent)
+        repo.updateSettings("ses_abc", agent = "kate-developer")
+        assertEquals("kate-developer", api.lastOcSettings?.second?.agent)
 
         assertEquals("Developer", repo.fetchAgents().single().name)
         assertEquals("Model One", repo.fetchModels().single().name)

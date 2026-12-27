@@ -145,7 +145,7 @@ internal class FakeWhisperRigApi : WhisperRigApi {
                 AuditItemDto(
                     id = 1,
                     at = "2026-12-27T01:07:00+00:00",
-                    username = "alice",
+                    username = "kate",
                     event = "action_requested",
                     action = "service.start",
                     unit = "jarvis-voice",
@@ -321,18 +321,18 @@ internal class FakeWhisperRigApi : WhisperRigApi {
 
     override suspend fun fetchYouTrackUsers(serverUrl: String, token: String): YtUsersResponseDto =
         YtUsersResponseDto(
-            users = listOf(YtUserDto(id = "2-1", login = "Alice", fullName = "Alice")),
+            users = listOf(YtUserDto(id = "2-1", login = "Kate", fullName = "Kate")),
         )
 
     override suspend fun fetchYouTrackMe(serverUrl: String, token: String): YtMeResponseDto =
-        YtMeResponseDto(user = YtUserDto(id = "2-1", login = "Alice", fullName = "Alice"))
+        YtMeResponseDto(user = YtUserDto(id = "2-1", login = "Kate", fullName = "Kate"))
 
     override suspend fun fetchOpenCodeProjects(serverUrl: String, token: String): OcProjectsResponseDto {
         ocError?.let { throw it }
         lastUrl = serverUrl
         lastToken = token
         return OcProjectsResponseDto(
-            username = "alice",
+            username = "kate",
             port = 49374,
             projects = listOf(
                 OcProjectDto(id = "prj-1", name = "WhisperRig", canonical = "/home/user/WhisperRig"),
@@ -353,7 +353,7 @@ internal class FakeWhisperRigApi : WhisperRigApi {
                     id = "ses_abc",
                     projectId = projectId,
                     title = "Тестовая сессия",
-                    agent = "alice-developer",
+                    agent = "kate-developer",
                     busy = false,
                     subscribed = true,
                 ),
@@ -427,7 +427,7 @@ internal class FakeWhisperRigApi : WhisperRigApi {
 
     override suspend fun fetchOpenCodeAgents(serverUrl: String, token: String): OcAgentsResponseDto =
         OcAgentsResponseDto(
-            agents = listOf(OcAgentDto(id = "alice-developer", name = "Developer", mode = "primary")),
+            agents = listOf(OcAgentDto(id = "kate-developer", name = "Developer", mode = "primary")),
         )
 
     override suspend fun fetchOpenCodeModels(serverUrl: String, token: String): OcModelsResponseDto =
@@ -601,7 +601,7 @@ internal class FakeWhisperRigApi : WhisperRigApi {
         return JarvisCommandResponseDto(
             handled = true,
             answer = "Сейчас 01:07",
-            person = "Алиса",
+            person = "Катя",
             text = body.text,
         )
     }
@@ -619,8 +619,8 @@ internal class FakeWhisperRigApi : WhisperRigApi {
         lastJarvisVoiceSynthesize = synthesize
         return JarvisVoiceResponseDto(
             ok = true,
-            user = "alice",
-            person = "Алиса",
+            user = "kate",
+            person = "Катя",
             text = "который час",
             handled = true,
             answer = "Сейчас 01:07",
@@ -653,7 +653,7 @@ internal fun sampleYtIssue(
     idReadable = idReadable,
     summary = summary,
     state = state,
-    assignee = YtUserDto(id = "2-1", login = "Alice", fullName = "Alice"),
+    assignee = YtUserDto(id = "2-1", login = "Kate", fullName = "Kate"),
     project = YtProjectDto(id = "0-11", shortName = "WR", name = "WhisperRig"),
     description = "Описание задачи",
     comments = listOf(
@@ -661,7 +661,7 @@ internal fun sampleYtIssue(
             id = "4-1",
             text = "Первый",
             created = 100,
-            author = YtUserDto(id = "2-1", login = "Alice", fullName = "Alice"),
+            author = YtUserDto(id = "2-1", login = "Kate", fullName = "Kate"),
         ),
     ),
 )
@@ -818,8 +818,8 @@ class SectionsRepositoryTest {
         assertEquals("WR-1", repository.fetchMyIssues().single().idReadable)
         assertEquals("WR-1", repository.searchIssues("WR-1").single().idReadable)
         assertEquals("WR-1", api.lastYtSearchQuery)
-        assertEquals("Alice", repository.fetchUsers().single().displayName())
-        assertEquals("Alice", repository.fetchMe().displayName())
+        assertEquals("Kate", repository.fetchUsers().single().displayName())
+        assertEquals("Kate", repository.fetchMe().displayName())
     }
 
     @Test

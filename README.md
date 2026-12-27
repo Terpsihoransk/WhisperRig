@@ -102,14 +102,14 @@ journalctl --user -u whisperrig.service -f
 и CSRF — как SHA-256-хеши; в логах и аудите секретов нет.
 
 YouTrack: URL и токены пользователей задаются в `config.toml` в секции `[youtrack]`
-(см. `deploy/config.example.toml`); по умолчанию `alice` → `~/.config/youtrack-token-alice`,
-`bob` → `~/.config/youtrack-token`.
+(см. `deploy/config.example.toml`); по умолчанию `kate` → `~/.config/youtrack-token-kate`,
+`stepan` → `~/.config/youtrack-token`.
 
 ### Пользователи и пароли (CLI на сервере)
 
 ```bash
-~/.local/share/whisperrig/venv/bin/whisperrig create-user alice
-~/.local/share/whisperrig/venv/bin/whisperrig set-password alice
+~/.local/share/whisperrig/venv/bin/whisperrig create-user kate
+~/.local/share/whisperrig/venv/bin/whisperrig set-password kate
 ```
 
 Пароль запрашивается без эха. Для автоматизации есть `--password-stdin` (пароль читается
@@ -127,7 +127,7 @@ YouTrack: URL и токены пользователей задаются в `co
 - `GET /api/v1/devices` — активные устройства пользователя.
 - `DELETE /api/v1/devices/{id}` — отзыв устройства.
 - `GET /api/v1/youtrack/...` — раздел YouTrack через REST API с токеном пользователя
-  (`[youtrack]` в конфиге: URL и файлы токенов для `alice` и `bob`): доски и колонки
+  (`[youtrack]` в конфиге: URL и файлы токенов для `kate` и `stepan`): доски и колонки
   (`GET /boards`), задачи доски (`GET /boards/{id}/issues`), задача с описанием и
   комментариями (`GET /issues/{id}`), изменение `summary`/`description`/`state`/`assignee_id`
   (`PATCH /issues/{id}`), комментарий (`POST /issues/{id}/comments`), создание задачи в
@@ -161,7 +161,7 @@ YouTrack: URL и токены пользователей задаются в `co
   `delivered`; `last_event_id` — максимальный id доставленного (`delivered`) события
   устройства (курсор для WebSocket), `null` если доставок ещё не было.
 - `GET /api/v1/server/actions` — каталог разрешённых действий: юниты `youtrack-dispatcher`,
-  `jarvis-voice`, `opencode-server`, `opencode-server-bob`, `opentunnel-default` (без
+  `jarvis-voice`, `opencode-server`, `opencode-server-stepan`, `opentunnel-default` (без
   `whisperrig`), старт/стоп/рестарт, старт/стоп/рестарт существующих Docker-контейнеров
   (`docker.start`/`docker.stop`/`docker.restart`), уборка мусора по белому списку
   `cleanup.py`, отложенная перезагрузка (слово `ПЕРЕЗАГРУЗИТЬ`), TTL подтверждения.

@@ -30,11 +30,11 @@ class Harness:
         self.db = Database(tmp_path / "test-notifications.db")
         self.db.migrate()
         self.auth = AuthService(self.db, hasher=FAST_HASHER)
-        self.alice = self.auth.create_user("alice", "correct-horse-battery")
-        self.bob = self.auth.create_user("bob", "another-secret-password")
+        self.kate = self.auth.create_user("kate", "correct-horse-battery")
+        self.stepan = self.auth.create_user("stepan", "another-secret-password")
         self.clock = clock or MutableClock(datetime(2026, 12, 27, 12, 0, tzinfo=TZ))
         self.service = NotificationService(self.db, clock=self.clock)
-        self.device_a = self._device(self.alice["id"], "Телефон")
+        self.device_a = self._device(self.kate["id"], "Телефон")
 
     def _device(self, user_id: int, name: str) -> int:
         session = self.auth.create_device_session(user_id, name, "android", with_csrf=False)
@@ -60,7 +60,7 @@ def test_migration_moves_legacy_notification_settings(tmp_path):
             )
         conn.execute(
             "INSERT INTO users(id, username, password_hash, created_at, password_changed_at) "
-            "VALUES (1, 'alice', 'hash', ?, ?)",
+            "VALUES (1, 'kate', 'hash', ?, ?)",
             (now, now),
         )
         conn.execute(
@@ -100,8 +100,8 @@ def _publish(service: NotificationService, **overrides: Any) -> list[dict[str, A
 
 def test_defaults_and_update_settings_for_user_and_device(tmp_path):
     h = Harness(tmp_path)
-    device_b = h.add_device(h.alice["id"], "Планшет")
-    defaults = h.service.get_settings(h.alice["id"], h.device_a)
+    device_b = h.add_device(h.kate["id"], "Планшет")
+    defaults = h.service.get_settings(h.kate["id"], h.device_a)
     assert set(defaults["categories"]) == {
         "opencode_reply",
         "service",
@@ -121,7 +121,7 @@ def test_defaults_and_update_settings_for_user_and_device(tmp_path):
     }
 
     updated = h.service.update_settings(
-        h.alice["id"],
+        h.kate["id"],
         h.device_a,
         scope="user",
         categories={"service": False, "backup": False},
@@ -136,12 +136,12 @@ def test_defaults_and_update_settings_for_user_and_device(tmp_path):
     assert updated["quiet_hours"]["source"] == "user"
 
     # Настройки пользователя действуют на оба его устройства.
-    other = h.service.get_settings(h.alice["id"], device_b)
+    other = h.service.get_settings(h.kate["id"], device_b)
     assert other["categories"]["service"] is False
     assert other["quiet_hours"]["enabled"] is True
 
     device = h.service.update_settings(
-        h.alice["id"],
+        h.kate["id"],
         h.device_a,
         scope="device",
         categories={"service": True},
@@ -154,32 +154,32 @@ def test_defaults_and_update_settings_for_user_and_device(tmp_path):
     assert service_item_a["source"] == "device"
     assert device["quiet_hours"]["source"] == "device"
 
-    other_again = h.service.get_settings(h.alice["id"], device_b)
+    other_again = h.service.get_settings(h.kate["id"], device_b)
     assert other_again["categories"]["service"] is False
     assert other_again["quiet_hours"]["enabled"] is True
     assert other_again["quiet_hours"]["source"] == "user"
 
     # Другой пользователь не затронут.
-    bob_device = h.add_device(h.bob["id"], "Телефон Стёпы")
-    bob = h.service.get_settings(h.bob["id"], bob_device)
-    assert bob["categories"]["service"] is True
-    assert bob["quiet_hours"]["enabled"] is False
+    stepan_device = h.add_device(h.stepan["id"], "Телефон Стёпы")
+    stepan = h.service.get_settings(h.stepan["id"], stepan_device)
+    assert stepan["categories"]["service"] is True
+    assert stepan["quiet_hours"]["enabled"] is False
 
     # Настройки переживают пересоздание сервиса.
     reloaded = NotificationService(h.db, clock=h.clock)
-    assert reloaded.get_settings(h.alice["id"], h.device_a)["categories"]["service"] is True
+    assert reloaded.get_settings(h.kate["id"], h.device_a)["categories"]["service"] is True
 
 
 def test_settings_validation_errors(tmp_path):
     h = Harness(tmp_path)
     with pytest.raises(NotificationError) as unknown:
-        h.service.update_settings(h.alice["id"], h.device_a, categories={"unknown": False})
+        h.service.update_settings(h.kate["id"], h.device_a, categories={"unknown": False})
     assert unknown.value.code == "invalid_category"
     assert unknown.value.status_code == 400
 
     with pytest.raises(NotificationError) as bad_time:
         h.service.update_settings(
-            h.alice["id"],
+            h.kate["id"],
             h.device_a,
             quiet_hours={"enabled": True, "start": "25:00", "end": "08:00"},
         )
@@ -187,14 +187,14 @@ def test_settings_validation_errors(tmp_path):
 
     with pytest.raises(NotificationError) as same_time:
         h.service.update_settings(
-            h.alice["id"],
+            h.kate["id"],
             h.device_a,
             quiet_hours={"enabled": True, "start": "08:00", "end": "08:00"},
         )
     assert same_time.value.code == "invalid_quiet_hours"
 
     with pytest.raises(NotificationError) as scope:
-        h.service.update_settings(h.alice["id"], h.device_a, scope="global")
+        h.service.update_settings(h.kate["id"], h.device_a, scope="global")
     assert scope.value.code == "invalid_scope"
 
 
@@ -229,9 +229,9 @@ def test_dedup_journal_and_delivery_flow(tmp_path):
     assert backup[0]["event_id"] != event_id
 
     # Рассылка всем пользователям создаёт копию каждому, у кого есть устройство.
-    h.add_device(h.bob["id"], "Телефон Стёпы")
+    h.add_device(h.stepan["id"], "Телефон Стёпы")
     everyone = _publish(h.service, dedup_key="service:all:1", user_id=None)
-    assert {item["user_id"] for item in everyone} == {h.alice["id"], h.bob["id"]}
+    assert {item["user_id"] for item in everyone} == {h.kate["id"], h.stepan["id"]}
     assert len(everyone) == 2
 
     pending = h.service.pending_deliveries(h.device_a)
@@ -250,8 +250,8 @@ def test_dedup_journal_and_delivery_flow(tmp_path):
 
 def test_category_disabled_suppresses_delivery(tmp_path):
     h = Harness(tmp_path)
-    device_b = h.add_device(h.alice["id"], "Планшет")
-    h.service.update_settings(h.alice["id"], h.device_a, categories={"service": False})
+    device_b = h.add_device(h.kate["id"], "Планшет")
+    h.service.update_settings(h.kate["id"], h.device_a, categories={"service": False})
     created = _publish(h.service)
     assert len(created) == 2
     assert all(item["status"] == "suppressed" for item in created)
@@ -263,7 +263,7 @@ def test_category_disabled_suppresses_delivery(tmp_path):
 
     # Включение только на одном устройстве не разблокирует старое событие,
     # но новое событие для него уже доставляется.
-    h.service.update_settings(h.alice["id"], h.device_a, scope="device", categories={"service": True})
+    h.service.update_settings(h.kate["id"], h.device_a, scope="device", categories={"service": True})
     assert h.service.pending_deliveries(h.device_a) == []
     second = _publish(h.service, dedup_key="service:jarvis:down:2")
     by_device = {item["device_id"]: item for item in second}
@@ -275,11 +275,11 @@ def test_quiet_hours_suppress_and_allow_after_quiet_period(tmp_path):
     clock = MutableClock(datetime(2026, 12, 27, 23, 30, tzinfo=TZ))
     h = Harness(tmp_path, clock)
     h.service.update_settings(
-        h.alice["id"],
+        h.kate["id"],
         h.device_a,
         quiet_hours={"enabled": True, "start": "23:00", "end": "08:00"},
     )
-    device_b = h.add_device(h.alice["id"], "Планшет")
+    device_b = h.add_device(h.kate["id"], "Планшет")
     quiet = _publish(h.service)
     assert len(quiet) == 2
     assert all(item["status"] == "suppressed" for item in quiet)
@@ -300,7 +300,7 @@ def test_quiet_hours_suppress_and_allow_after_quiet_period(tmp_path):
 
     # Включение тихих часов на устройстве переопределяет пользовательские.
     h.service.update_settings(
-        h.alice["id"],
+        h.kate["id"],
         h.device_a,
         scope="device",
         quiet_hours={"enabled": False, "start": "23:00", "end": "08:00"},
@@ -368,7 +368,7 @@ def test_evaluate_snapshot_respects_category_and_quiet_rules(tmp_path):
     h.service.evaluate_snapshot(snapshot)
 
     # Категория service отключена.
-    h.service.update_settings(h.alice["id"], h.device_a, categories={"service": False})
+    h.service.update_settings(h.kate["id"], h.device_a, categories={"service": False})
     broken = clone_snapshot(snapshot)
     service_item(broken, "jarvis-voice")["active"] = False
     broken["docker"]["containers"][0]["state"] = "exited"
@@ -379,7 +379,7 @@ def test_evaluate_snapshot_respects_category_and_quiet_rules(tmp_path):
 
     # Включаем категорию, но включаются тихие часы.
     h.service.update_settings(
-        h.alice["id"],
+        h.kate["id"],
         h.device_a,
         categories={"service": True},
         quiet_hours={"enabled": True, "start": "23:00", "end": "08:00"},

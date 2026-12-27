@@ -103,8 +103,8 @@ function PaperclipIcon() {
 }
 
 function displayName(username: string): string {
-  if (username === 'alice') return 'Алиса'
-  if (username === 'bob') return 'Борис'
+  if (username === 'kate') return 'Катя'
+  if (username === 'stepan') return 'Стёпа'
   return username || 'Вы'
 }
 

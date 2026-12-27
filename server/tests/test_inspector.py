@@ -159,7 +159,7 @@ def test_services_parse_states_and_failure(tmp_path):
     assert items["jarvis-voice"]["state"] == "inactive"
     assert items["jarvis-voice"]["active"] is False
     assert items["opencode-server"]["state"] == "failed"
-    assert items["opencode-server-bob"]["state"] == "activating"
+    assert items["opencode-server-stepan"]["state"] == "activating"
     assert items["opentunnel-default"]["active"] is True
     assert items["whisperrig"]["active"] is True
 
@@ -612,8 +612,8 @@ def test_dispatcher_status_read_and_missing(tmp_path):
                         "project": "WhisperRig",
                         "issue": "WR-2",
                         "role": "developer",
-                        "user": "Alice",
-                        "agent": "alice-developer",
+                        "user": "Kate",
+                        "agent": "kate-developer",
                         "started_at": 1798305367717,
                         "secret": "не-передавать",
                     }
@@ -642,8 +642,8 @@ def test_dispatcher_status_read_and_missing(tmp_path):
             "issue": "WR-2",
             "role": "developer",
             "project": "WhisperRig",
-            "agent": "alice-developer",
-            "user": "Alice",
+            "agent": "kate-developer",
+            "user": "Kate",
             "started_at": 1798305367717,
         }
     ]

@@ -8,8 +8,8 @@ def healthy_snapshot() -> dict[str, Any]:
     services = [
         ("youtrack-dispatcher", "Диспетчер YouTrack"),
         ("jarvis-voice", "Джарвис"),
-        ("opencode-server", "Экземпляр OpenCode (alice)"),
-        ("opencode-server-bob", "Экземпляр OpenCode (bob)"),
+        ("opencode-server", "Экземпляр OpenCode (kate)"),
+        ("opencode-server-stepan", "Экземпляр OpenCode (stepan)"),
         ("opentunnel-default", "OpenTunnel"),
         ("whisperrig", "WhisperRig"),
     ]
@@ -80,8 +80,8 @@ def healthy_snapshot() -> dict[str, Any]:
                     "project": "WhisperRig",
                     "issue": "WR-5",
                     "role": "docs",
-                    "user": "Alice",
-                    "agent": "alice-docs",
+                    "user": "Kate",
+                    "agent": "kate-docs",
                     "started_at": None,
                     "finished_at": 1000,
                     "outcome": "success",

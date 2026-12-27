@@ -89,8 +89,8 @@ def test_client_voice_sends_multipart_and_parses_audio(tmp_path: Path, caplog):
             200,
             json={
                 "ok": True,
-                "user": "alice",
-                "person": "Алиса",
+                "user": "kate",
+                "person": "Катя",
                 "text": "который час",
                 "handled": True,
                 "answer": "Сейчас 01:07",
@@ -105,16 +105,16 @@ def test_client_voice_sends_multipart_and_parses_audio(tmp_path: Path, caplog):
     caplog.set_level(logging.DEBUG)
     http = httpx.Client(transport=httpx.MockTransport(handler))
     client = JarvisClient("http://jarvis.test", _token_file(tmp_path), http_client=http)
-    result = client.voice(audio, "alice", synthesize=True)
+    result = client.voice(audio, "kate", synthesize=True)
 
-    assert result["person"] == "Алиса"
+    assert result["person"] == "Катя"
     assert result["audio"]["base64"] == base64.b64encode(audio).decode("ascii")
     assert seen["method"] == "POST"
     assert seen["path"] == "/api/v1/voice"
     assert seen["auth"] == f"Bearer {SECRET}"
     assert seen["content_type"].startswith("multipart/form-data; boundary=")
     assert audio in seen["body"]
-    assert b'name="user"' in seen["body"] and b"alice" in seen["body"]
+    assert b'name="user"' in seen["body"] and b"kate" in seen["body"]
     assert b'name="synthesize"' in seen["body"] and b"true" in seen["body"]
     assert SECRET not in caplog.text
 
@@ -132,7 +132,7 @@ def test_client_voice_errors_timeout_and_no_token_leak(tmp_path: Path, caplog):
         http_client=httpx.Client(transport=httpx.MockTransport(timeout_handler)),
     )
     with pytest.raises(JarvisError) as exc_info:
-        client.voice(audio, "alice")
+        client.voice(audio, "kate")
     assert exc_info.value.code == "timeout"
 
     def recognition_handler(request: httpx.Request) -> httpx.Response:
@@ -153,7 +153,7 @@ def test_client_voice_errors_timeout_and_no_token_leak(tmp_path: Path, caplog):
         http_client=httpx.Client(transport=httpx.MockTransport(recognition_handler)),
     )
     with pytest.raises(JarvisError) as exc_info:
-        client.voice(audio, "alice", synthesize=True)
+        client.voice(audio, "kate", synthesize=True)
     assert exc_info.value.code == "recognition_failed"
     assert exc_info.value.status_code == 422
     assert exc_info.value.message == "Речь не распознана. Запишите команду ещё раз."
@@ -169,7 +169,7 @@ def test_client_voice_errors_timeout_and_no_token_leak(tmp_path: Path, caplog):
         http_client=httpx.Client(transport=httpx.MockTransport(connect_handler)),
     )
     with pytest.raises(JarvisError) as exc_info:
-        client.voice(audio, "bob")
+        client.voice(audio, "stepan")
     assert exc_info.value.code == "unavailable"
     assert SECRET not in caplog.text
 
@@ -194,7 +194,7 @@ class FakeVoiceJarvis:
         payload: dict[str, Any] = {
             "ok": True,
             "user": user,
-            "person": {"alice": "Алиса", "bob": "Борис"}[user],
+            "person": {"kate": "Катя", "stepan": "Стёпа"}[user],
             "text": "который час",
             "handled": True,
             "answer": "Сейчас 01:07",
@@ -207,13 +207,13 @@ class FakeVoiceJarvis:
 def _make_app(settings):
     jarvis = FakeVoiceJarvis()
     app = create_app(settings, password_hasher=FAST_HASHER, jarvis=jarvis)
-    app.state.auth.create_user("alice", "correct-horse-battery")
-    app.state.auth.create_user("bob", "another-secret-password")
+    app.state.auth.create_user("kate", "correct-horse-battery")
+    app.state.auth.create_user("stepan", "another-secret-password")
     return app, jarvis
 
 
 def _web_login(
-    client: TestClient, username: str = "alice", password: str = "correct-horse-battery"
+    client: TestClient, username: str = "kate", password: str = "correct-horse-battery"
 ) -> dict[str, str]:
     response = client.post(
         "/api/v1/auth/login",
@@ -224,7 +224,7 @@ def _web_login(
 
 
 def _bearer(
-    client: TestClient, username: str = "alice", password: str = "correct-horse-battery"
+    client: TestClient, username: str = "kate", password: str = "correct-horse-battery"
 ) -> dict[str, str]:
     response = client.post(
         "/api/v1/auth/login",
@@ -256,11 +256,11 @@ def test_voice_endpoint_requires_auth_and_csrf(settings):
         assert without_csrf.json()["error"]["code"] == "csrf_failed"
         assert jarvis.calls == []
 
-        bearer = _bearer(client, "bob", "another-secret-password")
+        bearer = _bearer(client, "stepan", "another-secret-password")
         accepted = client.post("/api/v1/jarvis/voice", content=body, headers={**headers, **bearer})
         assert accepted.status_code == 200
-        assert accepted.json()["person"] == "Борис"
-        assert jarvis.calls[-1]["user"] == "bob"
+        assert accepted.json()["person"] == "Стёпа"
+        assert jarvis.calls[-1]["user"] == "stepan"
 
 
 def test_voice_success_maps_user_synthesize_and_audits(settings):
@@ -277,7 +277,7 @@ def test_voice_success_maps_user_synthesize_and_audits(settings):
     with TestClient(app) as client:
         csrf = _web_login(client)
         body, content_type = build_multipart(
-            {"synthesize": "true", "user": "bob"},
+            {"synthesize": "true", "user": "stepan"},
             {"audio": ("command.wav", audio)},
         )
         response = client.post(
@@ -288,21 +288,21 @@ def test_voice_success_maps_user_synthesize_and_audits(settings):
         assert response.status_code == 200
         result = response.json()
         assert result["ok"] is True
-        assert result["user"] == "alice"
-        assert result["person"] == "Алиса"
+        assert result["user"] == "kate"
+        assert result["person"] == "Катя"
         assert result["text"] == "который час"
         assert result["handled"] is True
         assert result["answer"] == "Сейчас 01:07"
         assert result["audio"]["base64"] == base64.b64encode(synth_audio).decode("ascii")
         assert jarvis.calls[-1] == {
             "audio": audio,
-            "user": "alice",
+            "user": "kate",
             "synthesize": True,
             "filename": "command.wav",
         }
         rows = [row for row in _audit_rows(app) if row["event"] == "jarvis_voice_command"]
         assert rows[-1]["details"] == {
-            "person": "Алиса",
+            "person": "Катя",
             "handled": True,
             "text_length": len("который час"),
             "synthesized": True,
@@ -318,25 +318,25 @@ def test_voice_success_maps_user_synthesize_and_audits(settings):
         assert quiet.status_code == 200
         assert quiet.json()["audio"] is None
         assert jarvis.calls[-1]["synthesize"] is False
-        assert jarvis.calls[-1]["user"] == "alice"
+        assert jarvis.calls[-1]["user"] == "kate"
 
-        csrf = _web_login(client, "bob", "another-secret-password")
-        bob_body, bob_type = build_multipart({}, {"audio": ("command.wav", audio)})
-        bob = client.post(
+        csrf = _web_login(client, "stepan", "another-secret-password")
+        stepan_body, stepan_type = build_multipart({}, {"audio": ("command.wav", audio)})
+        stepan = client.post(
             "/api/v1/jarvis/voice",
-            content=bob_body,
-            headers={"Content-Type": bob_type, **csrf},
+            content=stepan_body,
+            headers={"Content-Type": stepan_type, **csrf},
         )
-        assert bob.status_code == 200
-        assert bob.json()["user"] == "bob"
-        assert bob.json()["person"] == "Борис"
+        assert stepan.status_code == 200
+        assert stepan.json()["user"] == "stepan"
+        assert stepan.json()["person"] == "Стёпа"
         assert jarvis.calls[-1]["synthesize"] is False
 
         jarvis.overrides = {"handled": False, "answer": None, "message": "Команда не распознана."}
         unhandled = client.post(
             "/api/v1/jarvis/voice",
-            content=bob_body,
-            headers={"Content-Type": bob_type, **csrf},
+            content=stepan_body,
+            headers={"Content-Type": stepan_type, **csrf},
         )
         assert unhandled.status_code == 200
         assert unhandled.json()["handled"] is False
@@ -416,7 +416,7 @@ def test_voice_maps_jarvis_errors(settings):
             ("timeout", 504, "jarvis_timeout", "Джарвис не ответил вовремя."),
             ("unavailable", 503, "jarvis_unavailable", "Сервис Джарвиса недоступен"),
             ("invalid_audio", 400, "jarvis_invalid_audio", "Файл аудио пустой."),
-            ("invalid_field", 400, "jarvis_invalid_field", "Поле «user» должно быть «alice» или «bob»."),
+            ("invalid_field", 400, "jarvis_invalid_field", "Поле «user» должно быть «kate» или «stepan»."),
             ("busy", 409, "jarvis_busy", "Джарвис занят."),
             ("payload_too_large", 413, "jarvis_payload_too_large", "Тело запроса больше 8 МБ."),
             ("unsupported_media_type", 415, "jarvis_unsupported_media_type", "Нужен multipart."),

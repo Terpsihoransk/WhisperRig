@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Идемпотентная установка/обновление WhisperRig на whisperrig-server (пользователь alice).
+# Идемпотентная установка/обновление WhisperRig на whisperrig-server (пользователь kate).
 #
 # Что делает:
 #   1. создаёт ~/.config/whisperrig/config.toml с правами 600 (если файла нет);

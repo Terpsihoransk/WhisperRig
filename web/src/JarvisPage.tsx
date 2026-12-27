@@ -1045,7 +1045,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
               </button>
             </form>
             <p className="jr-hint">
-              Пользователь alice озвучивается как Алиса, bob как Борис. Ответ приходит из
+              Пользователь kate озвучивается как Катя, stepan как Стёпа. Ответ приходит из
               конвейера Джарвиса без изменений.
             </p>
 

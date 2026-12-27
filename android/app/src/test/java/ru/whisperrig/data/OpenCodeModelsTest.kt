@@ -10,7 +10,7 @@ class OpenCodeModelsTest {
     @Test
     fun `projects response follows backend contract`() {
         val raw = """
-            {"username":"alice","port":49374,"projects":[
+            {"username":"kate","port":49374,"projects":[
               {"id":"prj-1","name":"WhisperRig","canonical":"/home/user/WhisperRig"}
             ]}
         """.trimIndent()
@@ -20,7 +20,7 @@ class OpenCodeModelsTest {
             raw,
         )
 
-        assertEquals("alice", parsed.username)
+        assertEquals("kate", parsed.username)
         assertEquals(49374, parsed.port)
         assertEquals("prj-1", parsed.projects.single().id)
         assertEquals("/home/user/WhisperRig", parsed.projects.single().canonical)
@@ -56,7 +56,7 @@ class OpenCodeModelsTest {
               {"id":"msg_1","role":"user","text":"Привет","created":100,
                "attachments":[{"name":"probe.txt","mime":"text/plain","size":27}]},
               {"id":"msg_2","role":"assistant","text":"ок","created":200,
-               "agent":"alice-developer","model":"m-1","finish":"stop","tools":["bash"]},
+               "agent":"kate-developer","model":"m-1","finish":"stop","tools":["bash"]},
               {"id":"msg_3","role":"idle","outcome":"succeeded","created":300,"error":null},
               {"id":"msg_4","role":"idle","outcome":"failed","created":301,"error":"boom"}
             ]}
@@ -69,7 +69,7 @@ class OpenCodeModelsTest {
         assertEquals("probe.txt", user.attachments.single().name)
         assertEquals(27L, user.attachments.single().size)
         val assistant = parsed.messages[1]
-        assertEquals("alice-developer", assistant.agent)
+        assertEquals("kate-developer", assistant.agent)
         assertEquals(listOf("bash"), assistant.tools)
         assertEquals("succeeded", parsed.messages[2].outcome)
         assertEquals("boom", parsed.messages[3].error)
@@ -90,9 +90,9 @@ class OpenCodeModelsTest {
 
         val agent = WhisperRigJson.decodeFromString(
             OcAgentsResponseDto.serializer(),
-            """{"agents":[{"id":"alice-developer","name":"Developer","mode":"primary","description":""}]}""",
+            """{"agents":[{"id":"kate-developer","name":"Developer","mode":"primary","description":""}]}""",
         ).agents.single()
-        assertEquals("alice-developer", agent.id)
+        assertEquals("kate-developer", agent.id)
         assertEquals("Developer", agent.name)
 
         val model = WhisperRigJson.decodeFromString(
@@ -108,18 +108,18 @@ class OpenCodeModelsTest {
         val create = WhisperRigJson.encodeToString(
             OcSessionCreateBody(
                 projectId = "prj-1",
-                agent = "alice-developer",
+                agent = "kate-developer",
                 model = OcModelRefDto("p-1", "m-1"),
             ),
         )
         assertTrue(create.contains("\"project_id\":\"prj-1\""))
         assertTrue(create.contains("\"provider_id\":\"p-1\""))
-        assertTrue(create.contains("\"agent\":\"alice-developer\""))
+        assertTrue(create.contains("\"agent\":\"kate-developer\""))
 
         val settings = WhisperRigJson.encodeToString(
-            OcSessionSettingsBody(agent = "alice-developer"),
+            OcSessionSettingsBody(agent = "kate-developer"),
         )
-        assertTrue(settings.contains("\"agent\":\"alice-developer\""))
+        assertTrue(settings.contains("\"agent\":\"kate-developer\""))
         assertFalseContains(settings, "model")
 
         val prompt = WhisperRigJson.encodeToString(

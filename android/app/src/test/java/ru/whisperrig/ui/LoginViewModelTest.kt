@@ -70,7 +70,7 @@ class LoginViewModelTest {
     fun `validates required fields before network call`() {
         val auth = FakeAuthRepository()
         val vm = viewModel(auth)
-        vm.onUsernameChange("alice")
+        vm.onUsernameChange("kate")
         vm.onPasswordChange("secret")
 
         vm.onServerUrlChange("")
@@ -92,10 +92,10 @@ class LoginViewModelTest {
     @Test
     fun `successful login normalizes input and clears password`() = runTest {
         val auth = FakeAuthRepository()
-        auth.loginHandler = { UserDto(id = 7, username = "alice") }
+        auth.loginHandler = { UserDto(id = 7, username = "kate") }
         val vm = viewModel(auth)
         vm.onServerUrlChange("example.com/")
-        vm.onUsernameChange("  alice ")
+        vm.onUsernameChange("  kate ")
         vm.onPasswordChange("secret")
         vm.onRememberDeviceChange(false)
 
@@ -103,12 +103,12 @@ class LoginViewModelTest {
 
         val call = auth.loginCalls.single()
         assertEquals("https://example.com", call.serverUrl)
-        assertEquals("alice", call.username)
+        assertEquals("kate", call.username)
         assertEquals("secret", call.password)
         assertEquals("Test Phone", call.deviceName)
         assertFalse(call.remember)
         val state = vm.state.value
-        assertEquals(UserDto(id = 7, username = "alice"), state.loggedInUser)
+        assertEquals(UserDto(id = 7, username = "kate"), state.loggedInUser)
         assertEquals("", state.password)
         assertFalse(state.busy)
         assertNull(state.error)
@@ -119,7 +119,7 @@ class LoginViewModelTest {
         val auth = FakeAuthRepository()
         auth.loginHandler = { throw ApiException(401, "invalid_credentials", "Неверный логин или пароль") }
         val vm = viewModel(auth)
-        vm.onUsernameChange("alice")
+        vm.onUsernameChange("kate")
         vm.onPasswordChange("wrong")
 
         vm.submit()
@@ -138,7 +138,7 @@ class LoginViewModelTest {
             throw ApiException(429, "rate_limited", "Слишком много попыток входа. Повторите через 600 с.")
         }
         val vm = viewModel(auth)
-        vm.onUsernameChange("alice")
+        vm.onUsernameChange("kate")
         vm.onPasswordChange("wrong")
 
         vm.submit()
@@ -154,7 +154,7 @@ class LoginViewModelTest {
         val auth = FakeAuthRepository()
         auth.loginHandler = { throw NetworkException("connection refused") }
         val vm = viewModel(auth)
-        vm.onUsernameChange("alice")
+        vm.onUsernameChange("kate")
         vm.onPasswordChange("secret")
 
         vm.submit()
@@ -168,12 +168,12 @@ class LoginViewModelTest {
         val auth = FakeAuthRepository()
         auth.loginHandler = { throw NetworkException("connection refused") }
         val vm = viewModel(auth)
-        vm.onUsernameChange("alice")
+        vm.onUsernameChange("kate")
         vm.onPasswordChange("secret")
         vm.submit()
         assertEquals(LoginError.Network, vm.state.value.error)
 
-        vm.onUsernameChange("alice2")
+        vm.onUsernameChange("kate2")
 
         assertNull(vm.state.value.error)
     }

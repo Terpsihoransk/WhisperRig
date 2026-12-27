@@ -32,8 +32,8 @@ ISSUE_SUMMARY = {
     "id_readable": "WR-1",
     "summary": "Каркас",
     "state": "Разработка",
-    "assignee": {"id": "2-1", "login": "Alice", "full_name": "Alice"},
-    "reporter": {"id": "2-1", "login": "Alice", "full_name": "Alice"},
+    "assignee": {"id": "2-1", "login": "Kate", "full_name": "Kate"},
+    "reporter": {"id": "2-1", "login": "Kate", "full_name": "Kate"},
     "project": {"id": "0-11", "short_name": "WR", "name": "WhisperRig"},
     "resolved": None,
     "created": 100,
@@ -47,7 +47,7 @@ ISSUE_DETAIL = {
             "id": "4-1",
             "text": "Первый",
             "created": 100,
-            "author": {"id": "2-1", "login": "Alice", "full_name": "Alice"},
+            "author": {"id": "2-1", "login": "Kate", "full_name": "Kate"},
         }
     ],
 }
@@ -116,12 +116,12 @@ class FakeYouTrack:
     def list_users(self):
         self._maybe_error()
         self.calls.append(("list_users", (), {}))
-        return [{"id": "2-1", "login": "Alice", "full_name": "Alice"}]
+        return [{"id": "2-1", "login": "Kate", "full_name": "Kate"}]
 
     def current_user(self):
         self._maybe_error()
         self.calls.append(("current_user", (), {}))
-        return {"id": "2-1", "login": "Alice", "full_name": "Alice"}
+        return {"id": "2-1", "login": "Kate", "full_name": "Kate"}
 
 
 def _app(settings, clients: dict[str, FakeYouTrack]):
@@ -130,12 +130,12 @@ def _app(settings, clients: dict[str, FakeYouTrack]):
         password_hasher=FAST_HASHER,
         youtrack_factory=lambda username: clients[username],
     )
-    app.state.auth.create_user("alice", "correct-horse-battery")
-    app.state.auth.create_user("bob", "another-secret-password")
+    app.state.auth.create_user("kate", "correct-horse-battery")
+    app.state.auth.create_user("stepan", "another-secret-password")
     return app
 
 
-def _login(client: TestClient, username: str = "alice", password: str = "correct-horse-battery") -> str:
+def _login(client: TestClient, username: str = "kate", password: str = "correct-horse-battery") -> str:
     response = client.post(
         "/api/v1/auth/login",
         json={"username": username, "password": password, "client": "web"},
@@ -158,22 +158,22 @@ def test_youtrack_endpoints_require_auth(settings, client):
 
 
 def test_boards_visibility_depends_on_user_token(settings):
-    clients = {"alice": FakeYouTrack([BOARD_WR]), "bob": FakeYouTrack([BOARD_CCA])}
+    clients = {"kate": FakeYouTrack([BOARD_WR]), "stepan": FakeYouTrack([BOARD_CCA])}
     app = _app(settings, clients)
-    with TestClient(app) as alice_client, TestClient(app) as bob_client:
-        _login(alice_client)
-        _login(bob_client, "bob", "another-secret-password")
-        alice_boards = alice_client.get("/api/v1/youtrack/boards").json()["boards"]
-        bob_boards = bob_client.get("/api/v1/youtrack/boards").json()["boards"]
-    assert [board["name"] for board in alice_boards] == ["WhisperRig"]
-    assert [board["name"] for board in bob_boards] == ["causal-crisis-analysis"]
-    assert clients["alice"].calls[-1][0] == "list_boards"
-    assert clients["bob"].calls[-1][0] == "list_boards"
+    with TestClient(app) as kate_client, TestClient(app) as stepan_client:
+        _login(kate_client)
+        _login(stepan_client, "stepan", "another-secret-password")
+        kate_boards = kate_client.get("/api/v1/youtrack/boards").json()["boards"]
+        stepan_boards = stepan_client.get("/api/v1/youtrack/boards").json()["boards"]
+    assert [board["name"] for board in kate_boards] == ["WhisperRig"]
+    assert [board["name"] for board in stepan_boards] == ["causal-crisis-analysis"]
+    assert clients["kate"].calls[-1][0] == "list_boards"
+    assert clients["stepan"].calls[-1][0] == "list_boards"
 
 
 def test_board_issues_issue_detail_and_csrf_update(settings):
     fake = FakeYouTrack([BOARD_WR])
-    app = _app(settings, {"alice": fake, "bob": FakeYouTrack([])})
+    app = _app(settings, {"kate": fake, "stepan": FakeYouTrack([])})
     with TestClient(app) as client:
         csrf = _login(client)
         board_issues = client.get("/api/v1/youtrack/boards/216-14/issues")
@@ -236,7 +236,7 @@ def test_board_issues_issue_detail_and_csrf_update(settings):
 
 def test_comment_create_my_search_users_and_me(settings):
     fake = FakeYouTrack([BOARD_WR])
-    app = _app(settings, {"alice": fake, "bob": FakeYouTrack([])})
+    app = _app(settings, {"kate": fake, "stepan": FakeYouTrack([])})
     with TestClient(app) as client:
         csrf = _login(client)
         comment = client.post(
@@ -302,18 +302,18 @@ def test_comment_create_my_search_users_and_me(settings):
 
         users = client.get("/api/v1/youtrack/users")
         assert users.status_code == 200
-        assert users.json()["users"][0]["login"] == "Alice"
+        assert users.json()["users"][0]["login"] == "Kate"
         me = client.get("/api/v1/youtrack/me")
         assert me.json()["user"]["id"] == "2-1"
 
 
 def test_bearer_auth_can_update_without_csrf(settings):
     fake = FakeYouTrack([BOARD_WR])
-    app = _app(settings, {"alice": fake, "bob": FakeYouTrack([])})
+    app = _app(settings, {"kate": fake, "stepan": FakeYouTrack([])})
     with TestClient(app) as client:
         login = client.post(
             "/api/v1/auth/login",
-            json={"username": "alice", "password": "correct-horse-battery", "client": "android"},
+            json={"username": "kate", "password": "correct-horse-battery", "client": "android"},
         )
         token = login.json()["token"]
         response = client.patch(
@@ -338,7 +338,7 @@ def test_bearer_auth_can_update_without_csrf(settings):
 def test_youtrack_error_mapping(settings, error, status, code):
     app = _app(
         settings,
-        {"alice": FakeYouTrack([], error=error), "bob": FakeYouTrack([], error=error)},
+        {"kate": FakeYouTrack([], error=error), "stepan": FakeYouTrack([], error=error)},
     )
     with TestClient(app) as client:
         _login(client)
@@ -349,9 +349,9 @@ def test_youtrack_error_mapping(settings, error, status, code):
 
 
 def test_missing_token_file_returns_503(settings, tmp_path: Path):
-    app_settings = replace(settings, youtrack_tokens={"alice": tmp_path / "missing-token"})
+    app_settings = replace(settings, youtrack_tokens={"kate": tmp_path / "missing-token"})
     app = create_app(app_settings, password_hasher=FAST_HASHER)
-    app.state.auth.create_user("alice", "correct-horse-battery")
+    app.state.auth.create_user("kate", "correct-horse-battery")
     with TestClient(app) as client:
         _login(client)
         response = client.get("/api/v1/youtrack/boards")
@@ -366,14 +366,14 @@ def test_config_reads_youtrack_section(tmp_path: Path):
         "[youtrack]\n"
         'url = "https://yt.example/"\n'
         "[youtrack.tokens]\n"
-        'alice = "/tmp/alice-token"\n'
-        'bob = "/tmp/bob-token"\n',
+        'kate = "/tmp/kate-token"\n'
+        'stepan = "/tmp/stepan-token"\n',
         encoding="utf-8",
     )
     config_path.chmod(0o600)
     settings = settings_from_path(config_path)
     assert settings.youtrack_url == "https://yt.example"
     assert settings.youtrack_tokens == {
-        "alice": Path("/tmp/alice-token"),
-        "bob": Path("/tmp/bob-token"),
+        "kate": Path("/tmp/kate-token"),
+        "stepan": Path("/tmp/stepan-token"),
     }

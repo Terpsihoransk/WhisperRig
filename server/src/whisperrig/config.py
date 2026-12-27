@@ -14,8 +14,8 @@ DEFAULT_CONFIG_PATH = Path("~/.config/whisperrig/config.toml")
 DEFAULT_DATA_DIR = Path("~/.local/share/whisperrig")
 DEFAULT_YOUTRACK_URL = "https://youtrack.example.com"
 DEFAULT_YOUTRACK_TOKENS = {
-    "alice": Path("~/.config/youtrack-token-alice"),
-    "bob": Path("~/.config/youtrack-token"),
+    "kate": Path("~/.config/youtrack-token-kate"),
+    "stepan": Path("~/.config/youtrack-token"),
 }
 
 
@@ -26,8 +26,8 @@ class OpenCodeInstance:
 
 
 DEFAULT_OPENCODE_INSTANCES = {
-    "alice": OpenCodeInstance(Path("~/.config/opencode/service.json"), 49374),
-    "bob": OpenCodeInstance(Path("~/.config/opencode-bob/service.json"), 49375),
+    "kate": OpenCodeInstance(Path("~/.config/opencode/service.json"), 49374),
+    "stepan": OpenCodeInstance(Path("~/.config/opencode-stepan/service.json"), 49375),
 }
 
 
