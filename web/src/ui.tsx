@@ -141,12 +141,14 @@ export function Toast({ toast, onDismiss }: { toast: ToastMessage; onDismiss: ()
 export function SectionHero({
   title,
   lede,
+  fact,
   metric,
   meta,
   actions,
 }: {
   title: string
   lede?: string
+  fact?: ReactNode
   metric?: { value: ReactNode; label: string; ariaLabel?: string }
   meta?: ReactNode
   actions?: ReactNode
@@ -156,6 +158,7 @@ export function SectionHero({
       <div className="section-hero__text">
         <h1>{title}</h1>
         {lede && <p className="section-hero__lede">{lede}</p>}
+        {fact && <div className="section-hero__fact">{fact}</div>}
         {meta && <p className="section-hero__meta">{meta}</p>}
       </div>
       {(metric || actions) && (
