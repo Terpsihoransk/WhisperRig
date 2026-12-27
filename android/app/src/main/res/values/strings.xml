@@ -102,6 +102,8 @@
     <string name="notifications_test_send">Отправить тестовое уведомление</string>
     <string name="notifications_test_title">Тестовое уведомление</string>
     <string name="notifications_test_body">Так придут уведомления о новых ответах и проблемах сервера.</string>
+    <string name="notifications_test_sent">Тестовое уведомление отправлено.</string>
+    <string name="notifications_test_failed">Уведомление не отправлено: проверьте разрешение и канал уведомлений в системных настройках.</string>
     <string name="notifications_instructions_title">Автозапуск и работа в фоне</string>
     <string name="notifications_instructions_generic">Настройки Android → Приложения → WhisperRig → Батарея → Без ограничений. Не выгружайте приложение из списка недавних задач.</string>
     <string name="notifications_instructions_miui">MIUI и HyperOS: Настройки → Приложения → WhisperRig → Автозапуск — включить; Батарея → Без ограничений; в списке недавних приложений закрепите карточку WhisperRig.</string>

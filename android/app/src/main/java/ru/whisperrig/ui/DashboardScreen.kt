@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,8 +86,8 @@ fun DashboardScreen(
     onLogout: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onStart() }
-    LaunchedEffect(highlightSection) {
-        if (highlightSection != null) {
+    LaunchedEffect(highlightSection, state.data != null) {
+        if (highlightSection != null && state.data != null) {
             delay(8_000)
             onHighlightSectionConsumed()
         }
@@ -297,8 +298,17 @@ private fun DashboardContent(
     val listState = rememberLazyListState()
     val showOffline = state.connection == ConnectionState.Reconnecting
     val warningError = state.error?.takeIf { !showOffline }
-    val sectionIndex = (if (!notificationsAllowed) 1 else 0) +
-        (if (showOffline) 1 else 0) + (if (warningError != null) 1 else 0) + 2
+    val itemKeys = buildList {
+        if (!notificationsAllowed) add("notifications-permission")
+        if (showOffline) add("offline")
+        if (warningError != null) add("warning")
+        add("shift")
+        add("server-metrics")
+        add("sections")
+        add("problems")
+        add("snapshot")
+    }
+    val sectionIndex = itemKeys.indexOf("sections")
     LaunchedEffect(highlightSection) {
         if (highlightSection != null && highlightSection != NotificationSection.DASHBOARD) {
             listState.animateScrollToItem(sectionIndex)
@@ -310,33 +320,23 @@ private fun DashboardContent(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (!notificationsAllowed) {
-            item(key = "notifications-permission") {
-                NotificationPermissionBanner(onOpenNotifications = onOpenNotifications)
+        items(itemKeys, key = { it }) { key ->
+            when (key) {
+                "notifications-permission" -> NotificationPermissionBanner(onOpenNotifications = onOpenNotifications)
+                "offline" -> OfflineBanner(generatedAt = data.generatedAt)
+                "warning" -> warningError?.let { WarningBanner(error = it) }
+                "shift" -> ShiftCard(data = data)
+                "server-metrics" -> ServerMetricsCard(data = data)
+                "sections" -> SectionListCard(data = data, highlightSection = highlightSection)
+                "problems" -> ProblemsCard(data = data)
+                "snapshot" -> Text(
+                    text = stringResource(R.string.dashboard_snapshot_time, formatServerTime(data.generatedAt)),
+                    style = MonoTextStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
             }
-        }
-        if (showOffline) {
-            item(key = "offline") {
-                OfflineBanner(generatedAt = data.generatedAt)
-            }
-        }
-        if (warningError != null) {
-            item(key = "warning") {
-                WarningBanner(error = warningError)
-            }
-        }
-        item(key = "shift") { ShiftCard(data = data) }
-        item(key = "server-metrics") { ServerMetricsCard(data = data) }
-        item(key = "sections") { SectionListCard(data = data, highlightSection = highlightSection) }
-        item(key = "problems") { ProblemsCard(data = data) }
-        item(key = "snapshot") {
-            Text(
-                text = stringResource(R.string.dashboard_snapshot_time, formatServerTime(data.generatedAt)),
-                style = MonoTextStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }

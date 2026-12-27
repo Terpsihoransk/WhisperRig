@@ -36,6 +36,8 @@ import ru.whisperrig.data.YouTrackRepository
 import ru.whisperrig.data.createHttpClient
 import ru.whisperrig.notifications.DeepLinkController
 import ru.whisperrig.notifications.NotificationController
+import ru.whisperrig.notifications.NotificationDelivery
+import ru.whisperrig.notifications.SystemNotificationDelivery
 
 class AppContainer(context: android.content.Context) {
     private val httpClient = createHttpClient()
@@ -53,6 +55,7 @@ class AppContainer(context: android.content.Context) {
         auth = authRepository,
     )
     val notificationStore: NotificationStore = SharedPrefsNotificationStore(context)
+    val notificationDelivery: NotificationDelivery = SystemNotificationDelivery(context, notificationStore)
     val notificationRepository: NotificationRepository = DefaultNotificationRepository(
         transport = KtorNotificationTransport(httpClient),
         auth = authRepository,

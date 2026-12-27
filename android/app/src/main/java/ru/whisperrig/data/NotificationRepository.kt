@@ -62,6 +62,7 @@ class DefaultNotificationRepository(
             } catch (e: InvalidCursorException) {
                 // Испорченный курсор не должен навсегда блокировать доставку.
                 store.clearCursor()
+                attempt = 0
                 emit(NotificationEvent.Disconnected(e.message))
             } catch (e: ApiException) {
                 if (e.status == 401) {

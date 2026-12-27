@@ -185,6 +185,28 @@ class DashboardRepositoryTest {
     }
 
     @Test
+    fun `stream forwards notification frame from dashboard connection`() = runTest {
+        val item = NotificationItem(
+            id = 42,
+            category = "service",
+            kind = "alert",
+            title = "Сервис недоступен",
+            body = "Джарвис (jarvis-voice.service)",
+        )
+        transport.streams += {
+            flow {
+                emit(DashboardMessage.Notification(item))
+                awaitCancellation()
+            }
+        }
+        val repository = DefaultDashboardRepository(transport, auth)
+
+        val event = repository.stream().first()
+
+        assertEquals(DashboardEvent.Notification(item), event)
+    }
+
+    @Test
     fun `stream stops on unauthorized and does not reconnect`() = runTest {
         transport.streams += { flow { throw UnauthorizedException() } }
         val repository = DefaultDashboardRepository(transport, auth, reconnectDelayMillis = 3_000)

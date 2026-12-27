@@ -102,9 +102,11 @@ class WhisperNotifier(private val context: Context) {
         notifySafely(EVENT_NOTIFICATION_ID, builder.build(), tag = "event-${item.id}")
     }
 
-    fun showTestNotification() {
-        if (!hasNotificationPermission(context)) return
+    fun showTestNotification(): Boolean {
+        if (!hasNotificationPermission(context)) return false
         ensureChannels()
+        val channel = manager?.getNotificationChannel(NotificationCategory.OPENCODE_REPLY.channelId)
+        if (channel == null || channel.importance == NotificationManager.IMPORTANCE_NONE) return false
         val pending = contentPending(NotificationSection.OPENCODE, requestCode = REQUEST_TEST)
         val builder = NotificationCompat.Builder(context, NotificationCategory.OPENCODE_REPLY.channelId)
             .setSmallIcon(R.drawable.ic_stat_whisperrig)
@@ -118,7 +120,7 @@ class WhisperNotifier(private val context: Context) {
             .setAutoCancel(true)
             .setShowWhen(true)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
-        notifySafely(EVENT_NOTIFICATION_ID, builder.build(), tag = "test")
+        return notifySafely(EVENT_NOTIFICATION_ID, builder.build(), tag = "test")
     }
 
     private fun contentPending(section: NotificationSection, requestCode: Int): PendingIntent {
@@ -131,12 +133,12 @@ class WhisperNotifier(private val context: Context) {
         )
     }
 
-    private fun notifySafely(id: Int, notification: Notification, tag: String?) {
-        if (manager == null) return
-        if (!notificationManagerCompat.areNotificationsEnabled()) return
-        runCatching {
+    private fun notifySafely(id: Int, notification: Notification, tag: String?): Boolean {
+        if (manager == null) return false
+        if (!notificationManagerCompat.areNotificationsEnabled()) return false
+        return runCatching {
             if (tag == null) manager.notify(id, notification) else manager.notify(tag, id, notification)
-        }
+        }.isSuccess
     }
 
     companion object {

@@ -27,6 +27,7 @@ class NotificationService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var streamJob: Job? = null
+    @Volatile
     private var connectionState = ServiceConnectionState.Connecting
     private lateinit var container: AppContainer
     private lateinit var notifier: WhisperNotifier
@@ -77,15 +78,9 @@ class NotificationService : Service() {
             }
             container.notificationRepository.stream().collect { event ->
                 when (event) {
-                    NotificationEvent.Connected -> {
-                        connectionState = ServiceConnectionState.Online
-                        notifier.updateForeground(connectionState)
-                    }
-                    is NotificationEvent.Disconnected -> {
-                        connectionState = ServiceConnectionState.Reconnecting
-                        notifier.updateForeground(connectionState)
-                    }
-                    is NotificationEvent.Delivered -> notifier.showEvent(event.item)
+                    NotificationEvent.Connected -> updateConnectionState(ServiceConnectionState.Online)
+                    is NotificationEvent.Disconnected -> updateConnectionState(ServiceConnectionState.Reconnecting)
+                    is NotificationEvent.Delivered -> container.notificationDelivery.deliver(event.item)
                     NotificationEvent.Unauthorized -> {
                         runCatching { container.authRepository.clearSession() }
                         stopForegroundAndSelf()
@@ -93,6 +88,11 @@ class NotificationService : Service() {
                 }
             }
         }
+    }
+
+    private fun updateConnectionState(state: ServiceConnectionState) {
+        connectionState = state
+        mainHandler.post { notifier.updateForeground(connectionState) }
     }
 
     private fun stopForegroundAndSelf() {

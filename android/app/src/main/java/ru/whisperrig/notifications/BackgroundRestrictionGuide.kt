@@ -14,8 +14,7 @@ fun backgroundGuideFor(manufacturer: String?): BackgroundRestrictionGuide {
             BackgroundRestrictionGuide.MIUI
         listOf("huawei", "honor").any { name.contains(it) } ->
             BackgroundRestrictionGuide.HARMONY
-        name.contains("lenovo") || name.contains("motorola") ->
-            BackgroundRestrictionGuide.LENOVO
+        name.contains("lenovo") -> BackgroundRestrictionGuide.LENOVO
         else -> BackgroundRestrictionGuide.GENERIC
     }
 }

@@ -1,6 +1,7 @@
 package ru.whisperrig.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -37,11 +39,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -67,9 +71,15 @@ fun NotificationSettingsScreen(
     val context = LocalContext.current
     var notificationsAllowed by remember { mutableStateOf(areSystemNotificationsEnabled(context)) }
     var runtimePermissionGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var permissionRequested by rememberSaveable { mutableStateOf(false) }
     var serviceEnabled by remember { mutableStateOf(store.isServiceEnabled()) }
-    var notificationPosted by remember { mutableStateOf(false) }
+    var testNotificationResult by remember { mutableStateOf<Boolean?>(null) }
     val guide = remember { backgroundGuideFor(Build.MANUFACTURER) }
+    val activity = context as? Activity
+    val shouldShowRationale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        activity?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true
+    val canRequestPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        !runtimePermissionGranted && (!permissionRequested || shouldShowRationale)
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -126,8 +136,9 @@ fun NotificationSettingsScreen(
         ) {
             PermissionCard(
                 notificationsAllowed = notificationsAllowed,
-                runtimePermissionGranted = runtimePermissionGranted,
+                canRequestPermission = canRequestPermission,
                 onRequestPermission = {
+                    permissionRequested = true
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
@@ -140,14 +151,13 @@ fun NotificationSettingsScreen(
             BackgroundCard(
                 serviceEnabled = serviceEnabled,
                 notificationsAllowed = notificationsAllowed,
-                notificationPosted = notificationPosted,
+                testNotificationResult = testNotificationResult,
                 onToggle = { enabled ->
                     serviceEnabled = enabled
                     if (enabled) controller.startAndEnable() else controller.disable()
                 },
                 onSendTest = {
-                    WhisperNotifier(context).showTestNotification()
-                    notificationPosted = true
+                    testNotificationResult = WhisperNotifier(context).showTestNotification()
                 },
             )
 
@@ -166,7 +176,7 @@ fun NotificationSettingsScreen(
 @Composable
 private fun PermissionCard(
     notificationsAllowed: Boolean,
-    runtimePermissionGranted: Boolean,
+    canRequestPermission: Boolean,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -203,7 +213,7 @@ private fun PermissionCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (!notificationsAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !runtimePermissionGranted) {
+        if (!notificationsAllowed && canRequestPermission) {
             Spacer(Modifier.height(12.dp))
             PrimaryButton(
                 text = stringResource(R.string.notifications_permission_allow),
@@ -224,7 +234,7 @@ private fun PermissionCard(
 private fun BackgroundCard(
     serviceEnabled: Boolean,
     notificationsAllowed: Boolean,
-    notificationPosted: Boolean,
+    testNotificationResult: Boolean?,
     onToggle: (Boolean) -> Unit,
     onSendTest: () -> Unit,
 ) {
@@ -237,7 +247,12 @@ private fun BackgroundCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp),
+                .heightIn(min = 48.dp)
+                .toggleable(
+                    value = serviceEnabled,
+                    role = Role.Switch,
+                    onValueChange = onToggle,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -246,7 +261,7 @@ private fun BackgroundCard(
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f),
             )
-            Switch(checked = serviceEnabled, onCheckedChange = onToggle)
+            Switch(checked = serviceEnabled, onCheckedChange = null)
         }
         Spacer(Modifier.height(4.dp))
         Text(
@@ -263,12 +278,20 @@ private fun BackgroundCard(
             onClick = onSendTest,
             enabled = notificationsAllowed,
         )
-        if (notificationPosted && notificationsAllowed) {
+        if (testNotificationResult != null) {
             Spacer(Modifier.height(6.dp))
+            val success = testNotificationResult == true
             Text(
-                text = stringResource(R.string.notifications_test_body),
+                text = stringResource(
+                    if (success) R.string.notifications_test_sent
+                    else R.string.notifications_test_failed,
+                ),
                 style = MaterialTheme.typography.bodySmall,
-                color = WhisperTheme.statusColors.ok,
+                color = if (success) {
+                    WhisperTheme.statusColors.ok
+                } else {
+                    WhisperTheme.statusColors.error
+                },
             )
         }
     }
@@ -299,12 +322,14 @@ private fun InstructionsCard(
             text = guideText,
             style = MaterialTheme.typography.bodyMedium,
         )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.notifications_instructions_generic),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (guide != BackgroundRestrictionGuide.GENERIC) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.notifications_instructions_generic),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             text = stringResource(R.string.notifications_instructions_boot),
