@@ -158,7 +158,8 @@ YouTrack: URL и токены пользователей задаются в `co
 - `GET /api/v1/notifications?limit=<1..200>` — журнал событий устройства: `id`, `category`,
   `kind` (`alert`/`recovery`), `title`, `body`, `data`, `created_at`, `status`
   (`pending`/`delivered`/`suppressed`), `reason` (`category_disabled`/`quiet_hours`) и
-  `delivered`; `last_event_id` — максимальный id события устройства.
+  `delivered`; `last_event_id` — максимальный id доставленного (`delivered`) события
+  устройства (курсор для WebSocket), `null` если доставок ещё не было.
 - `GET /api/v1/server/actions` — каталог разрешённых действий: юниты `youtrack-dispatcher`,
   `jarvis-voice`, `opencode-server`, `opencode-server-bob`, `opentunnel-default` (без
   `whisperrig`), старт/стоп/рестарт, старт/стоп/рестарт существующих Docker-контейнеров
@@ -202,15 +203,19 @@ YouTrack: URL и токены пользователей задаются в `co
   некорректном `last_event_id` — `4400`.
   Уведомления приходят сообщениями `{"type": "notification", "id": ..., "category": ...,
   "kind": "alert"|"recovery", "title": ..., "body": ..., "data": {...}, "created_at": ...}`.
-  Подключение с `?last_event_id=<id>` досылает пропущенные события устройства с большим id;
+  Подключение с `?last_event_id=<id>` досылает пропущенные события устройства с большим id
+  (курсор — `last_event_id` из журнала или id последнего полученного уведомления);
   уже доставленные события и повторы с тем же ключом дедупликации не отправляются.
+  Доставка на устройство сериализуется между его одновременными WS-подключениями, поэтому
+  одно событие не отправляется дважды.
   Наблюдатель уведомлений с интервалом `notifications_interval_seconds` (по умолчанию 15 с,
   0 — выключен) сравнивает снимки дашборда и шлёт события о падении/восстановлении сервисов и
   контейнеров, ошибках и сетевых обрывах диспетчера, упавших job агента, устаревшем бэкапе,
   пороге лимита OpenCode Go и проблемах Джарвиса. События `opencode_reply` создаёт
   наблюдатель подписок на сессии OpenCode (см. ниже). Настройки хранятся в SQLite
   (`notification_preferences`, `notification_quiet_hours`), журнал и доставки — в
-  `notification_events` и `notification_deliveries`.
+  `notification_events` и `notification_deliveries`; автоматической очистки журнала пока
+  нет.
 - `GET /api/v1/opencode/...` — раздел OpenCode через HTTP API экземпляра пользователя (Basic
   auth `opencode:<пароль из service.json>`): проекты с каноническими путями и порт экземпляра
   (`GET /projects`), сессии проекта с признаком занятости и подписки устройства
@@ -229,7 +234,8 @@ YouTrack: URL и токены пользователей задаются в `co
   догружает историю; чужой экземпляр недоступен, пароль не логируется.
 
 Авторизация: cookie для веба или `Authorization: Bearer <token>` для Android. Для
-cookie-запросов, меняющих состояние (`logout`, `DELETE`), обязателен заголовок
-`X-CSRF-Token` со значением cookie `whisperrig_csrf`. После `login_max_attempts` неудачных
+cookie-запросов, меняющих состояние (`logout`, `DELETE`, `PUT` настроек и уведомлений,
+`POST` действий и подтверждений), обязателен заголовок `X-CSRF-Token` со значением cookie
+`whisperrig_csrf`. После `login_max_attempts` неудачных
 попыток входа пользователь временно блокируется (`Retry-After`). Ошибки возвращаются в
 едином формате `{"error": {"code": "...", "message": "..."}}`.

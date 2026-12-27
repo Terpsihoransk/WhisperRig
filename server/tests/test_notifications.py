@@ -537,3 +537,182 @@ def test_evaluate_snapshot_handles_partial_snapshot(tmp_path):
     created = h.service.evaluate_snapshot(snapshot)
     assert len(created) == 1
     assert created[0]["title"] == "Сервис недоступен"
+
+
+def _run_incident_cycle(service: NotificationService) -> list[dict[str, Any]]:
+    snapshot = healthy_snapshot()
+    assert service.evaluate_snapshot(snapshot) == []
+    created: list[dict[str, Any]] = []
+
+    down = clone_snapshot(snapshot)
+    unit = service_item(down, "jarvis-voice")
+    unit["active"] = False
+    unit["state"] = "failed"
+    unit["error"] = "failed"
+    down["docker"]["containers"][0]["state"] = "exited"
+    batch = service.evaluate_snapshot(down)
+    assert {item["title"] for item in batch} == {"Сервис недоступен", "Контейнер остановлен"}
+    created.extend(batch)
+    batch = service.evaluate_snapshot(clone_snapshot(snapshot))
+    assert {item["title"] for item in batch} == {"Сервис восстановлен", "Контейнер восстановлен"}
+    created.extend(batch)
+
+    stale = clone_snapshot(snapshot)
+    stale["backup"]["status"] = "warning"
+    batch = service.evaluate_snapshot(stale)
+    assert [item["title"] for item in batch] == ["Пропущенный бэкап PostgreSQL"]
+    created.extend(batch)
+    batch = service.evaluate_snapshot(clone_snapshot(snapshot))
+    assert [item["title"] for item in batch] == ["Бэкап PostgreSQL восстановлен"]
+    created.extend(batch)
+
+    usage = clone_snapshot(snapshot)
+    usage["opencode_go"]["meters"][0]["used_percent"] = 95
+    batch = service.evaluate_snapshot(usage)
+    assert [item["kind"] for item in batch] == ["alert"]
+    created.extend(batch)
+    batch = service.evaluate_snapshot(clone_snapshot(snapshot))
+    assert [item["kind"] for item in batch] == ["recovery"]
+    created.extend(batch)
+
+    jarvis_bad = clone_snapshot(snapshot)
+    jarvis_bad["sections"]["jarvis"]["status"] = "error"
+    jarvis_bad["sections"]["jarvis"]["error"] = "Нет файла settings.json"
+    batch = service.evaluate_snapshot(jarvis_bad)
+    assert [item["category"] for item in batch] == ["jarvis"]
+    created.extend(batch)
+    batch = service.evaluate_snapshot(clone_snapshot(snapshot))
+    assert [item["category"] for item in batch] == ["jarvis"]
+    created.extend(batch)
+
+    disp_service = clone_snapshot(snapshot)
+    disp_service["sections"]["dispatcher"]["service_state"] = "inactive"
+    batch = service.evaluate_snapshot(disp_service)
+    assert [item["title"] for item in batch] == ["Диспетчер недоступен"]
+    created.extend(batch)
+    batch = service.evaluate_snapshot(clone_snapshot(snapshot))
+    assert [item["title"] for item in batch] == ["Диспетчер восстановлен"]
+    created.extend(batch)
+
+    disp_source = clone_snapshot(snapshot)
+    disp_source["sections"]["dispatcher"]["error"] = "Файл статуса не найден"
+    batch = service.evaluate_snapshot(disp_source)
+    assert [item["title"] for item in batch] == ["Ошибка диспетчера"]
+    created.extend(batch)
+    batch = service.evaluate_snapshot(clone_snapshot(snapshot))
+    assert [item["title"] for item in batch] == ["Ошибка диспетчера устранена"]
+    created.extend(batch)
+
+    disp_errors = clone_snapshot(snapshot)
+    section = disp_errors["sections"]["dispatcher"]
+    section["error_count"] = 1
+    section["last_error"] = {"text": "таймаут YouTrack", "at": 1}
+    section["network_error_count"] = 1
+    section["last_network_error"] = {"text": "SSL EOF", "at": 2}
+    section["consecutive_poll_failures"] = 2
+    section["last_job"] = {
+        "issue": "WR-6",
+        "role": "developer",
+        "outcome": "error",
+        "finished_at": 2000,
+    }
+    batch = service.evaluate_snapshot(disp_errors)
+    assert {item["title"] for item in batch} == {
+        "Ошибка диспетчера",
+        "Сетевой обрыв диспетчера",
+        "Сбои опроса диспетчера",
+        "Запуск агента завершился с ошибкой",
+    }
+    created.extend(batch)
+    batch = service.evaluate_snapshot(clone_snapshot(snapshot))
+    assert {item["title"] for item in batch} == {
+        "Связь диспетчера восстановлена",
+        "Следующий запуск агента успешен",
+    }
+    created.extend(batch)
+    return created
+
+
+def test_observer_dedup_keys_survive_service_restart(tmp_path):
+    h = Harness(tmp_path)
+    first = _run_incident_cycle(h.service)
+    restarted = NotificationService(h.db, clock=h.clock)
+    second = _run_incident_cycle(restarted)
+    assert len(second) == len(first)
+    assert {item["event_id"] for item in first}.isdisjoint({item["event_id"] for item in second})
+
+
+def test_dispatcher_error_counters_update_on_decrease(tmp_path):
+    h = Harness(tmp_path)
+    snapshot = healthy_snapshot()
+    h.service.evaluate_snapshot(snapshot)
+
+    high = clone_snapshot(snapshot)
+    section = high["sections"]["dispatcher"]
+    section["error_count"] = 3
+    section["last_error"] = {"text": "старая ошибка", "at": 1}
+    section["network_error_count"] = 3
+    section["last_network_error"] = {"text": "старый сетевой сбой", "at": 1}
+    created = h.service.evaluate_snapshot(high)
+    assert {item["title"] for item in created} == {"Ошибка диспетчера", "Сетевой обрыв диспетчера"}
+
+    # Частичное уменьшение счётчиков не даёт событий, но запоминается.
+    lower = clone_snapshot(snapshot)
+    section = lower["sections"]["dispatcher"]
+    section["error_count"] = 1
+    section["last_error"] = {"text": "промежуточная ошибка", "at": 2}
+    section["network_error_count"] = 1
+    section["last_network_error"] = {"text": "промежуточный сбой", "at": 2}
+    assert h.service.evaluate_snapshot(lower) == []
+
+    # Рост от нового меньшего значения снова уведомляет и берёт свежий текст ошибки.
+    again = clone_snapshot(snapshot)
+    section = again["sections"]["dispatcher"]
+    section["error_count"] = 2
+    section["last_error"] = {"text": "новая ошибка", "at": 3}
+    section["network_error_count"] = 2
+    section["last_network_error"] = {"text": "новый сетевой сбой", "at": 3}
+    created = h.service.evaluate_snapshot(again)
+    bodies = {item["title"]: item["body"] for item in created}
+    assert set(bodies) == {"Ошибка диспетчера", "Сетевой обрыв диспетчера"}
+    assert "новая ошибка" in bodies["Ошибка диспетчера"]
+    assert "новый сетевой сбой" in bodies["Сетевой обрыв диспетчера"]
+
+    # Сброс счётчиков и следующая ошибка с прежним номером тоже уведомляют.
+    assert h.service.evaluate_snapshot(clone_snapshot(snapshot)) == []
+    after_reset = clone_snapshot(snapshot)
+    section = after_reset["sections"]["dispatcher"]
+    section["error_count"] = 2
+    section["last_error"] = {"text": "ошибка после сброса", "at": 4}
+    section["network_error_count"] = 2
+    section["last_network_error"] = {"text": "сбой после сброса", "at": 4}
+    created = h.service.evaluate_snapshot(after_reset)
+    bodies = {item["title"]: item["body"] for item in created}
+    assert set(bodies) == {"Ошибка диспетчера", "Сетевой обрыв диспетчера"}
+    assert "ошибка после сброса" in bodies["Ошибка диспетчера"]
+    assert "сбой после сброса" in bodies["Сетевой обрыв диспетчера"]
+
+
+def test_jarvis_service_failure_not_duplicated_in_jarvis_category(tmp_path):
+    h = Harness(tmp_path)
+    snapshot = healthy_snapshot()
+    h.service.evaluate_snapshot(snapshot)
+
+    down = clone_snapshot(snapshot)
+    unit = service_item(down, "jarvis-voice")
+    unit["active"] = False
+    unit["state"] = "failed"
+    unit["error"] = "failed"
+    down["sections"]["jarvis"]["status"] = "error"
+    down["sections"]["jarvis"]["error"] = "Сервис не активен (ошибка)"
+    created = h.service.evaluate_snapshot(down)
+    assert [(item["category"], item["kind"]) for item in created] == [("service", "alert")]
+    recovered = h.service.evaluate_snapshot(clone_snapshot(snapshot))
+    assert [(item["category"], item["kind"]) for item in recovered] == [("service", "recovery")]
+
+    # Ошибка файлов состояния при работающем сервисе остаётся проблемой Джарвиса.
+    state_error = clone_snapshot(snapshot)
+    state_error["sections"]["jarvis"]["status"] = "error"
+    state_error["sections"]["jarvis"]["error"] = "Нет файла settings.json"
+    created = h.service.evaluate_snapshot(state_error)
+    assert [(item["category"], item["kind"]) for item in created] == [("jarvis", "alert")]

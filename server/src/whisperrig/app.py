@@ -573,7 +573,8 @@ def create_app(
     @app.get("/api/v1/notifications")
     def list_notifications(ctx: AuthDep, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
         items = app.state.notifications.history(ctx.device["id"], limit)
-        return {"items": items, "last_event_id": items[0]["id"] if items else None}
+        last_event_id = app.state.notifications.last_delivered_event_id(ctx.device["id"])
+        return {"items": items, "last_event_id": last_event_id}
 
     @app.get("/api/v1/server/actions")
     def server_action_catalog(_ctx: AuthDep) -> dict[str, Any]:
@@ -654,11 +655,14 @@ def create_app(
         raw_last = websocket.query_params.get("last_event_id")
         cursor: int | None = None
         if raw_last:
-            if not raw_last.isdigit():
+            invalid_last = not raw_last.isascii() or not raw_last.isdigit() or len(raw_last) > 19
+            if not invalid_last:
+                cursor = int(raw_last)
+                invalid_last = cursor > 2**63 - 1
+            if invalid_last:
                 await websocket.accept()
                 await websocket.close(code=4400, reason="invalid last_event_id")
                 return
-            cursor = int(raw_last)
         await websocket.accept()
         dashboard_service = app.state.dashboard
         notifications_service = app.state.notifications
@@ -669,6 +673,7 @@ def create_app(
         loop = asyncio.get_running_loop()
         connection = DeviceConnection(ctx.device["id"], loop)
         hub.register(connection)
+        delivery_lock = hub.delivery_lock(ctx.device["id"])
         last_update = float("-inf")
         last_ping = loop.time()
         last_seen = loop.time()
@@ -677,14 +682,17 @@ def create_app(
 
         async def deliver_pending() -> None:
             nonlocal cursor
-            pending = await run_in_threadpool(
-                notifications_service.pending_deliveries, ctx.device["id"], cursor
-            )
-            for item in pending:
-                await websocket.send_json(notification_message(item))
-                await run_in_threadpool(notifications_service.mark_delivered, item["id"], ctx.device["id"])
-                if cursor is None or item["id"] > cursor:
-                    cursor = item["id"]
+            async with delivery_lock:
+                pending = await run_in_threadpool(
+                    notifications_service.pending_deliveries, ctx.device["id"], cursor
+                )
+                for item in pending:
+                    await websocket.send_json(notification_message(item))
+                    await run_in_threadpool(
+                        notifications_service.mark_delivered, item["id"], ctx.device["id"]
+                    )
+                    if cursor is None or item["id"] > cursor:
+                        cursor = item["id"]
 
         try:
             await deliver_pending()

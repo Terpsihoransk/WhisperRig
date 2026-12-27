@@ -459,15 +459,111 @@ def test_ws_rejects_invalid_last_event_id(settings):
     app = _make_app(ws_settings)
     with TestClient(app) as client:
         token, _device_id = _android_login(client)
+        for raw in ("abc", "²", "9" * 30):
+            with (
+                client.websocket_connect(
+                    f"/api/v1/ws?last_event_id={raw}",
+                    headers=_bearer(token),
+                ) as ws,
+                pytest.raises(WebSocketDisconnect) as exc_info,
+            ):
+                ws.receive_json()
+            assert exc_info.value.code == 4400
+
+
+def test_ws_two_connections_same_device_no_duplicate_delivery(settings):
+    ws_settings = replace(
+        settings,
+        notifications_interval_seconds=0,
+        dashboard_interval_seconds=10.0,
+        ws_heartbeat_seconds=10.0,
+        ws_client_timeout_seconds=5.0,
+    )
+    app = _make_app(ws_settings)
+    with TestClient(app) as client:
+        token, _device_id = _android_login(client)
+        headers = _bearer(token)
         with (
-            client.websocket_connect(
-                "/api/v1/ws?last_event_id=abc",
-                headers=_bearer(token),
-            ) as ws,
-            pytest.raises(WebSocketDisconnect) as exc_info,
+            client.websocket_connect("/api/v1/ws", headers=headers) as ws1,
+            client.websocket_connect("/api/v1/ws", headers=headers) as ws2,
         ):
-            ws.receive_json()
-        assert exc_info.value.code == 4400
+            assert ws1.receive_json()["type"] == "dashboard"
+            assert ws2.receive_json()["type"] == "dashboard"
+            expected: list[int] = []
+            received: list[dict[str, Any]] = []
+            for index in range(4):
+                created = app.state.notifications.publish(
+                    category="service",
+                    title="Сервис недоступен",
+                    body=f"сервис {index} упал",
+                    dedup_key=f"service:ws-duplicate:{index}",
+                    user_id=1,
+                )[0]
+                expected.append(created["event_id"])
+                for ws in (ws1, ws2):
+                    for message in _ping_barrier(ws):
+                        if message.get("type") == "notification":
+                            received.append(message)
+            ids = [item["id"] for item in received]
+            assert sorted(ids) == sorted(expected)
+
+
+def test_notifications_last_event_id_cursor_counts_only_delivered(settings):
+    ws_settings = replace(
+        settings,
+        notifications_interval_seconds=0,
+        dashboard_interval_seconds=10.0,
+        ws_heartbeat_seconds=10.0,
+        ws_client_timeout_seconds=5.0,
+    )
+    app = _make_app(ws_settings)
+    with TestClient(app) as client:
+        token, _device_id = _android_login(client)
+        headers = _bearer(token)
+        pending = app.state.notifications.publish(
+            category="service",
+            title="Сервис недоступен",
+            body="Джарвис упал",
+            dedup_key="service:cursor:pending",
+            user_id=1,
+        )[0]
+        disable = client.put(
+            "/api/v1/settings/notifications",
+            headers=headers,
+            json={"scope": "device", "categories": {"backup": False}},
+        )
+        assert disable.status_code == 200
+        suppressed = app.state.notifications.publish(
+            category="backup",
+            title="Пропущенный бэкап PostgreSQL",
+            body="Бэкап: 5 дн назад",
+            dedup_key="backup:cursor:suppressed",
+            user_id=1,
+        )[0]
+        assert suppressed["event_id"] > pending["event_id"]
+        assert suppressed["status"] == "suppressed"
+
+        before = client.get("/api/v1/notifications", headers=headers).json()
+        assert [item["id"] for item in before["items"]] == [
+            suppressed["event_id"],
+            pending["event_id"],
+        ]
+        assert before["last_event_id"] is None
+
+        with client.websocket_connect("/api/v1/ws", headers=headers) as ws:
+            message = _receive_type(ws, "notification")
+            assert message["id"] == pending["event_id"]
+
+        after = client.get("/api/v1/notifications", headers=headers).json()
+        assert after["items"][0]["id"] == suppressed["event_id"]
+        assert after["last_event_id"] == pending["event_id"]
+        with client.websocket_connect(
+            f"/api/v1/ws?last_event_id={after['last_event_id']}",
+            headers=headers,
+        ) as ws:
+            assert ws.receive_json()["type"] == "dashboard"
+            seen = _ping_barrier(ws)
+            assert all(item["type"] != "notification" for item in seen)
 
 
 def test_notification_monitor_polls_dashboard(settings):
