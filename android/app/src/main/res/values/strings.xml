@@ -320,6 +320,11 @@
     <string name="dispatcher_log_choose">Выберите лог в списке выше или нажмите «Открыть лог» у задачи.</string>
 
     <string name="settings_title">Настройки</string>
+    <string name="settings_theme_title">Тема оформления</string>
+    <string name="settings_theme_hint">Тихий лес — основной тёмный вариант, светлая и тёплый уголь — на выбор.</string>
+    <string name="settings_theme_forest">Тихий лес</string>
+    <string name="settings_theme_light">Светлая</string>
+    <string name="settings_theme_warm">Тёплый уголь</string>
     <string name="settings_profile_title">Профиль</string>
     <string name="settings_profile_subtitle">Логин %1$s</string>
     <string name="settings_devices_title">Устройства</string>

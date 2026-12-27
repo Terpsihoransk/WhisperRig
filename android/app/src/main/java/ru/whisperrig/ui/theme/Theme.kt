@@ -16,6 +16,17 @@ private val WhisperShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp),
 )
 
+enum class WhisperThemeMode(val key: String) {
+    FOREST("forest"),
+    LIGHT("light"),
+    WARM("warm");
+
+    companion object {
+        fun fromKey(value: String?): WhisperThemeMode =
+            entries.firstOrNull { it.key == value } ?: FOREST
+    }
+}
+
 object WhisperTheme {
     val statusColors: WhisperStatusColors
         @Composable
@@ -25,13 +36,22 @@ object WhisperTheme {
 
 @Composable
 fun WhisperRigTheme(
-    darkTheme: Boolean = true,
+    theme: WhisperThemeMode = WhisperThemeMode.FOREST,
     content: @Composable () -> Unit,
 ) {
-    val statusColors = if (darkTheme) DarkStatusColors else LightStatusColors
+    val colorScheme = when (theme) {
+        WhisperThemeMode.FOREST -> WhisperDarkColorScheme
+        WhisperThemeMode.LIGHT -> WhisperLightColorScheme
+        WhisperThemeMode.WARM -> WhisperWarmColorScheme
+    }
+    val statusColors = when (theme) {
+        WhisperThemeMode.FOREST -> DarkStatusColors
+        WhisperThemeMode.LIGHT -> LightStatusColors
+        WhisperThemeMode.WARM -> WarmStatusColors
+    }
     CompositionLocalProvider(LocalWhisperStatusColors provides statusColors) {
         MaterialTheme(
-            colorScheme = if (darkTheme) WhisperDarkColorScheme else WhisperLightColorScheme,
+            colorScheme = colorScheme,
             typography = WhisperTypography,
             shapes = WhisperShapes,
             content = content,

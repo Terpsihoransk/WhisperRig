@@ -32,6 +32,7 @@ import ru.whisperrig.data.SessionPrefs
 import ru.whisperrig.data.SettingsRepository
 import ru.whisperrig.data.SharedPrefsNotificationStore
 import ru.whisperrig.data.SharedPrefsSessionStore
+import ru.whisperrig.data.ThemeController
 import ru.whisperrig.data.TokenStore
 import ru.whisperrig.data.WhisperRigApi
 import ru.whisperrig.data.YouTrackRepository
@@ -44,6 +45,7 @@ import ru.whisperrig.notifications.SystemNotificationDelivery
 class AppContainer(context: android.content.Context) {
     private val httpClient = createHttpClient()
 
+    val themeController: ThemeController = ThemeController(context)
     val tokenStore: TokenStore = KeystoreTokenStore(context)
     val sessionPrefs: SessionPrefs = SharedPrefsSessionStore(context)
     val authRepository: AuthRepository = DefaultAuthRepository(

@@ -46,9 +46,9 @@
   gap: 24px;
   align-content: start;
   width: 100%;
-  max-width: 1320px;
+  max-width: var(--content-max);
   margin-inline: auto;
-  padding: 24px 24px 40px;
+  padding: 24px var(--content-pad) 40px;
 }
 
 .yt-page-head {
@@ -836,6 +836,28 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Широкий экран: рабочая область занимает всю ширину, все 9 колонок доски видны без горизонтальной прокрутки. */
+@media (min-width: 1800px) {
+  .yt-board-wrap {
+    overflow-x: visible;
+    padding-bottom: 0;
+  }
+
+  .yt-board {
+    min-width: 0;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .yt-kcol {
+    padding: 10px 8px;
+  }
+
+  .yt-kcard {
+    padding: 10px;
+  }
 }
 
 @media (max-width: 760px) {

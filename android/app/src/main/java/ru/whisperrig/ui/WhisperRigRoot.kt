@@ -603,6 +603,7 @@ private fun AppNavHost(
         }
         composable(Routes.SETTINGS) {
             val loggedIn = session as? AppSessionState.LoggedIn ?: return@composable
+            val themeMode by container.themeController.mode.collectAsStateWithLifecycle()
             val settingsViewModel: SettingsViewModel = viewModel(
                 factory = SimpleViewModelFactory {
                     SettingsViewModel(container.settingsRepository, container.authRepository)
@@ -631,6 +632,8 @@ private fun AppNavHost(
                 onOpenNotifications = {
                     navController.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true }
                 },
+                themeMode = themeMode,
+                onThemeModeChange = container.themeController::setMode,
                 onLogout = settingsViewModel::logout,
             )
         }

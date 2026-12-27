@@ -6,6 +6,7 @@ import { Dashboard } from './Dashboard'
 import type { DashboardData } from './dashboard'
 import type { PageId } from './nav'
 import { useTheme } from './theme'
+import type { Theme } from './theme'
 import { LoadingState, ThemeToggle } from './ui'
 import type { ToastMessage } from './ui'
 
@@ -19,13 +20,13 @@ function LoginForm({
   error,
   onLogin,
   theme,
-  onToggleTheme,
+  onThemeChange,
 }: {
   busy: boolean
   error: string
   onLogin: (username: string, password: string) => void
-  theme: 'dark' | 'light'
-  onToggleTheme: () => void
+  theme: Theme
+  onThemeChange: (theme: Theme) => void
 }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -79,7 +80,7 @@ function LoginForm({
         <form className="login-form" onSubmit={handleSubmit}>
           <div className="between">
             <h2 id="form-title">Вход в панель</h2>
-            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            <ThemeToggle theme={theme} onChange={onThemeChange} />
           </div>
           {error && (
             <p className="banner banner--error" role="alert">
@@ -137,7 +138,7 @@ export default function App() {
   const [wsState, setWsState] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
   const [page, setPage] = useState<PageId>('dashboard')
   const [toast, setToast] = useState<ToastMessage | null>(null)
-  const { theme, toggleTheme } = useTheme()
+  const { theme, setTheme } = useTheme()
 
   useEffect(() => {
     if (!toast) {
@@ -381,7 +382,7 @@ export default function App() {
         error={error}
         onLogin={handleLogin}
         theme={theme}
-        onToggleTheme={toggleTheme}
+        onThemeChange={setTheme}
       />
     )
   }
@@ -399,7 +400,7 @@ export default function App() {
       page={page}
       theme={theme}
       toast={toast}
-      onToggleTheme={toggleTheme}
+      onThemeChange={setTheme}
       onPageChange={setPage}
       onLogout={handleLogout}
       onRevoke={handleRevoke}

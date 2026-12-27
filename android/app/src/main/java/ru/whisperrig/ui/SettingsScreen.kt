@@ -1,6 +1,7 @@
 package ru.whisperrig.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.whisperrig.R
@@ -41,6 +44,7 @@ import ru.whisperrig.data.DeviceDto
 import ru.whisperrig.data.NotificationCategorySettingDto
 import ru.whisperrig.data.NotificationSettingsDto
 import ru.whisperrig.data.formatServerDateTime
+import ru.whisperrig.ui.theme.WhisperThemeMode
 
 @Composable
 fun SettingsScreen(
@@ -57,6 +61,8 @@ fun SettingsScreen(
     onCancelRevoke: () -> Unit,
     onConfirmRevoke: () -> Unit,
     onOpenNotifications: () -> Unit,
+    themeMode: WhisperThemeMode,
+    onThemeModeChange: (WhisperThemeMode) -> Unit,
     onLogout: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onStart() }
@@ -100,6 +106,7 @@ fun SettingsScreen(
             }
 
             ProfileCard(username)
+            ThemeCard(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
             DevicesCard(
                 state = state,
                 onRefresh = onRefresh,
@@ -174,6 +181,72 @@ private fun ProfileCard(username: String) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ThemeCard(
+    themeMode: WhisperThemeMode,
+    onThemeModeChange: (WhisperThemeMode) -> Unit,
+) {
+    SectionCard {
+        Column {
+            Text(
+                text = stringResource(R.string.settings_theme_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_theme_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            ThemeOption(
+                mode = WhisperThemeMode.FOREST,
+                label = stringResource(R.string.settings_theme_forest),
+                current = themeMode,
+                onSelect = onThemeModeChange,
+            )
+            ThemeOption(
+                mode = WhisperThemeMode.LIGHT,
+                label = stringResource(R.string.settings_theme_light),
+                current = themeMode,
+                onSelect = onThemeModeChange,
+            )
+            ThemeOption(
+                mode = WhisperThemeMode.WARM,
+                label = stringResource(R.string.settings_theme_warm),
+                current = themeMode,
+                onSelect = onThemeModeChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeOption(
+    mode: WhisperThemeMode,
+    label: String,
+    current: WhisperThemeMode,
+    onSelect: (WhisperThemeMode) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.RadioButton) { onSelect(mode) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RadioButton(
+            selected = mode == current,
+            onClick = { onSelect(mode) },
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
 
