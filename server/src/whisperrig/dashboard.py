@@ -73,14 +73,20 @@ class DashboardService:
         self._cache: tuple[float, dict[str, Any]] | None = None
 
     def snapshot(self) -> dict[str, Any]:
-        # Общий снимок для всех клиентов: внешние источники опрашиваются
-        # не чаще ttl_seconds, независимо от числа WS/HTTP запросов.
+        """Вернуть сводку дашборда только для чтения.
+
+        Общий снимок для всех клиентов: внешние источники опрашиваются не чаще
+        ttl_seconds, независимо от числа WS/HTTP запросов. Возвращаемый словарь
+        разделяется между HTTP-сериализацией, WS и уведомлениями и не должен
+        изменяться вызывающими. Метка кэша ставится после завершения сбора, чтобы
+        ожидающие на блокировке клиенты получили уже готовый свежий снимок.
+        """
         with self._lock:
             now = self.clock()
             if self._cache is not None and self.ttl_seconds > 0 and now - self._cache[0] < self.ttl_seconds:
                 return self._cache[1]
             data = self._collect()
-            self._cache = (now, data)
+            self._cache = (self.clock(), data)
             return data
 
     def _collect(self) -> dict[str, Any]:
@@ -181,7 +187,11 @@ class DashboardService:
             parts.append(f"Сетевых сбоев: {network_error_count}")
         if consecutive:
             parts.append(f"Неудачных опросов подряд: {consecutive}")
-        if errors:
+        last_outcome = ""
+        if isinstance(last_job, dict):
+            last_outcome = str(last_job.get("outcome") or "").strip()
+        last_job_failed = bool(last_outcome and last_outcome.lower() != "success")
+        if errors or last_job_failed:
             status = "error"
         elif error_count or network_error_count or consecutive:
             status = "warning"
