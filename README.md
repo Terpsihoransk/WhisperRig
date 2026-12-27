@@ -5,7 +5,7 @@
 
 **Версия**: 0.1.0
 
-![Экран «Агенты»](docs/screenshots/agents.png)
+![Экран «Агенты»](docs/screenshots/agents.jpg)
 
 ## О проекте
 
