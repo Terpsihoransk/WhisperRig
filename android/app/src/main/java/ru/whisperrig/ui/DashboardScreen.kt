@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,15 +36,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import ru.whisperrig.R
 import ru.whisperrig.data.DashboardData
+import ru.whisperrig.data.NotificationSection
 import ru.whisperrig.data.JobDto
 import ru.whisperrig.data.TileStatus
 import ru.whisperrig.data.formatBytes
@@ -56,6 +70,7 @@ import ru.whisperrig.data.parseTileStatus
 import ru.whisperrig.data.problemsStatus
 import ru.whisperrig.data.serverStatus
 import ru.whisperrig.data.serverSummary
+import ru.whisperrig.notifications.areSystemNotificationsEnabled
 import ru.whisperrig.ui.theme.MonoTextStyle
 import ru.whisperrig.ui.theme.WhisperTheme
 
@@ -63,11 +78,32 @@ import ru.whisperrig.ui.theme.WhisperTheme
 fun DashboardScreen(
     state: DashboardUiState,
     username: String,
+    highlightSection: NotificationSection?,
+    onHighlightSectionConsumed: () -> Unit,
+    onOpenNotifications: () -> Unit,
     onStart: () -> Unit,
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
 ) {
-    androidx.compose.runtime.LaunchedEffect(Unit) { onStart() }
+    LaunchedEffect(Unit) { onStart() }
+    LaunchedEffect(highlightSection) {
+        if (highlightSection != null) {
+            delay(8_000)
+            onHighlightSectionConsumed()
+        }
+    }
+    val context = LocalContext.current
+    var notificationsAllowed by remember { mutableStateOf(areSystemNotificationsEnabled(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsAllowed = areSystemNotificationsEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -77,12 +113,19 @@ fun DashboardScreen(
         DashboardTopBar(
             username = username,
             state = state,
+            onOpenNotifications = onOpenNotifications,
             onRefresh = onRefresh,
             onLogout = onLogout,
         )
         val data = state.data
         when {
-            data != null -> DashboardContent(data = data, state = state)
+            data != null -> DashboardContent(
+                data = data,
+                state = state,
+                notificationsAllowed = notificationsAllowed,
+                highlightSection = highlightSection,
+                onOpenNotifications = onOpenNotifications,
+            )
             state.error != null -> DashboardErrorState(
                 error = state.error,
                 connection = state.connection,
@@ -98,6 +141,7 @@ fun DashboardScreen(
 private fun DashboardTopBar(
     username: String,
     state: DashboardUiState,
+    onOpenNotifications: () -> Unit,
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -126,6 +170,15 @@ private fun DashboardTopBar(
             }
         }
         ConnectionBadge(state.connection)
+        IconButton(
+            onClick = onOpenNotifications,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Notifications,
+                contentDescription = stringResource(R.string.dashboard_notifications),
+            )
+        }
         IconButton(
             onClick = onRefresh,
             enabled = !state.refreshing && !state.loading,
@@ -239,26 +292,44 @@ private fun DashboardErrorState(
 private fun DashboardContent(
     data: DashboardData,
     state: DashboardUiState,
+    notificationsAllowed: Boolean,
+    highlightSection: NotificationSection?,
+    onOpenNotifications: () -> Unit,
 ) {
+    val listState = rememberLazyListState()
+    val showOffline = state.connection == ConnectionState.Reconnecting
+    val warningError = state.error?.takeIf { !showOffline }
+    val sectionIndex = (if (!notificationsAllowed) 1 else 0) +
+        (if (showOffline) 1 else 0) + (if (warningError != null) 1 else 0) + 2
+    LaunchedEffect(highlightSection) {
+        if (highlightSection != null && highlightSection != NotificationSection.DASHBOARD) {
+            listState.animateScrollToItem(sectionIndex)
+        }
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (state.connection == ConnectionState.Reconnecting) {
+        if (!notificationsAllowed) {
+            item(key = "notifications-permission") {
+                NotificationPermissionBanner(onOpenNotifications = onOpenNotifications)
+            }
+        }
+        if (showOffline) {
             item(key = "offline") {
                 OfflineBanner(generatedAt = data.generatedAt)
             }
         }
-        val error = state.error
-        if (error != null && state.connection != ConnectionState.Reconnecting) {
+        if (warningError != null) {
             item(key = "warning") {
-                WarningBanner(error = error)
+                WarningBanner(error = warningError)
             }
         }
         item(key = "shift") { ShiftCard(data = data) }
         item(key = "server-metrics") { ServerMetricsCard(data = data) }
-        item(key = "sections") { SectionListCard(data = data) }
+        item(key = "sections") { SectionListCard(data = data, highlightSection = highlightSection) }
         item(key = "problems") { ProblemsCard(data = data) }
         item(key = "snapshot") {
             Text(
@@ -268,6 +339,35 @@ private fun DashboardContent(
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
             )
+        }
+    }
+}
+
+@Composable
+private fun NotificationPermissionBanner(onOpenNotifications: () -> Unit) {
+    val colors = WhisperTheme.statusColors
+    Surface(
+        color = colors.warnContainer,
+        contentColor = colors.warn,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.dashboard_permission_banner),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onOpenNotifications,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.dashboard_permission_action))
+            }
         }
     }
 }
@@ -531,45 +631,52 @@ private fun MetricRow(label: String, value: String) {
 }
 
 private data class DashboardSectionRow(
+    val section: NotificationSection,
     val title: String,
     val status: TileStatus,
     val summary: String,
 )
 
 @Composable
-private fun SectionListCard(data: DashboardData) {
+private fun SectionListCard(data: DashboardData, highlightSection: NotificationSection?) {
     val sections = data.sections
     val rows = listOf(
         DashboardSectionRow(
+            section = NotificationSection.SERVER,
             title = stringResource(R.string.section_server),
             status = data.serverStatus(),
             summary = data.serverSummary(),
         ),
         buildSectionRow(
+            section = NotificationSection.DOCKER,
             title = stringResource(R.string.section_docker),
             rawStatus = sections.docker.status,
             rawSummary = sections.docker.summary,
             rawError = sections.docker.error,
         ),
         buildSectionRow(
+            section = NotificationSection.DISPATCHER,
             title = stringResource(R.string.section_dispatcher),
             rawStatus = sections.dispatcher.status,
             rawSummary = sections.dispatcher.summary,
             rawError = sections.dispatcher.error,
         ),
         buildSectionRow(
+            section = NotificationSection.YOUTRACK,
             title = stringResource(R.string.section_youtrack),
             rawStatus = sections.youtrack.status,
             rawSummary = sections.youtrack.summary,
             rawError = sections.youtrack.error,
         ),
         buildSectionRow(
+            section = NotificationSection.OPENCODE,
             title = stringResource(R.string.section_opencode),
             rawStatus = sections.opencode.status,
             rawSummary = sections.opencode.summary,
             rawError = sections.opencode.error,
         ),
         buildSectionRow(
+            section = NotificationSection.JARVIS,
             title = stringResource(R.string.section_jarvis),
             rawStatus = sections.jarvis.status,
             rawSummary = sections.jarvis.summary,
@@ -581,13 +688,14 @@ private fun SectionListCard(data: DashboardData) {
             if (index > 0) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-            SectionRow(row)
+            SectionRow(row, highlighted = row.section == highlightSection)
         }
     }
 }
 
 @Composable
 private fun buildSectionRow(
+    section: NotificationSection,
     title: String,
     rawStatus: String?,
     rawSummary: String?,
@@ -597,6 +705,7 @@ private fun buildSectionRow(
         ?: rawError?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.dashboard_section_empty)
     return DashboardSectionRow(
+        section = section,
         title = title,
         status = parseTileStatus(rawStatus),
         summary = summary,
@@ -604,11 +713,14 @@ private fun buildSectionRow(
 }
 
 @Composable
-private fun SectionRow(row: DashboardSectionRow) {
+private fun SectionRow(row: DashboardSectionRow, highlighted: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .background(
+                if (highlighted) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -1,21 +1,48 @@
 package ru.whisperrig
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import ru.whisperrig.data.NotificationSection
+import ru.whisperrig.notifications.NotificationDeepLink
 import ru.whisperrig.ui.WhisperRigRoot
 import ru.whisperrig.ui.theme.WhisperRigTheme
 
 class MainActivity : ComponentActivity() {
+    private lateinit var container: AppContainer
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val container = (application as WhisperRigApplication).container
+        container = (application as WhisperRigApplication).container
+        handleDeepLink(intent)
         setContent {
             WhisperRigTheme(darkTheme = true) {
                 WhisperRigRoot(container)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLink(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // После возврата в приложение поднимаем сервис, если его остановила система.
+        if (container.sessionPrefs.loadUsername() != null) {
+            container.notificationController.ensureStarted()
+        }
+    }
+
+    private fun handleDeepLink(intent: Intent?) {
+        val raw = intent?.getStringExtra(NotificationDeepLink.EXTRA_TARGET_SECTION) ?: return
+        intent.removeExtra(NotificationDeepLink.EXTRA_TARGET_SECTION)
+        val section = NotificationSection.fromKey(raw) ?: NotificationSection.DASHBOARD
+        container.deepLinks.open(section)
     }
 }

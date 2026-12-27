@@ -28,7 +28,26 @@ fun WhisperRigRoot(container: AppContainer) {
         factory = SimpleViewModelFactory { AppViewModel(container.authRepository) },
     )
     val session by appViewModel.state.collectAsStateWithLifecycle()
+    val deepLink by container.deepLinks.request.collectAsStateWithLifecycle()
     val navController = rememberNavController()
+
+    LaunchedEffect(session) {
+        when (session) {
+            is AppSessionState.LoggedIn -> container.notificationController.ensureStarted()
+            AppSessionState.LoggedOut -> container.notificationController.onSessionEnded()
+            AppSessionState.Loading -> Unit
+        }
+    }
+    LaunchedEffect(session, deepLink) {
+        if (session is AppSessionState.LoggedIn && deepLink != null) {
+            val route = navController.currentBackStackEntry?.destination?.route
+            if (route != null && route != "dashboard" && route != "splash" && route != "login") {
+                if (!navController.popBackStack("dashboard", inclusive = false)) {
+                    navController.navigate("dashboard") { launchSingleTop = true }
+                }
+            }
+        }
+    }
 
     NavHost(navController = navController, startDestination = "splash") {
         composable("splash") {
@@ -55,6 +74,7 @@ fun WhisperRigRoot(container: AppContainer) {
             val user = state.loggedInUser
             LaunchedEffect(user) {
                 if (user != null) {
+                    container.notificationController.onLoggedIn()
                     appViewModel.onLoggedIn(user)
                     navController.navigate("dashboard") {
                         popUpTo("login") { inclusive = true }
@@ -93,9 +113,19 @@ fun WhisperRigRoot(container: AppContainer) {
             DashboardScreen(
                 state = state,
                 username = loggedIn.user.username,
+                highlightSection = deepLink?.section,
+                onHighlightSectionConsumed = container.deepLinks::consume,
+                onOpenNotifications = { navController.navigate("notifications") },
                 onStart = dashboardViewModel::start,
                 onRefresh = dashboardViewModel::refresh,
                 onLogout = dashboardViewModel::logout,
+            )
+        }
+        composable("notifications") {
+            NotificationSettingsScreen(
+                store = container.notificationStore,
+                controller = container.notificationController,
+                onBack = { navController.popBackStack() },
             )
         }
     }

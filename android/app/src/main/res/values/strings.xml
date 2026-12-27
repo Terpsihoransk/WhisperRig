@@ -82,4 +82,58 @@
         <item quantity="many">%1$d проблем</item>
         <item quantity="other">%1$d проблем</item>
     </plurals>
+
+    <string name="dashboard_notifications">Уведомления и разрешения</string>
+    <string name="dashboard_permission_banner">Уведомления не разрешены: системные оповещения не появятся.</string>
+    <string name="dashboard_permission_action">Настроить</string>
+
+    <string name="notifications_title">Уведомления</string>
+    <string name="notifications_back">Назад</string>
+    <string name="notifications_permission_title">Системные уведомления</string>
+    <string name="notifications_permission_granted">Уведомления разрешены</string>
+    <string name="notifications_permission_denied">Уведомления запрещены: события приходят, но система их не показывает.</string>
+    <string name="notifications_permission_allow">Разрешить уведомления</string>
+    <string name="notifications_permission_settings">Настройки уведомлений</string>
+    <string name="notifications_permission_hint">На Android 13 и новее нужно разрешение POST_NOTIFICATIONS. Если окно не появляется, включите уведомления в настройках приложения.</string>
+    <string name="notifications_background_title">Фоновое отслеживание</string>
+    <string name="notifications_background_switch">Следить за сервером и сессиями</string>
+    <string name="notifications_background_hint">Foreground-сервис держит постоянное WebSocket-соединение и показывает постоянное уведомление. Категории и тихие часы учитываются на сервере.</string>
+    <string name="notifications_background_disabled_hint">Фоновое отслеживание выключено: уведомления не приходят, пока приложение закрыто.</string>
+    <string name="notifications_test_send">Отправить тестовое уведомление</string>
+    <string name="notifications_test_title">Тестовое уведомление</string>
+    <string name="notifications_test_body">Так придут уведомления о новых ответах и проблемах сервера.</string>
+    <string name="notifications_instructions_title">Автозапуск и работа в фоне</string>
+    <string name="notifications_instructions_generic">Настройки Android → Приложения → WhisperRig → Батарея → Без ограничений. Не выгружайте приложение из списка недавних задач.</string>
+    <string name="notifications_instructions_miui">MIUI и HyperOS: Настройки → Приложения → WhisperRig → Автозапуск — включить; Батарея → Без ограничений; в списке недавних приложений закрепите карточку WhisperRig.</string>
+    <string name="notifications_instructions_harmony">HarmonyOS и EMUI: Настройки → Батарея → Запуск приложений → WhisperRig → Управление вручную: разрешите автозапуск, косвенный запуск и работу в фоне.</string>
+    <string name="notifications_instructions_lenovo">Lenovo: Настройки → Приложения → WhisperRig → Батарея → Без ограничений; разрешите автозапуск в настройках безопасности.</string>
+    <string name="notifications_instructions_boot">После перезагрузки устройства сервис запускается сам, если включено фоновое отслеживание и вход сохранён («Запомнить это устройство»).</string>
+    <string name="notifications_open_app_settings">Настройки приложения</string>
+    <string name="notifications_open_battery_settings">Настройки батареи</string>
+    <string name="notifications_open_autostart_settings">Настройки автозапуска</string>
+
+    <string name="notification_channel_foreground_name">Фоновое отслеживание</string>
+    <string name="notification_channel_foreground_description">Постоянное уведомление активного WebSocket-соединения</string>
+    <string name="notification_channel_opencode_reply_name">Ответ в отслеживаемой сессии</string>
+    <string name="notification_channel_opencode_reply_description">Ответ ассистента в отслеживаемой сессии OpenCode</string>
+    <string name="notification_channel_service_name">Сервисы и контейнеры</string>
+    <string name="notification_channel_service_description">Падение и восстановление сервисов и контейнеров</string>
+    <string name="notification_channel_dispatcher_name">Диспетчер</string>
+    <string name="notification_channel_dispatcher_description">Ошибки и сетевой обрыв диспетчера</string>
+    <string name="notification_channel_agent_job_name">Запуски агентов</string>
+    <string name="notification_channel_agent_job_description">Упавший запуск агента и восстановление</string>
+    <string name="notification_channel_backup_name">Бэкап PostgreSQL</string>
+    <string name="notification_channel_backup_description">Пропущенный бэкап PostgreSQL и восстановление</string>
+    <string name="notification_channel_subscription_name">Лимит подписки OpenCode Go</string>
+    <string name="notification_channel_subscription_description">Порог 90% и исчерпание лимита</string>
+    <string name="notification_channel_jarvis_name">Джарвис</string>
+    <string name="notification_channel_jarvis_description">Проблемы Джарвиса и восстановление</string>
+
+    <string name="notification_default_title">WhisperRig</string>
+    <string name="notification_action_open">Открыть</string>
+    <string name="notification_service_title">Слежу за сервером и сессиями</string>
+    <string name="notification_service_connecting">Подключаемся к серверу…</string>
+    <string name="notification_service_online">Соединение WebSocket активно; уведомления приходят в фоне.</string>
+    <string name="notification_service_reconnecting">Связь прервана, переподключаемся…</string>
+    <string name="notification_service_disable">Отключить</string>
 </resources>
