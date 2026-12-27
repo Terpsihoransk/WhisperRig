@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiFetch } from './api'
 import { formatMsTime, formatTime } from './dashboard'
+import { ConfirmDialog } from './ui'
 import {
   formatElapsed,
   outcomeTone,
@@ -575,9 +576,9 @@ export function DispatcherPage() {
                     >
                       <div className="service-action-head">
                         <span className="status-name">
-                          <span
-                            className={`dot dot-${log.name === selectedLog ? 'ok' : 'unknown'}`}
-                          />
+                          {log.name === selectedLog && (
+                            <span className="dot dot-ok" aria-hidden="true" />
+                          )}
                           {log.name}
                         </span>
                         <span className="muted small">
@@ -639,7 +640,12 @@ export function DispatcherPage() {
           </p>
         )}
         {logData && logData.lines.length > 0 ? (
-          <pre className="log-view" aria-label={`Лог запуска ${logData.name}`}>
+          <pre
+            className="log-view"
+            role="region"
+            tabIndex={0}
+            aria-label={`Лог запуска ${logData.name}`}
+          >
             {logData.lines.join('\n')}
           </pre>
         ) : (
@@ -654,44 +660,32 @@ export function DispatcherPage() {
       </section>
 
       {dialog && (
-        <div className="modal-backdrop" role="presentation">
-          <div className="modal card" role="dialog" aria-modal="true" aria-labelledby="dispatcher-dialog-title">
-            <h2 id="dispatcher-dialog-title">{dialog.label}</h2>
-            <p>{dialog.description}</p>
-            <div className="modal-actions">
-              <button type="button" className="secondary" onClick={() => setDialog(null)} disabled={busy}>
-                Отмена
-              </button>
-              <button type="button" onClick={() => requestConfirmation()} disabled={busy}>
-                {busy ? 'Запрос…' : 'Продолжить'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={dialog.label}
+          text={dialog.description}
+          className="dialog--compact"
+          confirmLabel={busy ? 'Запрос…' : 'Продолжить'}
+          busy={busy}
+          onCancel={() => setDialog(null)}
+          onConfirm={() => {
+            void requestConfirmation()
+          }}
+        />
       )}
 
       {pending && (
-        <div className="modal-backdrop" role="presentation">
-          <div className="modal card" role="dialog" aria-modal="true" aria-labelledby="dispatcher-confirm-title">
-            <h2 id="dispatcher-confirm-title">Подтверждение: {pending.label}</h2>
-            <p className="muted small">
-              {SERVICE_UNIT} · подтверждение действует до {formatTime(pending.expires_at)}
-            </p>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => setPending(null)}
-                disabled={busy}
-              >
-                Отмена
-              </button>
-              <button type="button" onClick={() => confirmAction()} disabled={busy}>
-                {busy ? 'Выполняем…' : 'Подтвердить'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={`Подтверждение: ${pending.label}`}
+          text={`${SERVICE_UNIT} · подтверждение действует до ${formatTime(pending.expires_at)}`}
+          context={<span>Действие входит в белый список и записывается в журнал.</span>}
+          className="dialog--compact"
+          confirmLabel={busy ? 'Выполняем…' : 'Подтвердить'}
+          busy={busy}
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            void confirmAction()
+          }}
+        />
       )}
     </div>
   )
