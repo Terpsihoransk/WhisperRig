@@ -360,18 +360,35 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px 6px 8px;
+  min-height: 44px;
+  padding: 0 16px 0 12px;
   border: 1px solid var(--oc-line);
   border-radius: 999px;
   background: var(--oc-panel-2);
   color: var(--oc-ink-2);
   font-size: 14px;
+  line-height: 1.2;
   cursor: pointer;
+  transition:
+    background-color 140ms, border-color 140ms, color 140ms;
+}
+
+.oc-watch:hover:not(:disabled) {
+  border-color: var(--oc-accent);
+  color: var(--oc-ink);
+}
+
+.oc-watch:focus-visible {
+  outline: 2px solid var(--oc-focus);
+  outline-offset: 2px;
 }
 
 .oc-watch:disabled {
-  opacity: 0.6;
-  cursor: progress;
+  border-color: var(--oc-line-soft);
+  background: var(--oc-panel-3);
+  color: var(--oc-ink-3);
+  opacity: 1;
+  cursor: not-allowed;
 }
 
 .oc-watch__track {
@@ -410,6 +427,23 @@
 .oc-watch--on .oc-watch__thumb {
   transform: translateX(14px);
   background: var(--oc-accent-ink);
+}
+
+.oc-watch:disabled .oc-watch__track {
+  border-color: var(--oc-line);
+  background: var(--oc-off-soft);
+}
+
+.oc-watch:disabled .oc-watch__thumb {
+  background: var(--oc-off);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-watch,
+  .oc-watch__track,
+  .oc-watch__thumb {
+    transition: none;
+  }
 }
 
 .oc-badge--off {
