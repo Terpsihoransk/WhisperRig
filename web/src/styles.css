@@ -510,15 +510,23 @@
 .metrics-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--space-8);
+  gap: 0;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .metrics-grid .metric {
-  padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--r-sm);
-  background: var(--bg-2);
   min-width: 0;
+  padding: var(--space-12);
+  border: 0;
+  border-right: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.metrics-grid .metric:nth-child(even) {
+  border-right: 0;
 }
 
 .metric-label {
@@ -1889,5 +1897,70 @@ button.small-button.btn {
 
   .summary-row dd {
     text-align: left;
+  }
+}
+
+/* --- WR-75: приборы и показатели в одной секции без вложенных карточек --- */
+.metrics-panel {
+  display: grid;
+  gap: var(--space-16);
+}
+
+.metrics-panel .panel__head {
+  margin-bottom: 0;
+}
+
+.metrics-panel .gauges {
+  gap: 0;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.metrics-panel .gauge-card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: var(--space-16) var(--space-12);
+}
+
+.metrics-panel .gauge-card + .gauge-card {
+  border-left: 1px solid var(--line-soft);
+}
+
+.metrics-panel .metric-strip {
+  gap: 0;
+}
+
+.metrics-panel .metric-cell {
+  padding: var(--space-8) var(--space-12);
+  border: 0;
+  border-left: 1px solid var(--line-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.metrics-panel .metric-cell:first-child {
+  border-left: 0;
+}
+
+@media (max-width: 700px) {
+  .metrics-panel .gauge-card + .gauge-card {
+    border-left: 0;
+    border-top: 1px solid var(--line-soft);
+  }
+
+  .metrics-panel .metric-cell {
+    border-left: 0;
+    border-top: 1px solid var(--line-soft);
+  }
+
+  .metrics-panel .metric-cell:first-child {
+    border-top: 0;
+  }
+}
+
+@media (max-width: 460px) {
+  .metrics-panel .metric-strip {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

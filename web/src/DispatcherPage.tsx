@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiFetch } from './api'
 import { formatMsTime, formatTime } from './dashboard'
-import { ConfirmDialog } from './ui'
+import { ConfirmDialog, DangerZone, Drawer, QuietStatus, SectionHero, SelectField } from './ui'
 import {
   formatElapsed,
   outcomeTone,
@@ -19,6 +19,8 @@ import type { ActionResult, Confirmation } from './server'
 const LOG_LINE_OPTIONS = [100, 200, 500] as const
 const LOG_DISPLAY_OPTIONS = [10, 50, 100] as const
 const SERVICE_UNIT = 'youtrack-dispatcher'
+const DISPATCHER_LEDE =
+  'Служба диспетчера YouTrack, активные и последний запуски, ошибки и логи.'
 
 const SERVICE_ACTIONS = [
   { action: 'service.start', label: 'Запустить' },
@@ -101,7 +103,7 @@ function JobLogButton({
   )
 }
 
-export function DispatcherPage() {
+export function DispatcherPage({ lede = DISPATCHER_LEDE }: { lede?: string }) {
   const [status, setStatus] = useState<DispatcherStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -119,6 +121,7 @@ export function DispatcherPage() {
   const [selectedLog, setSelectedLog] = useState<string | null>(null)
   const [logData, setLogData] = useState<DispatcherLogResponse | null>(null)
   const [logLoading, setLogLoading] = useState(false)
+  const [logOpen, setLogOpen] = useState(false)
 
   const loadStatus = useCallback(async (showSpinner = false, fresh = false) => {
     if (showSpinner) {
@@ -180,6 +183,7 @@ export function DispatcherPage() {
     setSelectedLog(name)
     setLogData(null)
     setLogLoading(true)
+    setLogOpen(true)
     try {
       const data = await apiFetch<DispatcherLogResponse>(
         `/api/v1/dispatcher/log?name=${encodeURIComponent(name)}&lines=${lines}`,
@@ -256,56 +260,85 @@ export function DispatcherPage() {
   const activeJobs = status?.active_jobs ?? []
   const lastJob = status?.last_job ?? null
 
+  const serviceTone = service?.active ? 'ok' : service ? 'error' : 'off'
+  const lastOutcomeTone = lastJob
+    ? outcomeTone(lastJob.outcome) === 'ok'
+      ? 'ok'
+      : outcomeTone(lastJob.outcome) === 'error'
+        ? 'error'
+        : outcomeTone(lastJob.outcome) === 'warning'
+          ? 'warn'
+          : 'off'
+    : 'off'
+
   return (
     <div className="server-page">
+      <SectionHero
+        title="Диспетчер"
+        lede={lede}
+        meta={status ? `обновлено в ${formatTime(status.generated_at)}` : undefined}
+        metric={
+          status
+            ? {
+                value: activeJobs.length,
+                label: 'агентов в работе',
+                ariaLabel: `Агентов в работе: ${activeJobs.length}`,
+              }
+            : undefined
+        }
+        actions={
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => {
+              void loadStatus(true, true)
+              void loadLogList(logDisplayLimit)
+            }}
+            disabled={loading || busy}
+          >
+            {loading ? 'Обновляем…' : 'Обновить'}
+          </button>
+        }
+      />
+
       {actionError && (
-        <p className="banner banner-error" role="alert">
-          {actionError}
+        <p className="banner banner--error" role="alert">
+          <span className="banner__text">{actionError}</span>
         </p>
       )}
       {actionResult && (
         <p
-          className={actionResult.ok ? 'banner banner-ok' : 'banner banner-error'}
+          className={actionResult.ok ? 'banner banner--ok' : 'banner banner--error'}
           role="status"
         >
-          {actionResult.message}
+          <span className="banner__text">{actionResult.message}</span>
         </p>
       )}
       {error && (
-        <p className="banner banner-error" role="alert">
-          {error}
+        <p className="banner banner--error" role="alert">
+          <span className="banner__text">{error}</span>
         </p>
       )}
 
-      <section className="card server-card">
-        <header className="tile-header">
-          <h2>Диспетчер YouTrack</h2>
-          <div className="button-row">
-            {status && <span className="muted small">Данные: {formatTime(status.generated_at)}</span>}
-            <button
-              type="button"
-              className="secondary small-button"
-              onClick={() => {
-                void loadStatus(true, true)
-                void loadLogList(logDisplayLimit)
-              }}
-              disabled={loading || busy}
-            >
-              {loading ? 'Обновляем…' : 'Обновить'}
-            </button>
-          </div>
-        </header>
-        {loading && !status ? (
+      {loading && !status ? (
+        <section className="panel">
           <p className="muted">Загрузка статуса диспетчера…</p>
-        ) : status ? (
-          <>
-            <p>
-              <span className={`dot dot-${service?.active ? 'ok' : 'error'}`} />{' '}
-              <strong>{textOr(service?.label ?? null, 'youtrack-dispatcher')}</strong>{' '}
-              <span className="muted small">
-                {service?.unit ?? SERVICE_UNIT} · {service?.state ?? 'нет данных'}
-                {service?.main_pid ? ` · MainPID ${service.main_pid}` : ''}
-              </span>
+        </section>
+      ) : status ? (
+        <>
+          <section className="panel" aria-labelledby="dispatcher-pulse-title">
+            <div className="panel__head">
+              <h2 className="panel__title" id="dispatcher-pulse-title">
+                Пульс смены
+              </h2>
+              <QuietStatus tone={serviceTone}>
+                {textOr(service?.label ?? null, 'youtrack-dispatcher')} · {service?.state ?? 'нет данных'}
+              </QuietStatus>
+            </div>
+            <p className="muted small">
+              {service?.unit ?? SERVICE_UNIT}
+              {service?.main_pid ? ` · MainPID ${service.main_pid}` : ''} · последний проект:{' '}
+              {textOr(status.last_project)}
             </p>
             <div className="metrics-grid">
               <Metric label="Последний опрос" value={formatMsTime(status.last_poll_at)} />
@@ -328,23 +361,9 @@ export function DispatcherPage() {
               />
               <Metric label="Запущен" value={formatMsTime(status.started_at)} />
               <Metric label="Агентов в работе" value={String(activeJobs.length)} />
-              <Metric label="Последний проект" value={textOr(status.last_project)} />
-            </div>
-            <div className="button-row">
-              {SERVICE_ACTIONS.map((option) => (
-                <button
-                  key={option.action}
-                  type="button"
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => openAction(option.action, option.label)}
-                >
-                  {option.label}
-                </button>
-              ))}
             </div>
             {status.warnings.length > 0 && (
-              <ul className="problem-list">
+              <ul className="problem-list" role="status">
                 {status.warnings.map((item, index) => (
                   <li key={index} className="problem problem-warning">
                     {item}
@@ -352,19 +371,37 @@ export function DispatcherPage() {
                 ))}
               </ul>
             )}
-          </>
-        ) : (
-          <p className="muted">Статус недоступен.</p>
-        )}
-      </section>
+            <DangerZone
+              title="Служба"
+              hint={`${SERVICE_UNIT} · ${service?.state ?? 'нет данных'}`}
+            >
+              <p className="muted small">
+                Управление службой диспетчера доступно только через белый список и записывается в
+                журнал действий.
+              </p>
+              <div className="cluster">
+                {SERVICE_ACTIONS.map((option) => (
+                  <button
+                    key={option.action}
+                    type="button"
+                    className={option.action === 'service.start' ? 'btn btn--primary' : 'btn'}
+                    disabled={busy}
+                    onClick={() => openAction(option.action, option.label)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </DangerZone>
+          </section>
 
-      {status && (
-        <>
-          <section className="card server-card">
-            <header className="tile-header">
-              <h2>Кто чем занят</h2>
-              <span className="muted small">Активных job: {activeJobs.length}</span>
-            </header>
+          <section className="panel" aria-labelledby="dispatcher-jobs-title">
+            <div className="panel__head">
+              <h2 className="panel__title" id="dispatcher-jobs-title">
+                Кто чем занят
+              </h2>
+              <span className="panel__meta">Активных job: {activeJobs.length}</span>
+            </div>
             {activeJobs.length === 0 ? (
               <p className="muted">Агентов в работе нет.</p>
             ) : (
@@ -372,10 +409,9 @@ export function DispatcherPage() {
                 {activeJobs.map((job, index) => (
                   <li key={`${job.issue ?? 'job'}-${job.role ?? index}-${index}`}>
                     <div className="service-action-head">
-                      <span className="status-name">
-                        <span className="dot dot-ok" />
+                      <QuietStatus tone="ok">
                         {textOr(job.issue)} · {textOr(job.role)}
-                      </span>
+                      </QuietStatus>
                       <span className="muted small">{textOr(job.project)}</span>
                     </div>
                     <div className="muted small">
@@ -385,7 +421,7 @@ export function DispatcherPage() {
                       PID: {job.pid ?? '—'} · старт: {formatMsTime(job.started_at)} · идёт:{' '}
                       {formatElapsed(job.elapsed_seconds)}
                     </div>
-                    <div className="button-row">
+                    <div className="cluster">
                       <JobLogButton
                         job={job}
                         selectedLog={selectedLog}
@@ -398,113 +434,120 @@ export function DispatcherPage() {
             )}
           </section>
 
-          <section className="card server-card">
-            <header className="tile-header">
-              <h2>Последний job</h2>
-              {lastJob && (
-                <span className={`badge badge-${lastJob.outcome ? outcomeTone(lastJob.outcome) : 'unknown'}`}>
-                  {textOr(lastJob.outcome)}
-                </span>
+          <div className="grid-2">
+            <section className="panel" aria-labelledby="dispatcher-last-title">
+              <div className="panel__head">
+                <h2 className="panel__title" id="dispatcher-last-title">
+                  Последний job
+                </h2>
+                {lastJob && <QuietStatus tone={lastOutcomeTone}>{textOr(lastJob.outcome)}</QuietStatus>}
+              </div>
+              {!lastJob ? (
+                <p className="muted">Завершённых job ещё не было.</p>
+              ) : (
+                <>
+                  <div className="metrics-grid">
+                    <Metric label="Задача" value={textOr(lastJob.issue)} />
+                    <Metric label="Роль" value={textOr(lastJob.role)} />
+                    <Metric label="Агент" value={textOr(lastJob.agent)} />
+                    <Metric label="Пользователь" value={textOr(lastJob.user)} />
+                    <Metric label="Проект" value={textOr(lastJob.project)} />
+                    <Metric label="Итог" value={textOr(lastJob.outcome)} />
+                    <Metric label="Финиш" value={formatMsTime(lastJob.finished_at)} />
+                    <Metric
+                      label="Лог"
+                      value={
+                        lastJob.log_name
+                          ? `${lastJob.log_name}${lastJob.log_size_kb !== null ? ` (${lastJob.log_size_kb} КБ)` : ''}`
+                          : '—'
+                      }
+                    />
+                  </div>
+                  <div className="cluster">
+                    <JobLogButton
+                      job={lastJob}
+                      selectedLog={selectedLog}
+                      onOpen={(name) => loadLog(name, logLineCount)}
+                    />
+                  </div>
+                </>
               )}
-            </header>
-            {!lastJob ? (
-              <p className="muted">Завершённых job ещё не было.</p>
-            ) : (
-              <>
-                <div className="metrics-grid">
-                  <Metric label="Задача" value={textOr(lastJob.issue)} />
-                  <Metric label="Роль" value={textOr(lastJob.role)} />
-                  <Metric label="Агент" value={textOr(lastJob.agent)} />
-                  <Metric label="Пользователь" value={textOr(lastJob.user)} />
-                  <Metric label="Проект" value={textOr(lastJob.project)} />
-                  <Metric label="Итог" value={textOr(lastJob.outcome)} />
-                  <Metric label="Финиш" value={formatMsTime(lastJob.finished_at)} />
-                  <Metric
-                    label="Лог"
-                    value={
-                      lastJob.log_name
-                        ? `${lastJob.log_name}${lastJob.log_size_kb !== null ? ` (${lastJob.log_size_kb} КБ)` : ''}`
-                        : '—'
-                    }
-                  />
-                </div>
-                <div className="button-row">
-                  <JobLogButton
-                    job={lastJob}
-                    selectedLog={selectedLog}
-                    onOpen={(name) => loadLog(name, logLineCount)}
-                  />
-                </div>
-              </>
-            )}
-          </section>
+            </section>
 
-          <section className="card server-card">
-            <header className="tile-header">
-              <h2>Ошибки и сетевые сбои</h2>
-              <span className="muted small">status.json</span>
-            </header>
-            <div className="metrics-grid">
-              <Metric label="Ошибок диспетчера" value={String(dispatcherErrors?.error_count ?? 0)} />
-              <Metric label="Сетевых сбоев" value={String(dispatcherErrors?.network_error_count ?? 0)} />
-              <Metric
-                label="Неудачных опросов подряд"
-                value={String(dispatcherErrors?.consecutive_poll_failures ?? 0)}
+            <section className="panel" aria-labelledby="dispatcher-errors-title">
+              <div className="panel__head">
+                <h2 className="panel__title" id="dispatcher-errors-title">
+                  Ошибки и сетевые сбои
+                </h2>
+                <span className="panel__meta">status.json</span>
+              </div>
+              <div className="metrics-grid">
+                <Metric label="Ошибок диспетчера" value={String(dispatcherErrors?.error_count ?? 0)} />
+                <Metric
+                  label="Сетевых сбоев"
+                  value={String(dispatcherErrors?.network_error_count ?? 0)}
+                />
+                <Metric
+                  label="Неудачных опросов подряд"
+                  value={String(dispatcherErrors?.consecutive_poll_failures ?? 0)}
+                />
+                <Metric label="Последнее действие" value={textOr(status.last_action?.text ?? null)} />
+              </div>
+              <h3>Последняя ошибка</h3>
+              {dispatcherErrors?.last_error ? (
+                <p className="muted small">
+                  {formatMsTime(dispatcherErrors.last_error.at ?? null)} ·{' '}
+                  {dispatcherErrors.last_error.text ?? '—'}
+                </p>
+              ) : (
+                <p className="muted small">Ошибок нет.</p>
+              )}
+              <ErrorList
+                items={dispatcherErrors?.recent_errors ?? []}
+                empty="Список последних ошибок пуст."
               />
-              <Metric label="Последнее действие" value={textOr(status.last_action?.text ?? null)} />
-            </div>
-            <h3>Последняя ошибка</h3>
-            {dispatcherErrors?.last_error ? (
-              <p className="muted small">
-                {formatMsTime(dispatcherErrors.last_error.at ?? null)} ·{' '}
-                {dispatcherErrors.last_error.text ?? '—'}
-              </p>
-            ) : (
-              <p className="muted small">Ошибок нет.</p>
-            )}
-            <ErrorList
-              items={dispatcherErrors?.recent_errors ?? []}
-              empty="Список последних ошибок пуст."
-            />
-            <h3>Последний сетевой сбой</h3>
-            {dispatcherErrors?.last_network_error ? (
-              <p className="muted small">
-                {formatMsTime(dispatcherErrors.last_network_error.at ?? null)} ·{' '}
-                {dispatcherErrors.last_network_error.text ?? '—'}
-              </p>
-            ) : (
-              <p className="muted small">Сетевых обрывов не зафиксировано.</p>
-            )}
-            <ErrorList
-              items={dispatcherErrors?.recent_network_errors ?? []}
-              empty="Список последних сетевых сбоев пуст."
-            />
-            {status.recent_actions.length > 0 && (
-              <>
-                <h3>Последние действия</h3>
-                <ul className="status-list">
-                  {status.recent_actions
-                    .slice()
-                    .reverse()
-                    .map((item, index) => (
-                      <li key={`${item.at ?? 'x'}-${index}`}>
-                        <span className="status-name">{item.text ?? '—'}</span>
-                        <span className="muted small">
-                          {formatMsTime(item.at ?? null)}
-                          {item.project ? ` · ${item.project}` : ''}
-                        </span>
-                      </li>
-                    ))}
-                </ul>
-              </>
-            )}
-          </section>
+              <h3>Последний сетевой сбой</h3>
+              {dispatcherErrors?.last_network_error ? (
+                <p className="muted small">
+                  {formatMsTime(dispatcherErrors.last_network_error.at ?? null)} ·{' '}
+                  {dispatcherErrors.last_network_error.text ?? '—'}
+                </p>
+              ) : (
+                <p className="muted small">Сетевых обрывов не зафиксировано.</p>
+              )}
+              <ErrorList
+                items={dispatcherErrors?.recent_network_errors ?? []}
+                empty="Список последних сетевых сбоев пуст."
+              />
+              {status.recent_actions.length > 0 && (
+                <>
+                  <h3>Последние действия</h3>
+                  <ul className="status-list">
+                    {status.recent_actions
+                      .slice()
+                      .reverse()
+                      .map((item, index) => (
+                        <li key={`${item.at ?? 'x'}-${index}`}>
+                          <span className="status-name">{item.text ?? '—'}</span>
+                          <span className="muted small">
+                            {formatMsTime(item.at ?? null)}
+                            {item.project ? ` · ${item.project}` : ''}
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          </div>
 
-          <section className="card server-card">
-            <header className="tile-header">
-              <h2>Проекты под наблюдением</h2>
-              <span className="muted small">распределение задач из state.json</span>
-            </header>
+          <section className="panel" aria-labelledby="dispatcher-projects-title">
+            <div className="panel__head">
+              <h2 className="panel__title" id="dispatcher-projects-title">
+                Проекты под наблюдением
+              </h2>
+              <span className="panel__meta">распределение задач из state.json</span>
+            </div>
             {status.projects.length === 0 ? (
               <p className="muted">Проектов в состоянии диспетчера нет.</p>
             ) : (
@@ -516,9 +559,9 @@ export function DispatcherPage() {
                       <span className="muted small">задач: {project.total}</span>
                     </div>
                     {Object.keys(project.counts).length > 0 && (
-                      <div className="button-row">
+                      <div className="cluster">
                         {Object.entries(project.counts).map(([name, count]) => (
-                          <span key={name} className="badge badge-unknown">
+                          <span key={name} className="badge badge--off">
                             {name}: {count}
                           </span>
                         ))}
@@ -530,28 +573,25 @@ export function DispatcherPage() {
             )}
           </section>
 
-          <section className="card server-card">
-            <header className="tile-header">
-              <h2>Логи запусков</h2>
-              <div className="button-row">
+          <section className="panel" aria-labelledby="dispatcher-logs-title">
+            <div className="panel__head">
+              <h2 className="panel__title" id="dispatcher-logs-title">
+                Логи запусков
+              </h2>
+              <div className="cluster">
                 <span className="muted small">runs/*.log</span>
-                <label className="muted small">
-                  Показывать{' '}
-                  <select
-                    value={logDisplayLimit}
-                    onChange={(event) => setLogDisplayLimit(Number(event.target.value))}
-                    aria-label="Сколько последних логов показывать"
-                    disabled={logListLoading && logList.length === 0}
-                  >
-                    {LOG_DISPLAY_OPTIONS.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <SelectField
+                  ariaLabel="Сколько последних логов показывать"
+                  value={String(logDisplayLimit)}
+                  onChange={(value) => setLogDisplayLimit(Number(value))}
+                  disabled={logListLoading && logList.length === 0}
+                  options={LOG_DISPLAY_OPTIONS.map((option) => ({
+                    value: String(option),
+                    label: `Показывать ${option}`,
+                  }))}
+                />
               </div>
-            </header>
+            </div>
             {logListError ? (
               <p className="tile-error" role="alert">
                 {logListError}
@@ -576,9 +616,6 @@ export function DispatcherPage() {
                     >
                       <div className="service-action-head">
                         <span className="status-name">
-                          {log.name === selectedLog && (
-                            <span className="dot dot-ok" aria-hidden="true" />
-                          )}
                           {log.name}
                         </span>
                         <span className="muted small">
@@ -589,14 +626,14 @@ export function DispatcherPage() {
                         {log.issue ? `Задача: ${log.issue}` : 'Задача не определена'}
                         {log.role ? ` · роль: ${log.role}` : ''}
                       </div>
-                      <div className="button-row">
+                      <div className="cluster">
                         <button
                           type="button"
-                          className="secondary small-button"
+                          className="btn btn--ghost"
                           onClick={() => loadLog(log.name, logLineCount)}
                           disabled={logLoading || busy}
                         >
-                          {log.name === selectedLog ? 'Открыт' : 'Открыть'}
+                          {log.name === selectedLog ? 'Открыть снова' : 'Открыть'}
                         </button>
                       </div>
                     </li>
@@ -606,58 +643,58 @@ export function DispatcherPage() {
             ) : null}
           </section>
         </>
+      ) : (
+        <section className="panel">
+          <p className="muted">Статус недоступен.</p>
+        </section>
       )}
 
-      <section className="card server-card">
-        <header className="tile-header">
-          <h2>Лог запуска</h2>
+      {logOpen && selectedLog && (
+        <Drawer
+          title={`Лог запуска ${selectedLog}`}
+          subtitle={
+            logData
+              ? `${logData.name}${logData.size_bytes !== null ? ` · ${Math.round(logData.size_bytes / 1024)} КБ` : ''}`
+              : selectedLog
+          }
+          onClose={() => setLogOpen(false)}
+        >
           <div className="logs-controls">
-            <label>
-              Строк
-              <select
-                value={logLineCount}
-                onChange={(event) => setLogLineCount(Number(event.target.value))}
-              >
-                {LOG_LINE_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectField
+              label="Строк"
+              value={String(logLineCount)}
+              onChange={(value) => setLogLineCount(Number(value))}
+              options={LOG_LINE_OPTIONS.map((option) => ({ value: String(option), label: String(option) }))}
+            />
             <button
               type="button"
-              onClick={() => selectedLog && loadLog(selectedLog, logLineCount)}
+              className="btn btn--primary"
+              onClick={() => loadLog(selectedLog, logLineCount)}
               disabled={!selectedLog || logLoading || busy}
             >
               {logLoading ? 'Загружаем…' : 'Показать логи'}
             </button>
           </div>
-        </header>
-        {logData?.error && (
-          <p className="tile-error" role="alert">
-            {logData.error}
-          </p>
-        )}
-        {logData && logData.lines.length > 0 ? (
-          <pre
-            className="log-view"
-            role="region"
-            tabIndex={0}
-            aria-label={`Лог запуска ${logData.name}`}
-          >
-            {logData.lines.join('\n')}
-          </pre>
-        ) : (
-          <p className="muted">
-            {logLoading
-              ? 'Загрузка лога…'
-              : selectedLog
-                ? 'Строк нет.'
-                : 'Выберите лог в списке выше или нажмите «Открыть лог» у задачи.'}
-          </p>
-        )}
-      </section>
+          {logData?.error && (
+            <p className="tile-error" role="alert">
+              {logData.error}
+            </p>
+          )}
+          {logData && logData.lines.length > 0 ? (
+            <pre className="log-view" role="region" tabIndex={0} aria-label={`Лог запуска ${logData.name}`}>
+              {logData.lines.join('\n')}
+            </pre>
+          ) : (
+            <p className="muted">
+              {logLoading
+                ? 'Загрузка лога…'
+                : logData?.error
+                  ? 'Не удалось загрузить лог.'
+                  : 'Строк нет.'}
+            </p>
+          )}
+        </Drawer>
+      )}
 
       {dialog && (
         <ConfirmDialog

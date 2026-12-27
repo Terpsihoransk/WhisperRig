@@ -291,32 +291,13 @@ export function Dashboard({
                 />
               </>
             ) : page === 'server' ? (
-              <>
-                <header className="page-head">
-                  <div className="page-head__text">
-                    <h1>Сервер</h1>
-                    <p className="page-lede">{SECTION_LEDES.server}</p>
-                  </div>
-                  {(dashboard?.services.items.length ?? 0) > 0 && (
-                    <div className="page-head__metric">
-                      <p
-                        className="head-metric"
-                        aria-label={`${dashboard?.services.items.filter((item) => item.active === true).length ?? 0} из ${dashboard?.services.items.length ?? 0} служб активны`}
-                      >
-                        {dashboard?.services.items.filter((item) => item.active === true).length ?? 0}
-                        <small>/{dashboard?.services.items.length ?? 0}</small>
-                      </p>
-                      <p className="head-metric__cap">служб активно</p>
-                    </div>
-                  )}
-                </header>
-                <ServerPage
-                  dashboard={dashboard}
-                  dashboardLoading={dashboardLoading}
-                  dashboardError={dashboardError}
-                  onRefresh={onRetry}
-                />
-              </>
+              <ServerPage
+                dashboard={dashboard}
+                dashboardLoading={dashboardLoading}
+                dashboardError={dashboardError}
+                onRefresh={onRetry}
+                lede={SECTION_LEDES.server}
+              />
             ) : page === 'docker' ? (
               <>
                 <header className="page-head">
@@ -340,15 +321,7 @@ export function Dashboard({
                 <DockerPage />
               </>
             ) : page === 'dispatcher' ? (
-              <>
-                <header className="page-head">
-                  <div className="page-head__text">
-                    <h1>Диспетчер</h1>
-                    <p className="page-lede">{SECTION_LEDES.dispatcher}</p>
-                  </div>
-                </header>
-                <DispatcherPage />
-              </>
+              <DispatcherPage lede={SECTION_LEDES.dispatcher} />
             ) : page === 'agents' ? (
               <AgentsPage currentUser={me.user.username} onUnauthorized={onUnauthorized} />
             ) : (
