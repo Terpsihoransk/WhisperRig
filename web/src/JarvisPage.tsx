@@ -151,17 +151,24 @@ function JarvisModal({
   titleId,
   busy,
   onClose,
+  returnFocusRef,
   children,
 }: {
   titleId: string
   busy: boolean
   onClose: () => void
+  returnFocusRef?: { current: HTMLElement | null }
   children: ReactNode
 }) {
   const dialogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previous =
+      returnFocusRef?.current?.isConnected
+        ? returnFocusRef.current
+        : document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null
     const dialog = dialogRef.current
     if (!dialog) {
       return
@@ -181,7 +188,7 @@ function JarvisModal({
         previous.focus()
       }
     }
-  }, [])
+  }, [returnFocusRef])
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -279,6 +286,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const stopTimerRef = useRef<number | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const audioUrlRef = useRef('')
+  const modalTriggerRef = useRef<HTMLElement | null>(null)
 
   const loadStatus = useCallback(
     async (showSpinner = false) => {
@@ -543,7 +551,8 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
     })
   }
 
-  function openCreateReminder() {
+  function openCreateReminder(trigger?: HTMLElement | null) {
+    modalTriggerRef.current = trigger ?? null
     setFormError('')
     setReminderDialog({
       mode: 'create',
@@ -554,7 +563,8 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
     })
   }
 
-  function openEditReminder(item: JarvisReminder) {
+  function openEditReminder(item: JarvisReminder, trigger?: HTMLElement | null) {
+    modalTriggerRef.current = trigger ?? null
     setFormError('')
     setReminderDialog({
       mode: 'edit',
@@ -662,7 +672,8 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
     }
   }
 
-  function openServiceDialog(action: string, label: string) {
+  function openServiceDialog(action: string, label: string, trigger?: HTMLElement | null) {
+    modalTriggerRef.current = trigger ?? null
     setActionError('')
     setActionResult(null)
     setServiceDialog({
@@ -810,7 +821,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
             <button
               type="button"
               className="jr-btn jr-btn--ghost"
-              onClick={() => openServiceDialog('service.restart', 'Перезапустить')}
+              onClick={(event) => openServiceDialog('service.restart', 'Перезапустить', event.currentTarget)}
               disabled={busy}
             >
               Перезапустить службу
@@ -818,7 +829,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
             <button
               type="button"
               className="jr-btn jr-btn--ghost"
-              onClick={() => openServiceDialog('service.stop', 'Остановить')}
+              onClick={(event) => openServiceDialog('service.stop', 'Остановить', event.currentTarget)}
               disabled={busy}
             >
               Остановить
@@ -828,7 +839,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           <button
             type="button"
             className="jr-btn jr-btn--primary"
-            onClick={() => openServiceDialog('service.start', 'Запустить')}
+            onClick={(event) => openServiceDialog('service.start', 'Запустить', event.currentTarget)}
             disabled={busy}
           >
             Запустить службу
@@ -933,7 +944,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                     <button
                       type="button"
                       className="jr-btn jr-btn--primary"
-                      onClick={openCreateReminder}
+                      onClick={(event) => openCreateReminder(event.currentTarget)}
                       disabled={!available || busy}
                     >
                       Создать напоминание
@@ -960,7 +971,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                           <button
                             type="button"
                             className="jr-btn jr-btn--ghost"
-                            onClick={() => openEditReminder(item)}
+                            onClick={(event) => openEditReminder(item, event.currentTarget)}
                             disabled={!available || busy}
                           >
                             Изменить
@@ -968,7 +979,10 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                           <button
                             type="button"
                             className="jr-btn jr-btn--ghost"
-                            onClick={() => setDeleteTarget(item)}
+                            onClick={(event) => {
+                            modalTriggerRef.current = event.currentTarget
+                            setDeleteTarget(item)
+                          }}
                             disabled={!available || busy}
                           >
                             Удалить
@@ -981,7 +995,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                     <button
                       type="button"
                       className="jr-btn jr-btn--primary"
-                      onClick={openCreateReminder}
+                      onClick={(event) => openCreateReminder(event.currentTarget)}
                       disabled={!available || busy}
                     >
                       Создать напоминание
@@ -1203,6 +1217,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           titleId="jr-reminder-title"
           busy={busy}
           onClose={() => setReminderDialog(null)}
+          returnFocusRef={modalTriggerRef}
         >
           <form onSubmit={submitReminder}>
             <h2 id="jr-reminder-title">
@@ -1284,6 +1299,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           titleId="jr-delete-title"
           busy={busy}
           onClose={() => setDeleteTarget(null)}
+          returnFocusRef={modalTriggerRef}
         >
             <h2 id="jr-delete-title">Удалить напоминание?</h2>
             <p>
@@ -1316,6 +1332,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           titleId="jr-service-dialog-title"
           busy={busy}
           onClose={() => setServiceDialog(null)}
+          returnFocusRef={modalTriggerRef}
         >
             <h2 id="jr-service-dialog-title">{serviceDialog.label}</h2>
             <p>{serviceDialog.description}</p>
@@ -1345,6 +1362,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           titleId="jr-confirm-title"
           busy={busy}
           onClose={() => setPending(null)}
+          returnFocusRef={modalTriggerRef}
         >
             <h2 id="jr-confirm-title">Подтверждение: {pending.label}</h2>
             <p className="muted small">
