@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, apiFetch } from './api'
 import { ConfirmDialog, EmptyState, ErrorState, LoadingState } from './ui'
 import { dockerStateText, formatTime } from './dashboard'
@@ -76,16 +76,19 @@ export function DockerPage() {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [actionResult, setActionResult] = useState<{ ok: boolean; message: string } | null>(null)
+  const logsRequest = useRef(0)
 
   const loadContainers = useCallback(async () => {
     setContainersLoading(true)
     try {
       const data = await apiFetch<DockerContainersResponse>('/api/v1/docker/containers')
       if (data.error) {
+        logsRequest.current += 1
         setContainers([])
         setContainersError(data.error)
         setSelectedName(null)
         setLogs(null)
+        setLogsLoading(false)
         return
       }
       setContainers(data.containers)
@@ -97,10 +100,12 @@ export function DockerPage() {
         return data.containers[0]?.name ?? null
       })
     } catch (err) {
+      logsRequest.current += 1
       setContainers([])
       setContainersError(errorMessage(err, 'Не удалось загрузить контейнеры'))
       setSelectedName(null)
       setLogs(null)
+      setLogsLoading(false)
     } finally {
       setContainersLoading(false)
     }
@@ -110,20 +115,29 @@ export function DockerPage() {
     if (!container) {
       return
     }
+    const seq = ++logsRequest.current
     setLogsLoading(true)
     try {
       const data = await apiFetch<DockerLogsResponse>(
         `/api/v1/docker/logs?container=${encodeURIComponent(container)}&lines=${lines}`,
       )
+      if (seq !== logsRequest.current) {
+        return
+      }
       setLogs(data)
     } catch (err) {
+      if (seq !== logsRequest.current) {
+        return
+      }
       setLogs({
         container,
         lines: [],
         error: errorMessage(err, 'Не удалось получить логи контейнера'),
       })
     } finally {
-      setLogsLoading(false)
+      if (seq === logsRequest.current) {
+        setLogsLoading(false)
+      }
     }
   }, [])
 
@@ -136,8 +150,13 @@ export function DockerPage() {
   const selected = containers?.find((item) => item.name === selectedName) ?? null
 
   function selectContainer(name: string) {
+    if (name === selectedName) {
+      return
+    }
+    logsRequest.current += 1
     setSelectedName(name)
     setLogs(null)
+    setLogsLoading(false)
     setActionError('')
     setActionResult(null)
   }
@@ -420,17 +439,22 @@ export function DockerPage() {
                   {logsLoading ? 'Загружаем…' : 'Показать логи'}
                 </button>
               </div>
-              {logs?.error && (
+              {logs?.error ? (
                 <p className="tile-error" role="alert">
                   {logs.error}
                 </p>
-              )}
-              {logs && logs.lines.length > 0 ? (
+              ) : logs && logs.lines.length > 0 ? (
                 <pre className="log log-view" aria-label={`Логи контейнера ${logs.container}`}>
                   {logs.lines.join('\n')}
                 </pre>
+              ) : logsLoading ? (
+                <p className="muted" role="status">
+                  Загрузка логов…
+                </p>
+              ) : logs ? (
+                <p className="muted">Строк нет.</p>
               ) : (
-                <p className="muted">{logsLoading ? 'Загрузка логов…' : 'Строк нет.'}</p>
+                <p className="muted">Нажмите «Показать логи», чтобы загрузить журнал контейнера.</p>
               )}
             </section>
           )}
@@ -461,6 +485,7 @@ export function DockerPage() {
         <ConfirmDialog
           title={dialog.label}
           text={dialog.description}
+          className="dialog--compact"
           context={<span>Действие входит в белый список, требует подтверждения и записывается в журнал.</span>}
           confirmLabel={busy ? 'Запрос…' : 'Продолжить'}
           busy={busy}
@@ -475,6 +500,7 @@ export function DockerPage() {
         <ConfirmDialog
           title={`Подтверждение: ${pending.label}`}
           text={`Одноразовое подтверждение действует до ${formatTime(pending.expires_at)}`}
+          className="dialog--compact"
           context={<span>Контейнер: {pending.container ?? '—'} · действие записывается в журнал.</span>}
           confirmLabel={busy ? 'Выполняем…' : 'Подтвердить'}
           busy={busy}
