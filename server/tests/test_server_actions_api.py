@@ -122,6 +122,8 @@ def test_catalog_whitelist_excludes_whisperrig(settings):
             "service.stop",
             "service.restart",
         ]
+        assert body["action_labels"]["service.restart"] == "Перезапуск сервиса"
+        assert body["action_labels"]["cleanup.run"] == "Уборка мусора"
         assert body["cleanup"]["action"] == "cleanup.run"
         assert body["reboot"]["action"] == "server.reboot"
         assert body["reboot"]["word"] == "ПЕРЕЗАГРУЗИТЬ"

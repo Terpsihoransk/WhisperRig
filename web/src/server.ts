@@ -12,6 +12,7 @@ export type ServerCatalog = {
   units: ServerUnit[]
   service_actions: ServerActionOption[]
   docker_actions: ServerActionOption[]
+  action_labels: Record<string, string>
   cleanup: { action: string; label: string }
   reboot: { action: string; label: string; word: string; delay_seconds: number }
   log_units: ServerUnit[]
