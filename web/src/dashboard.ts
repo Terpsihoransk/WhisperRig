@@ -244,12 +244,33 @@ export function formatUptime(seconds: number | null): string {
   return `${minutes} м`
 }
 
+const SERVER_TIME_ZONE = 'Asia/Novosibirsk'
+
+const SNAPSHOT_TIME_FORMAT = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: SERVER_TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+})
+
 export function formatTime(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) {
     return iso
   }
-  return date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return date.toLocaleTimeString('ru-RU', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+    timeZone: SERVER_TIME_ZONE,
+  })
+}
+
+export function formatSnapshotTime(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : SNAPSHOT_TIME_FORMAT.format(date)
 }
 
 export function formatMsTime(ms: number | null): string {
@@ -315,4 +336,664 @@ export function serverTileStatus(data: DashboardData): SectionStatus {
     return 'warning'
   }
   return 'ok'
+}
+
+
+export const DISPATCHER_SLOTS = 3
+
+export type StatusTone = 'ok' | 'warn' | 'error' | 'off'
+
+export const ORBIT_ROLES: ReadonlyArray<{ role: string; description: string }> = [
+  {
+    role: 'analyst',
+    description: 'Готовит конкретное ТЗ по короткой задаче и проверяет актуальный код проекта.',
+  },
+  {
+    role: 'developer',
+    description:
+      'Ведёт разработку задачи: пишет код, запускает проверки и передаёт результат на ревью.',
+  },
+  {
+    role: 'reviewer',
+    description:
+      'Проверяет изменения агента разработки: читает дифф, ищет регрессии и оставляет замечания.',
+  },
+  {
+    role: 'tester',
+    description: 'Выполняет сборку и тесты задачи, фиксирует вердикт PASS или FAIL.',
+  },
+  {
+    role: 'git',
+    description: 'Мержит проверенный pull request после зелёных проверок.',
+  },
+  {
+    role: 'acceptance',
+    description:
+      'Проверяет задачу как заказчик и ручной тестировщик: UI, дизайн, сценарии и эндпоинты.',
+  },
+  {
+    role: 'docs',
+    description: 'Обновляет документацию проекта по изменениям задачи и связанные чек-листы.',
+  },
+  {
+    role: 'methodologist',
+    description: 'Проверяет причинность, доказательность, фальсификаторы и формулировки.',
+  },
+  {
+    role: 'data_steward',
+    description: 'Проверяет лицензии, персональные данные, сроки хранения и провенанс.',
+  },
+]
+
+const OUTCOME_WORDS: Record<string, string> = {
+  success: 'успех',
+  ok: 'успех',
+  failure: 'ошибка',
+  failed: 'ошибка',
+  error: 'ошибка',
+  timeout: 'таймаут',
+}
+
+export function formatOutcome(outcome: string | null | undefined): string {
+  const text = (outcome ?? '').trim()
+  if (!text) {
+    return '—'
+  }
+  return OUTCOME_WORDS[text.toLowerCase()] ?? text
+}
+
+export function outcomeTone(outcome: string | null | undefined): StatusTone {
+  const text = (outcome ?? '').trim().toLowerCase()
+  if (!text) {
+    return 'off'
+  }
+  if (text === 'success' || text === 'ok') {
+    return 'ok'
+  }
+  if (text === 'failure' || text === 'failed' || text === 'error' || text === 'timeout') {
+    return 'error'
+  }
+  return 'warn'
+}
+
+export function localizeOutcomeWords(text: string): string {
+  return text.replace(/\b(success|ok|failure|failed|error|timeout)\b/gi, (match) => {
+    return OUTCOME_WORDS[match.toLowerCase()] ?? match
+  })
+}
+
+export function sectionStatusText(status: SectionStatus): string {
+  switch (status) {
+    case 'ok':
+      return 'Норма'
+    case 'warning':
+      return 'Внимание'
+    case 'error':
+      return 'Ошибка'
+    default:
+      return 'Нет данных'
+  }
+}
+
+export function sectionStatusTone(status: SectionStatus): StatusTone {
+  switch (status) {
+    case 'ok':
+      return 'ok'
+    case 'warning':
+      return 'warn'
+    case 'error':
+      return 'error'
+    default:
+      return 'off'
+  }
+}
+
+export function plural(n: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(n) % 100
+  const last = abs % 10
+  if (abs > 10 && abs < 20) {
+    return `${n} ${many}`
+  }
+  if (last === 1) {
+    return `${n} ${one}`
+  }
+  if (last >= 2 && last <= 4) {
+    return `${n} ${few}`
+  }
+  return `${n} ${many}`
+}
+
+export function formatPercentRu(value: number | null): string {
+  if (value === null) {
+    return 'нет данных'
+  }
+  return `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(value)}%`
+}
+
+export function formatGib(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) {
+    return 'нет данных'
+  }
+  const value = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(
+    bytes / 1024 ** 3,
+  )
+  return `${value} ГиБ`
+}
+
+export function formatElapsedCompact(seconds: number | null): string {
+  if (seconds === null) {
+    return '—'
+  }
+  const value = Math.max(0, Math.round(seconds))
+  if (value < 60) {
+    return `${value} с`
+  }
+  if (value < 3600) {
+    return `${Math.floor(value / 60)} мин ${value % 60} с`
+  }
+  return `${Math.floor(value / 3600)} ч ${Math.floor((value % 3600) / 60)} мин`
+}
+
+export function slotCaption(count: number): string {
+  if (count % 10 === 1 && count % 100 !== 11) {
+    return 'слот занят из трёх'
+  }
+  return 'слотов занято из трёх'
+}
+
+export function jobText(job: DispatcherJob | null, key: string): string | null {
+  if (!job) {
+    return null
+  }
+  const value = job[key]
+  if (value === null || value === undefined) {
+    return null
+  }
+  const text = String(value).trim()
+  return text || null
+}
+
+export function jobTimeValue(job: DispatcherJob | null, key: string): number | null {
+  if (!job) {
+    return null
+  }
+  const value = job[key]
+  return typeof value === 'number' ? value : null
+}
+
+function joinRu(items: string[]): string {
+  if (items.length <= 1) {
+    return items[0] ?? ''
+  }
+  return `${items.slice(0, -1).join(', ')} и ${items[items.length - 1]}`
+}
+
+function entityStatuses(
+  data: DashboardData,
+  extras: DashboardExtras,
+): Array<{ label: string; status: SectionStatus }> {
+  return [
+    { label: 'Сервер', status: serverTileStatus(data) },
+    { label: 'Docker', status: data.sections.docker.status },
+    { label: 'YouTrack', status: extras.youtrackError ? 'error' : data.sections.youtrack.status },
+    { label: 'OpenCode', status: extras.opencodeSessionsError ? 'error' : data.sections.opencode.status },
+    { label: 'Джарвис', status: data.sections.jarvis.status },
+  ]
+}
+
+export type ShiftState = {
+  title: string
+  lede: string
+  slotsUsed: number
+  slotsFree: number
+  slotsCaption: string
+}
+
+export function shiftState(data: DashboardData, extras: DashboardExtras = EMPTY_EXTRAS): ShiftState {
+  const dispatcher = data.sections.dispatcher
+  const activeJobs = dispatcher.active_jobs
+  const slotsUsed = activeJobs.length
+  const slotsFree = Math.max(0, DISPATCHER_SLOTS - slotsUsed)
+  const parts: string[] = []
+
+  let title = 'Агентов нет'
+  if (dispatcher.status === 'error' && activeJobs.length === 0) {
+    title = 'Диспетчер недоступен'
+    parts.push(
+      dispatcher.error ? `Диспетчер недоступен: ${dispatcher.error}.` : 'Диспетчер недоступен.',
+    )
+    parts.push(`Свободно ${slotsFree} из ${DISPATCHER_SLOTS} слотов.`)
+  } else if (activeJobs.length > 0) {
+    title = 'Смена идёт'
+    const jobs = activeJobs
+      .map((job) => {
+        const issue = jobText(job, 'issue') ?? 'Задача без номера'
+        const details = [
+          jobText(job, 'role'),
+          jobText(job, 'agent'),
+          jobText(job, 'user'),
+        ].filter((item): item is string => item !== null)
+        return `${issue} в работе${details.length ? `: ${details.join(', ')}` : ''}`
+      })
+      .join('; ')
+    parts.push(`${jobs}.`)
+  } else {
+    parts.push(`Свободно ${slotsFree} из ${DISPATCHER_SLOTS} слотов.`)
+  }
+
+  const pollParts: string[] = []
+  if (dispatcher.poll_interval_seconds !== null) {
+    pollParts.push(
+      `Диспетчер опрашивает YouTrack каждые ${new Intl.NumberFormat('ru-RU').format(
+        dispatcher.poll_interval_seconds,
+      )} с`,
+    )
+  } else {
+    pollParts.push('Диспетчер опрашивает YouTrack')
+  }
+  pollParts.push(`ошибок ${dispatcher.error_count}`)
+  if ((dispatcher.network_error_count ?? 0) > 0) {
+    pollParts.push(`сетевых сбоев ${dispatcher.network_error_count}`)
+  }
+  parts.push(`${pollParts.join(', ')}.`)
+
+  if (activeJobs.length === 0 && dispatcher.last_job) {
+    const issue = jobText(dispatcher.last_job, 'issue')
+    const role = jobText(dispatcher.last_job, 'role')
+    const outcome = formatOutcome(jobText(dispatcher.last_job, 'outcome'))
+    if (issue) {
+      parts.push(
+        `Последний запуск: ${issue}${role ? ` (${role}` : ''}${
+          role ? `, ${outcome})` : ''
+        }.`,
+      )
+    }
+  }
+
+  const entities = entityStatuses(data, extras)
+  const okNames = entities
+    .filter((item) => item.status === 'ok')
+    .map((item) => item.label)
+  const bad = entities.filter((item) => item.status !== 'ok')
+  if (bad.length === 0) {
+    parts.push(`${joinRu(okNames)} на связи.`)
+  } else if (okNames.length > 0) {
+    const badText = bad
+      .map((item) => `${item.label} — ${sectionStatusText(item.status).toLowerCase()}`)
+      .join(', ')
+    parts.push(`${joinRu(okNames)} на связи; требуют внимания: ${badText}.`)
+  } else {
+    const badText = bad
+      .map((item) => `${item.label} — ${sectionStatusText(item.status).toLowerCase()}`)
+      .join(', ')
+    parts.push(`Требуют внимания: ${badText}.`)
+  }
+
+  return {
+    title,
+    lede: parts.join(' '),
+    slotsUsed,
+    slotsFree,
+    slotsCaption: slotCaption(slotsUsed),
+  }
+}
+
+export type AttentionSummary = {
+  count: number
+  problems: DashboardData['problems']['items']
+  stoppedServices: DashboardData['services']['items']
+}
+
+export function sourceProblems(extras: DashboardExtras): DashboardData['problems']['items'] {
+  const problems: DashboardData['problems']['items'] = []
+  if (extras.opencodeSessionsError) {
+    problems.push({
+      source: 'opencode',
+      severity: 'error',
+      text: `OpenCode: ${extras.opencodeSessionsError}`,
+    })
+  }
+  if (extras.youtrackError) {
+    problems.push({ source: 'youtrack', severity: 'error', text: `YouTrack: ${extras.youtrackError}` })
+  }
+  if (extras.notificationsError) {
+    problems.push({
+      source: 'notifications',
+      severity: 'error',
+      text: `Уведомления: ${extras.notificationsError}`,
+    })
+  }
+  return problems
+}
+
+export function dashboardAttention(
+  data: DashboardData,
+  extras: DashboardExtras = EMPTY_EXTRAS,
+): AttentionSummary {
+  const stoppedServices = data.services.items.filter((item) => item.active === false)
+  // Проблема остановленной службы уже показана в блоке с кнопкой запуска.
+  const prefixes = stoppedServices.flatMap((item) => [
+    `Сервис ${item.label}:`,
+    `Сервис ${item.label} (`,
+  ])
+  const problems = [...data.problems.items, ...sourceProblems(extras)].filter(
+    (problem) =>
+      problem.source !== 'services' || !prefixes.some((prefix) => problem.text.startsWith(prefix)),
+  )
+  return { count: problems.length + stoppedServices.length, problems, stoppedServices }
+}
+
+export type RoleView = {
+  role: string
+  description: string
+  state: 'active' | 'recent' | 'error' | 'idle'
+  statusLabel: string
+  statusTone: StatusTone
+  job: DispatcherJob | null
+  lastJob: DispatcherJob | null
+}
+
+export function buildRoleViews(data: DashboardData): RoleView[] {
+  const activeJobs = data.sections.dispatcher.active_jobs
+  const last = data.sections.dispatcher.last_job
+  const known = new Set(ORBIT_ROLES.map((item) => item.role))
+  const extraRoles: Array<{ role: string; description: string }> = []
+  for (const job of activeJobs) {
+    const role = jobText(job, 'role')
+    if (role && !known.has(role) && !extraRoles.some((item) => item.role === role)) {
+      extraRoles.push({ role, description: 'Роль из орбиты диспетчера.' })
+    }
+  }
+
+  return [...ORBIT_ROLES, ...extraRoles].map(({ role, description }) => {
+    const job = activeJobs.find((item) => jobText(item, 'role') === role) ?? null
+    const lastJob = !job && last && jobText(last, 'role') === role ? last : null
+    if (job) {
+      return {
+        role,
+        description,
+        state: 'active',
+        statusLabel: 'В работе',
+        statusTone: 'accent' as StatusTone,
+        job,
+        lastJob: null,
+      }
+    }
+    if (lastJob) {
+      const outcome = jobText(lastJob, 'outcome')
+      const tone = outcomeTone(outcome)
+      if (tone === 'ok') {
+        return {
+          role,
+          description,
+          state: 'recent',
+          statusLabel: 'Успех',
+          statusTone: 'ok',
+          job: null,
+          lastJob,
+        }
+      }
+      if (tone === 'error') {
+        return {
+          role,
+          description,
+          state: 'error',
+          statusLabel: formatOutcome(outcome) === 'таймаут' ? 'Таймаут' : 'Ошибка',
+          statusTone: 'error',
+          job: null,
+          lastJob,
+        }
+      }
+      return {
+        role,
+        description,
+        state: 'recent',
+        statusLabel: outcome ? formatOutcome(outcome) : 'Завершён',
+        statusTone: 'off',
+        job: null,
+        lastJob,
+      }
+    }
+    return {
+      role,
+      description,
+      state: 'idle',
+      statusLabel: 'Нет запусков',
+      statusTone: 'off',
+      job: null,
+      lastJob: null,
+    }
+  })
+}
+
+export function roleContext(view: RoleView): string {
+  if (view.job) {
+    const issue = jobText(view.job, 'issue')
+    const project = jobText(view.job, 'project')
+    return `${view.description} Сейчас в работе ${issue ?? 'задача без номера'}${
+      project ? ` в проекте ${project}` : ''
+    }.`
+  }
+  if (view.lastJob) {
+    const issue = jobText(view.lastJob, 'issue')
+    const outcome = formatOutcome(jobText(view.lastJob, 'outcome'))
+    return `${view.description} Последний запуск в срезе: ${
+      issue ?? 'задача не указана'
+    }, ${outcome}.`
+  }
+  return `${view.description} В текущем срезе запусков этой роли нет; роль свободна.`
+}
+
+export type DashboardExtras = {
+  opencodeSessionsTotal: number | null
+  opencodeSessionsBusy: number | null
+  opencodeSessionsError: string | null
+  youtrackBoards: number | null
+  youtrackMyIssues: number | null
+  youtrackError: string | null
+  notificationsCount: number | null
+  notificationsError: string | null
+}
+
+export const EMPTY_EXTRAS: DashboardExtras = {
+  opencodeSessionsTotal: null,
+  opencodeSessionsBusy: null,
+  opencodeSessionsError: null,
+  youtrackBoards: null,
+  youtrackMyIssues: null,
+  youtrackError: null,
+  notificationsCount: null,
+  notificationsError: null,
+}
+
+export type EntitySummary = {
+  key: 'server' | 'docker' | 'youtrack' | 'opencode' | 'jarvis' | 'problems'
+  name: string
+  status: SectionStatus
+  tone: StatusTone
+  value: string
+  meta: string
+  error: string | null
+}
+
+export function entitySummaries(
+  data: DashboardData,
+  extras: DashboardExtras = EMPTY_EXTRAS,
+): EntitySummary[] {
+  const metrics = data.metrics
+  const temps = [
+    ['CPU', metrics.temperatures.cpu.celsius],
+    ['GPU', metrics.temperatures.gpu.celsius],
+    ['NVMe', metrics.temperatures.nvme.celsius],
+  ] as const
+  const tempTexts = temps.flatMap(([label, value]) =>
+    value === null ? [] : [`${label} ${value.toFixed(0)} °C`],
+  )
+  const temperatureText = tempTexts.length ? tempTexts.join(', ') : 'температуры: нет данных'
+  const memoryText = metrics.memory
+    ? `${formatGib(metrics.memory.used_bytes)} из ${formatGib(metrics.memory.total_bytes)}`
+    : 'нет данных'
+  const diskText = metrics.disk ? formatPercentRu(metrics.disk.percent) : 'нет данных'
+  const serverMeta = [
+    `CPU ${formatPercentRu(metrics.cpu_percent)}`,
+    `память ${memoryText}`,
+    `диск ${diskText}`,
+    temperatureText,
+  ].join(' · ')
+  const serverError = data.services.error ?? metrics.errors[0] ?? null
+  const serverStatus = serverTileStatus(data)
+
+  const docker = data.docker
+  const dockerStatus: SectionStatus = docker.error ? 'error' : data.sections.docker.status
+  const dockerValue = docker.error ? 'нет данных' : `${docker.summary.running} из ${docker.summary.total}`
+  const dockerMeta = docker.error
+    ? docker.error
+    : docker.summary.total === 0
+      ? 'контейнеров нет'
+      : [
+          docker.summary.stopped > 0 ? `остановлено: ${docker.summary.stopped}` : 'запущены',
+          docker.summary.unhealthy > 0
+            ? `нездоровых: ${docker.summary.unhealthy}`
+            : 'unhealthy нет',
+        ].join(', ')
+
+  const youtrackStatus: SectionStatus =
+    data.sections.youtrack.error || extras.youtrackError
+      ? 'error'
+      : data.sections.youtrack.status
+  const youtrackValue =
+    extras.youtrackMyIssues !== null
+      ? plural(extras.youtrackMyIssues, 'задача', 'задачи', 'задач')
+      : extras.youtrackBoards !== null
+        ? plural(extras.youtrackBoards, 'доска', 'доски', 'досок')
+        : 'нет данных'
+  const youtrackMetaParts: string[] = []
+  if (extras.youtrackBoards !== null) {
+    youtrackMetaParts.push(`досок: ${extras.youtrackBoards}`)
+  }
+  if (data.sections.youtrack.summary) {
+    youtrackMetaParts.push(data.sections.youtrack.summary)
+  }
+  if (extras.youtrackError) {
+    youtrackMetaParts.push(`ошибка: ${extras.youtrackError}`)
+  }
+  if (data.sections.youtrack.error) {
+    youtrackMetaParts.push(data.sections.youtrack.error)
+  }
+
+  const opencodeSection = data.sections.opencode
+  const activeInstances = opencodeSection.instances.filter((item) => item.active === true).length
+  const totalInstances = opencodeSection.instances.length
+  const opencodeStatus: SectionStatus =
+    extras.opencodeSessionsError || opencodeSection.error ? 'error' : opencodeSection.status
+  const opencodeValue =
+    totalInstances > 0 ? `${activeInstances} из ${totalInstances} экземпляров` : 'нет данных'
+  const sessionsText =
+    extras.opencodeSessionsTotal !== null && extras.opencodeSessionsBusy !== null
+      ? `${extras.opencodeSessionsBusy} из ${extras.opencodeSessionsTotal}`
+      : 'нет данных'
+  const instanceTexts = opencodeSection.instances.map(
+    (item) => `${item.user}: ${item.error ?? serviceStateText(item.state)}`,
+  )
+  const opencodeMetaParts = [`активных сессий: ${sessionsText}`]
+  if (extras.opencodeSessionsError) {
+    opencodeMetaParts.push(`сессии: ${extras.opencodeSessionsError}`)
+  }
+  if (instanceTexts.length > 0) {
+    opencodeMetaParts.push(instanceTexts.join(', '))
+  } else {
+    opencodeMetaParts.push('нет данных об экземплярах')
+  }
+  if (opencodeSection.error) {
+    opencodeMetaParts.push(opencodeSection.error)
+  }
+
+  const jarvis = data.sections.jarvis
+  const jarvisValue =
+    jarvis.alarm_enabled === null
+      ? 'нет данных'
+      : jarvis.alarm_enabled
+        ? 'Будильник вкл'
+        : 'Будильник выкл'
+  const jarvisMeta = [
+    `напоминаний: ${jarvis.reminders_count ?? 'нет данных'}`,
+    `OpenCode: ${flagText(jarvis.opencode_enabled)}`,
+    jarvis.summary,
+    jarvis.error,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  const problemsStatus = problemTileStatus(data)
+  const problemCount = data.problems.count
+  const notificationsCount = extras.notificationsCount
+  const problemsMetaParts: string[] = []
+  if (problemCount === 0 && (notificationsCount === null || notificationsCount === 0)) {
+    problemsMetaParts.push('активных проблем и уведомлений нет')
+  } else {
+    problemsMetaParts.push(`проблем: ${problemCount}`)
+    if (notificationsCount !== null) {
+      problemsMetaParts.push(`последних уведомлений: ${notificationsCount}`)
+    }
+  }
+  if (extras.notificationsError) {
+    problemsMetaParts.push(`ошибка: ${extras.notificationsError}`)
+  }
+
+  return [
+    {
+      key: 'server',
+      name: 'Сервер',
+      status: serverStatus,
+      tone: sectionStatusTone(serverStatus),
+      value: metrics.uptime_seconds === null ? 'нет данных' : formatUptime(metrics.uptime_seconds),
+      meta: serverMeta,
+      error: serverError,
+    },
+    {
+      key: 'docker',
+      name: 'Docker',
+      status: dockerStatus,
+      tone: sectionStatusTone(dockerStatus),
+      value: dockerValue,
+      meta: dockerMeta,
+      error: docker.error,
+    },
+    {
+      key: 'youtrack',
+      name: 'YouTrack',
+      status: youtrackStatus,
+      tone: sectionStatusTone(youtrackStatus),
+      value: youtrackValue,
+      meta: youtrackMetaParts.join(' · ') || 'нет данных',
+      error: data.sections.youtrack.error ?? extras.youtrackError,
+    },
+    {
+      key: 'opencode',
+      name: 'OpenCode',
+      status: opencodeStatus,
+      tone: sectionStatusTone(opencodeStatus),
+      value: opencodeValue,
+      meta: opencodeMetaParts.join(' · '),
+      error: opencodeSection.error ?? extras.opencodeSessionsError,
+    },
+    {
+      key: 'jarvis',
+      name: 'Джарвис',
+      status: jarvis.status,
+      tone: sectionStatusTone(jarvis.status),
+      value: jarvisValue,
+      meta: jarvisMeta,
+      error: jarvis.error,
+    },
+    {
+      key: 'problems',
+      name: 'Проблемы',
+      status: problemsStatus,
+      tone: sectionStatusTone(problemsStatus),
+      value: String(problemCount),
+      meta: problemsMetaParts.join(' · '),
+      error: extras.notificationsError,
+    },
+  ]
 }
