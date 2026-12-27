@@ -12,8 +12,9 @@ import { OpenCodePage } from './OpenCode'
 import { DockerPage } from './DockerPage'
 import { ProjectPage } from './ProjectPage'
 import { ServerPage } from './ServerPage'
+import { SettingsPage, formatDeviceDate } from './SettingsPage'
 import type { Theme } from './theme'
-import { ConfirmDialog, EmptyState, OfflineBanner, ThemeToggle, Toast } from './ui'
+import { ConfirmDialog, OfflineBanner, ThemeToggle, Toast } from './ui'
 import type { ToastMessage } from './ui'
 import { YouTrackPage } from './YouTrack'
 
@@ -36,7 +37,7 @@ const SECTION_LEDES: Record<'server' | 'docker' | 'dispatcher' | 'settings', str
   server: 'Метрики сервера, службы и действия из белого списка. Опасные операции требуют подтверждения и пишутся в журнал.',
   docker: 'Контейнеры, их состояние, логи и остановка через подтверждение. Удаление и exec запрещены.',
   dispatcher: 'Служба диспетчера YouTrack, активные и последний запуски, ошибки и логи.',
-  settings: 'Раздел находится в разработке: профиль, настройки уведомлений и тихие часы появятся в следующих задачах.',
+  settings: 'Профиль, устройства, категории уведомлений и тихие часы. Изменения применяются сразу.',
 }
 
 function usePageClock(): { date: string; time: string } {
@@ -49,72 +50,6 @@ function usePageClock(): { date: string; time: string } {
     date: DATE_FORMAT.format(now).replace(/\s*г\.$/, ''),
     time: TIME_FORMAT.format(now),
   }
-}
-
-function deviceName(device: Device): string {
-  return device.current ? `${device.name} · это устройство` : device.name
-}
-
-function DevicesPanel({
-  devices,
-  busy,
-  onRequestRevoke,
-}: {
-  devices: Device[]
-  busy: boolean
-  onRequestRevoke: (device: Device) => void
-}) {
-  return (
-    <section className="panel" aria-labelledby="devices-title">
-      <div className="panel__head">
-        <h2 className="panel__title" id="devices-title">
-          Устройства
-        </h2>
-        <span className="panel__meta">
-          {devices.length > 0 ? `активных: ${devices.length}` : 'активных нет'}
-        </span>
-      </div>
-      {devices.length === 0 ? (
-        <EmptyState
-          title="Активных устройств нет"
-          text="Вход в панель не привязан ни к одному устройству."
-        />
-      ) : (
-        <ul className="data-list">
-          {devices.map((device) => (
-            <li key={device.id} className="data-row device-row">
-              <div className="data-row__main device-row__main">
-                <div className="device-row__text">
-                  <span className="device-name">{device.name}</span>
-                  <div className="data-row__meta device-meta">
-                    <span className="badge badge--off">
-                      {device.kind === 'web' ? 'Веб' : 'Android'}
-                    </span>
-                    {device.current && <span className="badge badge--accent">это устройство</span>}
-                    <span>
-                      Вход: {formatDeviceDate(device.created_at)} · Активность:{' '}
-                      {formatDeviceDate(device.last_seen_at)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="data-row__end">
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => onRequestRevoke(device)}
-                  disabled={busy}
-                  aria-label={`Отозвать ${deviceName(device)}`}
-                >
-                  Отозвать
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  )
 }
 
 export function Dashboard({
@@ -351,11 +286,11 @@ export function Dashboard({
                   onOpenProject={openProject}
                   onRetry={onRetry}
                 />
-                <DevicesPanel
-                  devices={devices}
-                  busy={busy}
-                  onRequestRevoke={setRevokeDevice}
-                />
+                <div className="dashboard-shortcuts">
+                  <button type="button" className="btn btn--ghost" onClick={() => changePage('settings')}>
+                    Устройства и уведомления
+                  </button>
+                </div>
               </>
             ) : page === 'server' ? (
               <ServerPage
@@ -376,20 +311,15 @@ export function Dashboard({
             ) : page === 'agents' ? (
               <AgentsPage currentUser={me.user.username} onUnauthorized={onUnauthorized} />
             ) : (
-              <>
-                <header className="page-head">
-                  <div className="page-head__text">
-                    <h1>Настройки</h1>
-                    <p className="page-lede">{SECTION_LEDES.settings}</p>
-                  </div>
-                </header>
-                <section className="panel">
-                  <EmptyState
-                    title="Раздел в разработке"
-                    text="Профиль, категории уведомлений и тихие часы появятся в следующих задачах. Список устройств с отзывом уже доступен на дашборде."
-                  />
-                </section>
-              </>
+              <SettingsPage
+                me={me}
+                devices={devices}
+                busy={busy}
+                lede={SECTION_LEDES.settings}
+                onRequestRevoke={setRevokeDevice}
+                onLogout={onLogout}
+                onUnauthorized={onUnauthorized}
+              />
             )}
           </main>
         )}
@@ -444,9 +374,3 @@ export function Dashboard({
   )
 }
 
-function formatDeviceDate(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString('ru-RU', { timeZone: 'Asia/Novosibirsk' })
-}
