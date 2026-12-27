@@ -507,11 +507,15 @@ export function ServerPage({
 
   function requestServiceAction(action: string, unit: string, unitLabel: string) {
     const verb = SERVICE_ACTION_VERBS[action] ?? action
+    const selfRestart =
+      unit === 'whisperrig'
+        ? ' Панель перезапустит службу сама: страница может на несколько секунд стать недоступна.'
+        : ''
     openAction(
       action,
       `${verb} службу`,
       unit,
-      `${verb} службу «${unitLabel}» (${unit}.service)? Действие входит в белый список, требует подтверждения и записывается в журнал.`,
+      `${verb} службу «${unitLabel}» (${unit}.service)? Действие входит в белый список, требует подтверждения и записывается в журнал.${selfRestart}`,
     )
   }
 
@@ -574,15 +578,31 @@ export function ServerPage({
   }
 
   const serviceStates = new Map(dashboard?.services.items.map((item) => [item.unit, item]) ?? [])
-  const serviceRows: Array<{ unit: string; label: string; allowed: boolean }> = []
+  const serviceRows: Array<{
+    unit: string
+    label: string
+    allowed: boolean
+    restartOnly: boolean
+  }> = []
   const seenUnits = new Set<string>()
   for (const unit of catalog?.units ?? []) {
-    serviceRows.push({ unit: unit.unit, label: unit.label, allowed: true })
+    serviceRows.push({ unit: unit.unit, label: unit.label, allowed: true, restartOnly: false })
     seenUnits.add(unit.unit)
+  }
+  for (const unit of catalog?.restart_only_units ?? []) {
+    if (!seenUnits.has(unit.unit)) {
+      serviceRows.push({ unit: unit.unit, label: unit.label, allowed: false, restartOnly: true })
+      seenUnits.add(unit.unit)
+    }
   }
   for (const item of dashboard?.services.items ?? []) {
     if (!seenUnits.has(item.unit)) {
-      serviceRows.push({ unit: item.unit, label: item.label, allowed: false })
+      serviceRows.push({
+        unit: item.unit,
+        label: item.label,
+        allowed: false,
+        restartOnly: false,
+      })
       seenUnits.add(item.unit)
     }
   }
@@ -727,7 +747,9 @@ export function ServerPage({
                         aria-label={
                           row.allowed
                             ? `${checked ? 'Остановить' : 'Запустить'} службу ${row.label}`
-                            : `Служба ${row.label} вне белого списка`
+                            : row.restartOnly
+                              ? `Запуск и остановка службы ${row.label} из панели недоступны; доступен только перезапуск`
+                              : `Служба ${row.label} вне белого списка`
                         }
                         disabled={!row.allowed || busy}
                         onClick={() =>
@@ -742,7 +764,7 @@ export function ServerPage({
                           <span className="switch__thumb" />
                         </span>
                       </button>
-                      {row.allowed && (
+                      {(row.allowed || row.restartOnly) && (
                         <button
                           type="button"
                           className="btn btn--ghost"
@@ -778,7 +800,7 @@ export function ServerPage({
             </div>
             <ul className="data-list">
               <li className="data-row">
-                <span className="data-row__main">Запуск, остановка и перезапуск пяти служб</span>
+                <span className="data-row__main">Запуск, остановка и перезапуск пяти служб и перезапуск WhisperRig</span>
               </li>
               <li className="data-row">
                 <span className="data-row__main">Старт, стоп и перезапуск контейнеров</span>
