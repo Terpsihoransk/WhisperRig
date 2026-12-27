@@ -35,6 +35,8 @@ STARTED_RE = re.compile(r"^STARTED:\s*(\S+)")
 AGENT_RE = re.compile(r"^AGENT:\s*(.+)$")
 USER_RE = re.compile(r"^Исполнитель:\s*(.+)$")
 END_RE = re.compile(r"^=== END rc=(-?\d+)\s+timed_out=(True|False)")
+# Служебные метки Magic Context (§12§) в тексте логов не показываем в UI и не отдаём API.
+MAGIC_CONTEXT_RE = re.compile(r"§\d+§[ \t]?")
 
 
 class DispatcherLogError(Exception):
@@ -63,6 +65,10 @@ class DispatcherSources:
 
 def is_valid_log_name(name: str) -> bool:
     return isinstance(name, str) and bool(LOG_NAME_RE.fullmatch(name)) and ".." not in name
+
+
+def strip_magic_context(text: str) -> str:
+    return MAGIC_CONTEXT_RE.sub("", text)
 
 
 def _clean_text(value: Any, limit: int = 500) -> str | None:
@@ -351,7 +357,8 @@ class DispatcherService:
                 "Не удалось прочитать лог запуска",
                 "log_unavailable",
             ) from exc
-        return {"name": name, "lines": tail, "error": None, "size_bytes": size}
+        lines = [strip_magic_context(line) for line in tail]
+        return {"name": name, "lines": lines, "error": None, "size_bytes": size}
 
     def _normalize_job(self, raw: dict[str, Any], *, last: bool = False) -> dict[str, Any] | None:
         issue = _clean_text(raw.get("issue"), 64)

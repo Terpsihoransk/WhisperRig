@@ -509,6 +509,26 @@ def test_read_log_tail_and_traversal_protection(tmp_path):
         service.read_log("20261227-014807-WR-4-docs.log", 1001)
 
 
+def test_read_log_strips_magic_context_markers(tmp_path):
+    paths = _write_fixture(tmp_path)
+    log = paths["runs"] / "20261227-030000-WR-9-developer.log"
+    log.write_text(
+        '{"type":"text","text":"§12§ Готово"}\n§7§ строка без метки\n',
+        encoding="utf-8",
+    )
+    service = DispatcherService(
+        DispatcherSources(
+            status_file=paths["status"],
+            state_file=paths["state"],
+            runs_dir=paths["runs"],
+            status_script=paths["script"],
+            run_command=FakeRunner(status_payload=_status_payload()),
+        )
+    )
+    data = service.read_log(log.name, 5)
+    assert data["lines"] == ['{"type":"text","text":"Готово"}', "строка без метки"]
+
+
 def test_logs_listing_ignores_non_logs_and_limits(tmp_path):
     paths = _write_fixture(tmp_path)
     (paths["runs"] / "notes.txt").write_text("x", encoding="utf-8")

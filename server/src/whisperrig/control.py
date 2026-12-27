@@ -76,7 +76,9 @@ class ServiceControl:
             raise ValueError("Сервис не входит в белый список")
         if unit in RESTART_ONLY_UNITS and action != "restart":
             raise ValueError("Для этого сервиса разрешён только перезапуск")
-        args = ["systemctl", "--user", action, f"{unit}.service"]
+        # Не ждём завершения job systemd: stop/restart могут ждать активный job
+        # (например, диспетчер — до часа), а запрос панели не должен висеть и давать ложный таймаут.
+        args = ["systemctl", "--user", "--no-block", action, f"{unit}.service"]
         if unit in RESTART_ONLY_UNITS and action == "restart":
             # Запускаем перезапуск отдельным transient-таймером: дочерний systemctl
             # не должен погибнуть вместе с останавливаемым процессом панели, а ответ
@@ -108,10 +110,14 @@ class ServiceControl:
                 f"Не удалось выполнить действие: {self._detail(result)}",
                 {"unit": unit, "service_action": action, "returncode": result.returncode},
             )
-        past = {"start": "Сервис запущен", "stop": "Сервис остановлен", "restart": "Сервис перезапущен"}
+        queued = {
+            "start": "Команда запуска отправлена",
+            "stop": "Команда остановки отправлена",
+            "restart": "Команда перезапуска отправлена",
+        }
         return ControlResult(
             True,
-            f"{past[action]}: {CONTROL_UNITS[unit]}",
+            f"{queued[action]}: {CONTROL_UNITS[unit]}",
             {"unit": unit, "service_action": action},
         )
 
