@@ -371,7 +371,7 @@ def test_project_validation_and_missing_errors(settings, tmp_path):
         assert body["summary"]["runs"] == 0
 
 
-def test_project_cache_and_large_log_tail(settings, tmp_path, monkeypatch):
+def test_project_cache_and_large_log(settings, tmp_path):
     now_ms = 1_800_000_000_000
     app, paths = _make_app(settings, tmp_path, now_ms)
     with TestClient(app) as client:
@@ -392,9 +392,15 @@ def test_project_cache_and_large_log_tail(settings, tmp_path, monkeypatch):
         fresh = client.get("/api/v1/projects/WhisperRig?days=1&fresh=true", headers=headers).json()
         assert fresh["summary"]["runs"] == first["summary"]["runs"] + 1
 
-        # Хвост большого лога: старые шаги отрезаны, последние шаги и END сохраняются.
+        # Кэш читается по имени проекта в любом регистре.
+        lower = client.get("/api/v1/projects/whisperrig?days=1", headers=headers).json()
+        assert lower["project"] == "WhisperRig"
+        assert lower["summary"]["runs"] == fresh["summary"]["runs"]
+
+        # Большой лог (больше 4 МБ): считаются все шаги, а не только хвост файла.
         big = paths["runs"] / _local_name(now_ms - 10_000, "WR-8", "developer")
-        big_steps = [{"tools": ["read"], "output": 1, "reasoning": 0} for _ in range(5)]
+        steps_count = 100
+        big_steps = [{"tools": ["read"], "output": 10, "reasoning": 2} for _ in range(steps_count)]
         _write_run(
             big,
             ts_ms=now_ms - 10_000,
@@ -402,10 +408,34 @@ def test_project_cache_and_large_log_tail(settings, tmp_path, monkeypatch):
             role="developer",
             summary="Большой",
             steps=big_steps,
+            extra_lines=["x" * 1_000_000 for _ in range(5)],
         )
-        monkeypatch.setattr(projects_module, "MAX_LOG_READ_BYTES", 1800)
         body = client.get("/api/v1/projects/WhisperRig?days=1&fresh=true", headers=headers).json()
         run = next(item for item in body["runs"] if item["issue"] == "WR-8")
         assert run["outcome"] == "success"
-        assert run["steps_total"] >= 1
-        assert run["steps"]
+        assert run["steps_total"] == steps_count
+        assert run["tools_total"] == steps_count
+        assert run["output_tokens"] == steps_count * 10
+        assert run["reasoning_tokens"] == steps_count * 2
+        assert len(run["steps"]) == 48
+        assert run["truncated"] is True
+        assert body["summary"]["steps"] == sum(item["steps_total"] for item in body["runs"])
+        assert body["summary"]["output_tokens"] == sum(item["output_tokens"] for item in body["runs"])
+
+
+def test_project_warnings_for_unreadable_and_truncated_logs(settings, tmp_path, monkeypatch):
+    now_ms = 1_800_000_000_000
+    app, paths = _make_app(settings, tmp_path, now_ms)
+    with TestClient(app) as client:
+        headers = _bearer(client)
+        target = next(item for item in paths["runs"].iterdir() if "WR-5-developer" in item.name)
+        target.chmod(0)
+        try:
+            body = client.get("/api/v1/projects/WhisperRig?days=1&fresh=true", headers=headers).json()
+        finally:
+            target.chmod(0o644)
+        assert any("не удалось прочитать полностью" in warning for warning in body["warnings"])
+
+        monkeypatch.setattr(projects_module, "MAX_LOG_FILES", 2)
+        truncated = client.get("/api/v1/projects/WhisperRig?days=1&fresh=true", headers=headers).json()
+        assert any("показаны последние 2" in warning for warning in truncated["warnings"])

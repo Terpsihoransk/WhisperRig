@@ -8,7 +8,7 @@ import re
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 
 MAX_STEPS_PER_FLOWER = 48
 MAX_TOOLS_PER_STEP = 24
-MAX_LOG_READ_BYTES = 4 * 1024 * 1024
 HEADER_READ_BYTES = 8192
 MAX_LOG_FILES = 2000
 MAX_PARSE_CACHE = 4096
@@ -84,20 +83,14 @@ def _filename_start_ms(name: str) -> int | None:
     return int(parsed.astimezone().timestamp() * 1000)
 
 
-def _read_event_lines(path: Path) -> list[str]:
-    # Большие логи читаем хвостом: текущие шаги всегда в конце файла.
-    with path.open("rb") as handle:
-        handle.seek(0, 2)
-        size = handle.tell()
-        if size > MAX_LOG_READ_BYTES:
-            handle.seek(size - MAX_LOG_READ_BYTES)
-            data = handle.read(MAX_LOG_READ_BYTES)
-            lines = data.decode("utf-8", errors="replace").splitlines()
-            if lines:
-                lines = lines[1:]
-            return lines
-        handle.seek(0)
-        return handle.read().decode("utf-8", errors="replace").splitlines()
+def _iter_event_lines(path: Path, errors: list[str]) -> Iterator[str]:
+    # Лог читаем потоково целиком: итоги должны совпадать со всеми шагами файла.
+    try:
+        with path.open("rb") as handle:
+            for raw in handle:
+                yield raw.decode("utf-8", errors="replace")
+    except OSError as exc:
+        errors.append(type(exc).__name__)
 
 
 def _parse_header(path: Path) -> dict[str, Any]:
@@ -130,7 +123,7 @@ def _parse_header(path: Path) -> dict[str, Any]:
     return info
 
 
-def _parse_events(lines: list[str]) -> dict[str, Any]:
+def _parse_events(lines: Iterator[str]) -> dict[str, Any]:
     steps: list[dict[str, Any]] = []
     steps_total = 0
     tools_total = 0
@@ -308,7 +301,7 @@ class ProjectService:
                         prefixes[prefix] = name
         return issues, prefixes
 
-    def _scan_run_files(self) -> tuple[list[tuple[Path, dict[str, Any]]], str | None]:
+    def _scan_run_files(self, warnings: list[str]) -> tuple[list[tuple[Path, dict[str, Any]]], str | None]:
         runs_dir = self.sources.runs_dir
         if not runs_dir.is_dir():
             return [], "Каталог логов запусков не найден"
@@ -319,14 +312,17 @@ class ProjectService:
             return [], f"Не удалось прочитать каталог логов: {type(exc).__name__}"
         files: list[tuple[float, str, Path, dict[str, Any]]] = []
         for path in entries:
-            if not path.is_file() or not is_valid_log_name(path.name):
+            if not is_valid_log_name(path.name):
                 continue
             meta = LOG_META_RE.fullmatch(path.name)
             if meta is None:
                 continue
             try:
+                if not path.is_file():
+                    continue
                 stat = path.stat()
-            except OSError:
+            except OSError as exc:
+                warnings.append(f"Лог {path.name} недоступен: {type(exc).__name__}")
                 continue
             files.append(
                 (
@@ -343,6 +339,10 @@ class ProjectService:
                 )
             )
         files.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        if len(files) > MAX_LOG_FILES:
+            warnings.append(
+                f"Логов запусков больше {MAX_LOG_FILES}: показаны последние {MAX_LOG_FILES} из {len(files)}"
+            )
         return [(path, meta) for _mtime, _name, path, meta in files[:MAX_LOG_FILES]], None
 
     def _parse_file(self, path: Path, meta: dict[str, Any]) -> dict[str, Any]:
@@ -351,11 +351,11 @@ class ProjectService:
         if cached is not None:
             return cached
         header = _parse_header(path)
-        try:
-            lines = _read_event_lines(path)
-        except OSError:
-            lines = []
-        events = _parse_events(lines)
+        read_errors: list[str] = []
+        events = _parse_events(_iter_event_lines(path, read_errors))
+        read_error = (
+            f"Лог {path.name} не удалось прочитать полностью ({read_errors[0]})" if read_errors else None
+        )
         started_at = None
         raw_started = header.get("started_raw")
         if isinstance(raw_started, str):
@@ -382,6 +382,7 @@ class ProjectService:
             "tools_total": events["tools_total"],
             "output_tokens": events["output_tokens"],
             "reasoning_tokens": events["reasoning_tokens"],
+            "read_error": read_error,
         }
         if len(self._parsed) >= MAX_PARSE_CACHE:
             self._parsed.clear()
@@ -496,7 +497,7 @@ class ProjectService:
         if canonical is None:
             raise ProjectError(404, "project_not_found", "Проект не найден")
         issues, prefixes = self._issue_index(raw_status, raw_state, canonical)
-        files, scan_error = self._scan_run_files()
+        files, scan_error = self._scan_run_files(warnings)
         if scan_error:
             warnings.append(scan_error)
         pairs = self._active_pairs(raw_status)
@@ -521,6 +522,8 @@ class ProjectService:
                 latest_by_pair[pair] = (started_guess, path.name)
         for path, meta in candidates:
             parsed = self._parse_file(path, meta)
+            if parsed["read_error"]:
+                warnings.append(parsed["read_error"])
             pair = (meta["issue"], meta["role"])
             active = pair in pairs and latest_by_pair.get(pair, (0, ""))[1] == path.name
             run = self._finalize_run(parsed, active=active, last_job=last_job, now_ms=now_ms)
@@ -541,8 +544,9 @@ class ProjectService:
     def _base(self, project: str, *, fresh: bool) -> dict[str, Any]:
         now = self.clock()
         now_ms = int(now * 1000)
+        cache_key = project.strip().lower()
         with self._lock:
-            cached = self._cache.get(project)
+            cached = self._cache.get(cache_key)
             if not fresh and cached is not None and self.cache_ttl > 0:
                 cached_at, payload = cached
                 if now - cached_at < self.cache_ttl:
@@ -551,7 +555,7 @@ class ProjectService:
         with self._lock:
             if len(self._cache) >= 16:
                 self._cache.clear()
-            self._cache[base["project"]] = (now, base)
+            self._cache[base["project"].lower()] = (now, base)
         return base
 
     @staticmethod

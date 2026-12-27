@@ -122,6 +122,13 @@ export async function fetchOpenCodeSessions(projectId: string): Promise<OcSessio
   return data.sessions
 }
 
+export async function fetchOpenCodeSession(sessionId: string): Promise<OcSession> {
+  const data = await apiFetch<{ session: OcSession }>(
+    `/api/v1/opencode/sessions/${encodeURIComponent(sessionId)}`,
+  )
+  return data.session
+}
+
 export async function createOpenCodeSession(payload: OcSessionCreate): Promise<OcSession> {
   const data = await apiFetch<{ session: OcSession }>('/api/v1/opencode/sessions', {
     method: 'POST',

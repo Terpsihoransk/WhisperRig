@@ -59,6 +59,11 @@ class FakeOpenCode:
         self.calls.append(("list_sessions", (project_id,), {}))
         return [dict(session) for session in self.sessions if project_id in (None, session["project_id"])]
 
+    def get_session(self, session_id: str):
+        self._maybe_error()
+        self.calls.append(("get_session", (session_id,), {}))
+        return dict(self._session(session_id))
+
     def get_messages(self, session_id: str):
         self._maybe_error()
         self.calls.append(("get_messages", (session_id,), {}))
@@ -240,6 +245,7 @@ def test_opencode_endpoints_require_auth(settings, client):
     for method, path in [
         ("get", "/api/v1/opencode/projects"),
         ("get", "/api/v1/opencode/sessions"),
+        ("get", "/api/v1/opencode/sessions/ses_kate"),
         ("get", "/api/v1/opencode/sessions/ses_kate/messages"),
         ("get", "/api/v1/opencode/agents"),
         ("get", "/api/v1/opencode/models"),
@@ -277,6 +283,17 @@ def test_users_see_only_their_own_instance(settings):
         own_messages = kate_client.get("/api/v1/opencode/sessions/ses_kate/messages")
         assert own_messages.status_code == 200
         assert own_messages.json()["messages"][0]["text"] == "Привет"
+
+        own_session = kate_client.get("/api/v1/opencode/sessions/ses_kate")
+        assert own_session.status_code == 200
+        assert own_session.json()["session"]["id"] == "ses_kate"
+        assert own_session.json()["session"]["title"] == "Сессия Кати"
+        assert own_session.json()["session"]["subscribed"] is False
+
+        foreign_session = kate_client.get("/api/v1/opencode/sessions/ses_stepan")
+        assert foreign_session.status_code == 404
+        assert foreign_session.json()["error"]["code"] == "opencode_not_found"
+        assert "секрет" not in foreign_session.text
 
         foreign_messages = kate_client.get("/api/v1/opencode/sessions/ses_stepan/messages")
         assert foreign_messages.status_code == 404
@@ -325,6 +342,14 @@ def test_sessions_create_prompt_interrupt_and_settings(settings):
         all_sessions = client.get("/api/v1/opencode/sessions")
         assert all_sessions.status_code == 200
         assert fake.calls[-1] == ("list_sessions", (None,), {})
+
+        one_session = client.get("/api/v1/opencode/sessions/ses_kate")
+        assert one_session.status_code == 200
+        assert one_session.json()["session"]["id"] == "ses_kate"
+        assert fake.calls[-1] == ("get_session", ("ses_kate",), {})
+        missing_session = client.get("/api/v1/opencode/sessions/ses_missing")
+        assert missing_session.status_code == 404
+        assert missing_session.json()["error"]["code"] == "opencode_not_found"
 
         without_csrf = client.post(
             "/api/v1/opencode/sessions",

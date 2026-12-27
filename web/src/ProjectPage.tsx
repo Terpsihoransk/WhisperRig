@@ -393,6 +393,7 @@ function RunDialog({
   onOpenIssue: (issue: string) => void
 }) {
   const titleId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
 
@@ -413,6 +414,35 @@ function RunDialog({
       if (event.key === 'Escape') {
         event.preventDefault()
         onClose()
+        return
+      }
+      if (event.key !== 'Tab') {
+        return
+      }
+      const dialog = dialogRef.current
+      if (!dialog) {
+        return
+      }
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      )
+      if (focusable.length === 0) {
+        event.preventDefault()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const active = document.activeElement
+      if (event.shiftKey) {
+        if (active === first || !dialog.contains(active)) {
+          event.preventDefault()
+          last.focus()
+        }
+      } else if (active === last || !dialog.contains(active)) {
+        event.preventDefault()
+        first.focus()
       }
     }
     document.addEventListener('keydown', onKeyDown)
@@ -432,6 +462,7 @@ function RunDialog({
       }}
     >
       <div
+        ref={dialogRef}
         className="dialog project-run-dialog"
         role="dialog"
         aria-modal="true"
@@ -572,6 +603,7 @@ export function ProjectPage({
   const [selectedLog, setSelectedLog] = useState<string | null>(null)
   const [tip, setTip] = useState<TipState | null>(null)
   const requestRef = useRef(0)
+  const hasActiveRef = useRef(false)
 
   const load = useCallback(
     async (manual: boolean) => {
@@ -583,11 +615,13 @@ export function ProjectPage({
         const result = await fetchProject(project, {
           days,
           limit: FLOWER_LIMIT,
-          fresh: true,
+          // Кэш обходим только по кнопке «Обновить» или пока идут запуски.
+          fresh: manual || hasActiveRef.current,
         })
         if (requestId !== requestRef.current) {
           return
         }
+        hasActiveRef.current = result.summary.active_runs > 0
         setData(result)
         setError('')
       } catch (err) {
@@ -933,9 +967,9 @@ export function ProjectPage({
               <section className="panel" aria-labelledby="project-table-title">
                 <div className="panel__head">
                   <h2 className="panel__title" id="project-table-title">
-                    Таблица шагов
+                    Таблица запусков
                   </h2>
-                  <span className="panel__meta">табличный дубль цветков для доступности</span>
+                  <span className="panel__meta">табличный дубль цветков по запускам</span>
                 </div>
                 <div className="table-wrap">
                   <table className="table table--stack">
@@ -988,6 +1022,78 @@ export function ProjectPage({
                     </tbody>
                   </table>
                 </div>
+              </section>
+
+              <section className="panel" aria-labelledby="project-steps-title">
+                <div className="panel__head">
+                  <h2 className="panel__title" id="project-steps-title">
+                    Таблица шагов
+                  </h2>
+                  <span className="panel__meta">
+                    шаги цветков для доступности: время, инструменты и токены
+                  </span>
+                </div>
+                <div className="table-wrap">
+                  <table className="table table--stack">
+                    <thead>
+                      <tr>
+                        <th>Запуск</th>
+                        <th>№ шага</th>
+                        <th>Длительность</th>
+                        <th>Инструменты</th>
+                        <th>Вызовов</th>
+                        <th>Ответ</th>
+                        <th>Размышления</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {flowerRuns.flatMap((run) =>
+                        run.steps.map((step, stepIndex) => {
+                          const extraTools = step.tool_count - step.tools.length
+                          const toolsText =
+                            step.tool_count > 0
+                              ? `${step.tools.join(', ') || 'прочее'}${extraTools > 0 ? ` (+${extraTools})` : ''}`
+                              : 'без инструментов'
+                          return (
+                            <tr key={`${run.log_name}-${stepIndex}`}>
+                              <td data-label="Запуск">
+                                {run.issue} · {run.role}
+                              </td>
+                              <td data-label="№ шага" className="num">
+                                {stepIndex + 1}
+                              </td>
+                              <td data-label="Длительность">
+                                {formatDuration(step.duration_ms)}
+                              </td>
+                              <td data-label="Инструменты">{toolsText}</td>
+                              <td data-label="Вызовов" className="num">
+                                {step.tool_count}
+                              </td>
+                              <td data-label="Ответ" className="num">
+                                {formatCount(step.output_tokens)}
+                              </td>
+                              <td data-label="Размышления" className="num">
+                                {formatCount(step.reasoning_tokens)}
+                              </td>
+                            </tr>
+                          )
+                        }),
+                      )}
+                      {flowerRuns.every((run) => run.steps.length === 0) && (
+                        <tr>
+                          <td colSpan={7} data-label="Шаги">
+                            В цветках пока нет шагов модели.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                {flowerRuns.some((run) => run.truncated) && (
+                  <p className="field__hint">
+                    У части запусков в таблице показаны первые {flowerRuns.find((run) => run.truncated)?.steps.length} шагов; полные итоги — в сводке и таблице запусков.
+                  </p>
+                )}
               </section>
 
               <section className="panel" aria-labelledby="project-list-title">

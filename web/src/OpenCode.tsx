@@ -9,6 +9,7 @@ import {
   fetchOpenCodeModels,
   fetchOpenCodePermissions,
   fetchOpenCodeProjects,
+  fetchOpenCodeSession,
   fetchOpenCodeSessions,
   interruptOpenCode,
   replyOpenCodePermission,
@@ -430,29 +431,52 @@ export function OpenCodePage({
         setModels(modelsData)
         setError('')
         let targetProjectId = projectsData.projects[0]?.id ?? ''
-        let targetSessionId = ''
+        let targetSession: OcSession | null = null
+        let targetError = ''
         if (initialSessionId) {
           try {
-            const allSessions = await fetchOpenCodeSessions('')
-            const target = allSessions.find((session) => session.id === initialSessionId)
-            if (target) {
-              targetSessionId = target.id
-              if (projectsData.projects.some((project) => project.id === target.project_id)) {
-                targetProjectId = target.project_id
-              }
+            // Сессия могла быть старше 50 последних, поэтому запрашиваем её по id.
+            const fetched = await fetchOpenCodeSession(initialSessionId)
+            targetSession = fetched
+            if (projectsData.projects.some((project) => project.id === fetched.project_id)) {
+              targetProjectId = fetched.project_id
             }
-          } catch {
-            // Целевая сессия не найдена или список недоступен — открываем проект по умолчанию.
+            if (!projectsData.projects.some((project) => project.id === targetProjectId)) {
+              targetProjectId = ''
+            }
+          } catch (err) {
+            if (cancelled) return
+            if (isUnauthorized(err)) {
+              onUnauthorized()
+              return
+            }
+            targetError =
+              err instanceof Error && err.message ? err.message : 'Сессия OpenCode не найдена'
           }
         }
         projectIdRef.current = targetProjectId
         setProjectId(targetProjectId)
-        if (targetProjectId) {
-          await loadProjectSessions(targetProjectId, !targetSessionId)
-          if (targetSessionId) {
-            sessionIdRef.current = targetSessionId
-            setSessionId(targetSessionId)
-          }
+        if (targetError) {
+          setError(`Не удалось открыть сессию ${initialSessionId}: ${targetError}`)
+          return
+        }
+        if (initialSessionId && !targetProjectId) {
+          setError(`Сессия ${initialSessionId} не найдена в проектах пользователя`)
+          return
+        }
+        if (!targetProjectId) {
+          return
+        }
+        const openedSession = targetSession
+        await loadProjectSessions(targetProjectId, !openedSession)
+        if (openedSession) {
+          sessionIdRef.current = openedSession.id
+          setSessionId(openedSession.id)
+          setSessions((current) =>
+            current.some((item) => item.id === openedSession.id)
+              ? current
+              : [openedSession, ...current],
+          )
         }
       } catch (err) {
         if (cancelled) return

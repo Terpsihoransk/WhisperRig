@@ -945,6 +945,14 @@ def create_app(
             ]
         }
 
+    @app.get("/api/v1/opencode/sessions/{session_id}")
+    def opencode_session(session_id: str, ctx: AuthDep) -> dict[str, Any]:
+        session_id = _require_session_id(session_id)
+        client = _opencode_client(ctx)
+        session = _oc(lambda: client.get_session(session_id))
+        subscribed = app.state.watcher.subscribed_session_ids(ctx.user["id"], ctx.device["id"])
+        return {"session": {**session, "subscribed": session.get("id") in subscribed}}
+
     @app.post("/api/v1/opencode/sessions", status_code=201)
     def opencode_create_session(
         payload: OpenCodeSessionCreateRequest, request: Request, ctx: AuthDep
