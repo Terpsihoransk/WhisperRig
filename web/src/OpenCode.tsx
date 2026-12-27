@@ -170,7 +170,13 @@ function isUnauthorized(err: unknown): boolean {
   return err instanceof ApiError && err.status === 401
 }
 
-export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void }) {
+export function OpenCodePage({
+  onUnauthorized,
+  initialSessionId,
+}: {
+  onUnauthorized: () => void
+  initialSessionId?: string
+}) {
   const [username, setUsername] = useState('')
   const [port, setPort] = useState<number | null>(null)
   const [projects, setProjects] = useState<OcProject[]>([])
@@ -423,10 +429,31 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
         setAgents(agentsData)
         setModels(modelsData)
         setError('')
-        const first = projectsData.projects[0]?.id ?? ''
-        projectIdRef.current = first
-        setProjectId(first)
-        if (first) await loadProjectSessions(first, true)
+        let targetProjectId = projectsData.projects[0]?.id ?? ''
+        let targetSessionId = ''
+        if (initialSessionId) {
+          try {
+            const allSessions = await fetchOpenCodeSessions('')
+            const target = allSessions.find((session) => session.id === initialSessionId)
+            if (target) {
+              targetSessionId = target.id
+              if (projectsData.projects.some((project) => project.id === target.project_id)) {
+                targetProjectId = target.project_id
+              }
+            }
+          } catch {
+            // Целевая сессия не найдена или список недоступен — открываем проект по умолчанию.
+          }
+        }
+        projectIdRef.current = targetProjectId
+        setProjectId(targetProjectId)
+        if (targetProjectId) {
+          await loadProjectSessions(targetProjectId, !targetSessionId)
+          if (targetSessionId) {
+            sessionIdRef.current = targetSessionId
+            setSessionId(targetSessionId)
+          }
+        }
       } catch (err) {
         if (cancelled) return
         if (isUnauthorized(err)) {
@@ -442,7 +469,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
     return () => {
       cancelled = true
     }
-  }, [onUnauthorized, loadProjectSessions])
+  }, [onUnauthorized, loadProjectSessions, initialSessionId])
 
   useEffect(() => {
     if (!sessionId) return
