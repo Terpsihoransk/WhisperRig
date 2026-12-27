@@ -10,6 +10,7 @@ import ru.whisperrig.data.DefaultDockerRepository
 import ru.whisperrig.data.DefaultNotificationRepository
 import ru.whisperrig.data.DefaultServerRepository
 import ru.whisperrig.data.DefaultSettingsRepository
+import ru.whisperrig.data.DefaultYouTrackRepository
 import ru.whisperrig.data.DispatcherRepository
 import ru.whisperrig.data.DockerRepository
 import ru.whisperrig.data.KeystoreTokenStore
@@ -26,6 +27,7 @@ import ru.whisperrig.data.SharedPrefsNotificationStore
 import ru.whisperrig.data.SharedPrefsSessionStore
 import ru.whisperrig.data.TokenStore
 import ru.whisperrig.data.WhisperRigApi
+import ru.whisperrig.data.YouTrackRepository
 import ru.whisperrig.data.createHttpClient
 import ru.whisperrig.notifications.DeepLinkController
 import ru.whisperrig.notifications.NotificationController
@@ -60,6 +62,7 @@ class AppContainer(context: android.content.Context) {
     val dockerRepository: DockerRepository = DefaultDockerRepository(api, authRepository)
     val dispatcherRepository: DispatcherRepository = DefaultDispatcherRepository(api, authRepository)
     val settingsRepository: SettingsRepository = DefaultSettingsRepository(api, authRepository)
+    val youTrackRepository: YouTrackRepository = DefaultYouTrackRepository(api, authRepository)
 }
 
 private fun buildDeviceName(): String {

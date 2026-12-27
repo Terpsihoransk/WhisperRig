@@ -23,6 +23,7 @@ import ru.whisperrig.R
 
 @Composable
 fun MoreScreen(
+    onOpenYouTrack: () -> Unit,
     onOpenDocker: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -41,6 +42,11 @@ fun MoreScreen(
         ) {
             SectionCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
                 Column {
+                    MoreRow(
+                        title = stringResource(R.string.nav_youtrack),
+                        subtitle = stringResource(R.string.more_youtrack_subtitle),
+                        onClick = onOpenYouTrack,
+                    )
                     MoreRow(
                         title = stringResource(R.string.nav_docker),
                         subtitle = stringResource(R.string.more_docker_subtitle),

@@ -1,7 +1,9 @@
 package ru.whisperrig.data
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,6 +53,12 @@ private class FakeWhisperRigApi : WhisperRigApi {
     var lastRevokeId: Long? = null
     var lastSettingsBody: NotificationSettingsUpdateBody? = null
     var lastDevicesUrl: String? = null
+    var lastYtUpdate: Pair<String, JsonObject>? = null
+    var lastYtComment: Pair<String, YtCommentBody>? = null
+    var lastYtCreate: YtIssueCreateBody? = null
+    var lastYtSearchQuery: String? = null
+    var lastYtBoardId: String? = null
+    var lastYtIssueId: String? = null
 
     override suspend fun fetchServerCatalog(serverUrl: String, token: String): ServerCatalogDto {
         catalogError?.let { throw it }
@@ -221,7 +229,116 @@ private class FakeWhisperRigApi : WhisperRigApi {
             } ?: QuietHoursSettingDto(enabled = false, start = "23:00", end = "08:00"),
         )
     }
+
+    override suspend fun fetchYouTrackBoards(serverUrl: String, token: String): YtBoardsResponseDto =
+        YtBoardsResponseDto(boards = listOf(sampleYtBoard()))
+
+    override suspend fun fetchYouTrackBoardIssues(
+        serverUrl: String,
+        token: String,
+        boardId: String,
+    ): YtBoardIssuesResponseDto {
+        lastYtBoardId = boardId
+        return YtBoardIssuesResponseDto(board = sampleYtBoard(), issues = listOf(sampleYtIssue()))
+    }
+
+    override suspend fun fetchYouTrackIssue(
+        serverUrl: String,
+        token: String,
+        issueId: String,
+    ): YtIssueResponseDto {
+        lastYtIssueId = issueId
+        return YtIssueResponseDto(issue = sampleYtIssue())
+    }
+
+    override suspend fun updateYouTrackIssue(
+        serverUrl: String,
+        token: String,
+        issueId: String,
+        body: JsonObject,
+    ): YtIssueResponseDto {
+        lastYtUpdate = issueId to body
+        return YtIssueResponseDto(issue = sampleYtIssue())
+    }
+
+    override suspend fun addYouTrackComment(
+        serverUrl: String,
+        token: String,
+        issueId: String,
+        body: YtCommentBody,
+    ): YtCommentResponseDto {
+        lastYtComment = issueId to body
+        return YtCommentResponseDto(
+            comment = YtCommentDto(id = "4-9", text = body.text, created = 300),
+        )
+    }
+
+    override suspend fun createYouTrackIssue(
+        serverUrl: String,
+        token: String,
+        body: YtIssueCreateBody,
+    ): YtIssueResponseDto {
+        lastYtCreate = body
+        return YtIssueResponseDto(issue = sampleYtIssue(idReadable = "WR-99", summary = body.summary))
+    }
+
+    override suspend fun fetchYouTrackMyIssues(serverUrl: String, token: String): YtIssuesResponseDto =
+        YtIssuesResponseDto(issues = listOf(sampleYtIssue()))
+
+    override suspend fun searchYouTrackIssues(
+        serverUrl: String,
+        token: String,
+        query: String,
+    ): YtIssuesResponseDto {
+        lastYtSearchQuery = query
+        return YtIssuesResponseDto(issues = listOf(sampleYtIssue()))
+    }
+
+    override suspend fun fetchYouTrackUsers(serverUrl: String, token: String): YtUsersResponseDto =
+        YtUsersResponseDto(
+            users = listOf(YtUserDto(id = "2-1", login = "Alice", fullName = "Alice")),
+        )
+
+    override suspend fun fetchYouTrackMe(serverUrl: String, token: String): YtMeResponseDto =
+        YtMeResponseDto(user = YtUserDto(id = "2-1", login = "Alice", fullName = "Alice"))
 }
+
+internal fun sampleYtBoard(
+    id: String = "216-14",
+    name: String = "WhisperRig",
+): YtBoardDto = YtBoardDto(
+    id = id,
+    name = name,
+    projects = listOf(YtProjectDto(id = "0-11", shortName = "WR", name = "WhisperRig")),
+    columns = listOf(
+        YtColumnDto(id = "217-1", name = "Бэклог", ordinal = 0),
+        YtColumnDto(id = "217-3", name = "Разработка", ordinal = 2),
+        YtColumnDto(id = "217-2", name = "Выполнено", ordinal = 8, isResolved = true),
+    ),
+)
+
+internal fun sampleYtIssue(
+    id: String = "3-1",
+    idReadable: String = "WR-1",
+    summary: String = "Каркас",
+    state: String = "Разработка",
+): YtIssueDto = YtIssueDto(
+    id = id,
+    idReadable = idReadable,
+    summary = summary,
+    state = state,
+    assignee = YtUserDto(id = "2-1", login = "Alice", fullName = "Alice"),
+    project = YtProjectDto(id = "0-11", shortName = "WR", name = "WhisperRig"),
+    description = "Описание задачи",
+    comments = listOf(
+        YtCommentDto(
+            id = "4-1",
+            text = "Первый",
+            created = 100,
+            author = YtUserDto(id = "2-1", login = "Alice", fullName = "Alice"),
+        ),
+    ),
+)
 
 class SectionsRepositoryTest {
     private val api = FakeWhisperRigApi()
@@ -335,5 +452,47 @@ class SectionsRepositoryTest {
         assertEquals(body, api.lastSettingsBody)
         assertEquals(false, updated.categories["backup"])
         assertNull(api.lastSettingsBody?.quietHours)
+    }
+
+    @Test
+    fun `youtrack repository passes board issue ids and update body`() = runTest {
+        val repository = DefaultYouTrackRepository(api, auth)
+        assertEquals("WhisperRig", repository.fetchBoards().single().name)
+
+        val board = repository.fetchBoardIssues("216-14")
+        assertEquals("216-14", api.lastYtBoardId)
+        assertEquals("WR-1", board.issues.single().idReadable)
+
+        val issue = repository.fetchIssue("WR-1")
+        assertEquals("WR-1", api.lastYtIssueId)
+        assertEquals("WR-1", issue.idReadable)
+
+        val update = YtIssueUpdate(state = "Выполнено", assigneeSpecified = true, assigneeId = null)
+        repository.updateIssue("WR-1", update)
+        assertEquals("WR-1", api.lastYtUpdate?.first)
+        assertEquals("Выполнено", api.lastYtUpdate?.second?.get("state")?.toString()?.trim('"'))
+        assertTrue(api.lastYtUpdate?.second?.containsKey("assignee_id") == true)
+        assertFalse(api.lastYtUpdate?.second?.containsKey("summary") == true)
+
+        val comment = repository.addComment("WR-1", "Текст")
+        assertEquals("WR-1" to YtCommentBody("Текст"), api.lastYtComment)
+        assertEquals("4-9", comment.id)
+
+        val created = repository.createIssue(
+            projectId = "0-11",
+            summary = "Новая",
+            description = "Описание",
+            state = "Бэклог",
+            assigneeId = "2-1",
+        )
+        assertEquals("WR-99", created.idReadable)
+        assertEquals("0-11", api.lastYtCreate?.projectId)
+        assertEquals("Новая", api.lastYtCreate?.summary)
+
+        assertEquals("WR-1", repository.fetchMyIssues().single().idReadable)
+        assertEquals("WR-1", repository.searchIssues("WR-1").single().idReadable)
+        assertEquals("WR-1", api.lastYtSearchQuery)
+        assertEquals("Alice", repository.fetchUsers().single().displayName())
+        assertEquals("Alice", repository.fetchMe().displayName())
     }
 }

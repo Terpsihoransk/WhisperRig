@@ -5,6 +5,7 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -17,6 +18,7 @@ import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 interface WhisperRigApi {
     suspend fun fetchServerCatalog(serverUrl: String, token: String): ServerCatalogDto
@@ -56,6 +58,44 @@ interface WhisperRigApi {
         token: String,
         body: NotificationSettingsUpdateBody,
     ): NotificationSettingsDto
+
+    suspend fun fetchYouTrackBoards(serverUrl: String, token: String): YtBoardsResponseDto
+    suspend fun fetchYouTrackBoardIssues(
+        serverUrl: String,
+        token: String,
+        boardId: String,
+    ): YtBoardIssuesResponseDto
+
+    suspend fun fetchYouTrackIssue(serverUrl: String, token: String, issueId: String): YtIssueResponseDto
+    suspend fun updateYouTrackIssue(
+        serverUrl: String,
+        token: String,
+        issueId: String,
+        body: JsonObject,
+    ): YtIssueResponseDto
+
+    suspend fun addYouTrackComment(
+        serverUrl: String,
+        token: String,
+        issueId: String,
+        body: YtCommentBody,
+    ): YtCommentResponseDto
+
+    suspend fun createYouTrackIssue(
+        serverUrl: String,
+        token: String,
+        body: YtIssueCreateBody,
+    ): YtIssueResponseDto
+
+    suspend fun fetchYouTrackMyIssues(serverUrl: String, token: String): YtIssuesResponseDto
+    suspend fun searchYouTrackIssues(
+        serverUrl: String,
+        token: String,
+        query: String,
+    ): YtIssuesResponseDto
+
+    suspend fun fetchYouTrackUsers(serverUrl: String, token: String): YtUsersResponseDto
+    suspend fun fetchYouTrackMe(serverUrl: String, token: String): YtMeResponseDto
 }
 
 class KtorWhisperRigApi(
@@ -194,6 +234,93 @@ class KtorWhisperRigApi(
         NotificationSettingsDto.serializer(),
     )
 
+    override suspend fun fetchYouTrackBoards(serverUrl: String, token: String): YtBoardsResponseDto =
+        get(serverUrl, token, "/api/v1/youtrack/boards", YtBoardsResponseDto.serializer())
+
+    override suspend fun fetchYouTrackBoardIssues(
+        serverUrl: String,
+        token: String,
+        boardId: String,
+    ): YtBoardIssuesResponseDto = get(
+        serverUrl,
+        token,
+        "/api/v1/youtrack/boards/${encodeSegment(boardId)}/issues",
+        YtBoardIssuesResponseDto.serializer(),
+    )
+
+    override suspend fun fetchYouTrackIssue(
+        serverUrl: String,
+        token: String,
+        issueId: String,
+    ): YtIssueResponseDto = get(
+        serverUrl,
+        token,
+        "/api/v1/youtrack/issues/${encodeSegment(issueId)}",
+        YtIssueResponseDto.serializer(),
+    )
+
+    override suspend fun updateYouTrackIssue(
+        serverUrl: String,
+        token: String,
+        issueId: String,
+        body: JsonObject,
+    ): YtIssueResponseDto = patchJson(
+        serverUrl,
+        token,
+        "/api/v1/youtrack/issues/${encodeSegment(issueId)}",
+        body,
+        JsonObject.serializer(),
+        YtIssueResponseDto.serializer(),
+    )
+
+    override suspend fun addYouTrackComment(
+        serverUrl: String,
+        token: String,
+        issueId: String,
+        body: YtCommentBody,
+    ): YtCommentResponseDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/youtrack/issues/${encodeSegment(issueId)}/comments",
+        body,
+        YtCommentBody.serializer(),
+        YtCommentResponseDto.serializer(),
+    )
+
+    override suspend fun createYouTrackIssue(
+        serverUrl: String,
+        token: String,
+        body: YtIssueCreateBody,
+    ): YtIssueResponseDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/youtrack/issues",
+        body,
+        YtIssueCreateBody.serializer(),
+        YtIssueResponseDto.serializer(),
+    )
+
+    override suspend fun fetchYouTrackMyIssues(serverUrl: String, token: String): YtIssuesResponseDto =
+        get(serverUrl, token, "/api/v1/youtrack/my", YtIssuesResponseDto.serializer())
+
+    override suspend fun searchYouTrackIssues(
+        serverUrl: String,
+        token: String,
+        query: String,
+    ): YtIssuesResponseDto = get(
+        serverUrl,
+        token,
+        "/api/v1/youtrack/search",
+        YtIssuesResponseDto.serializer(),
+        params = mapOf("q" to query),
+    )
+
+    override suspend fun fetchYouTrackUsers(serverUrl: String, token: String): YtUsersResponseDto =
+        get(serverUrl, token, "/api/v1/youtrack/users", YtUsersResponseDto.serializer())
+
+    override suspend fun fetchYouTrackMe(serverUrl: String, token: String): YtMeResponseDto =
+        get(serverUrl, token, "/api/v1/youtrack/me", YtMeResponseDto.serializer())
+
     private suspend fun <T> get(
         serverUrl: String,
         token: String,
@@ -247,6 +374,28 @@ class KtorWhisperRigApi(
         }
         return decode(response, deserializer)
     }
+
+    private suspend fun <B, T> patchJson(
+        serverUrl: String,
+        token: String,
+        path: String,
+        body: B,
+        serializer: kotlinx.serialization.SerializationStrategy<B>,
+        deserializer: DeserializationStrategy<T>,
+    ): T {
+        val payload = json.encodeToString(serializer, body)
+        val response = networkCall {
+            client.patch("${serverUrl.trimEnd('/')}$path") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                contentType(ContentType.Application.Json)
+                setBody(payload)
+            }
+        }
+        return decode(response, deserializer)
+    }
+
+    private fun encodeSegment(value: String): String =
+        java.net.URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 
     private suspend fun checkStatus(response: HttpResponse) {
         if (response.status.isSuccess()) return

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -54,11 +55,14 @@ private object Routes {
     const val SERVER = "server"
     const val DOCKER = "docker"
     const val DISPATCHER = "dispatcher"
+    const val YOUTRACK = "youtrack"
     const val MORE = "more"
     const val SETTINGS = "settings"
     const val NOTIFICATIONS = "notifications"
 
-    val shellRoutes = setOf(DASHBOARD, SERVER, DOCKER, DISPATCHER, MORE, SETTINGS, NOTIFICATIONS)
+    val shellRoutes = setOf(
+        DASHBOARD, SERVER, DOCKER, DISPATCHER, YOUTRACK, MORE, SETTINGS, NOTIFICATIONS,
+    )
     val mainTabs = setOf(DASHBOARD, SERVER, DISPATCHER, MORE)
 }
 
@@ -76,6 +80,7 @@ private val railItems = listOf(
     NavItem(Routes.SERVER, R.string.nav_server, Icons.Filled.Build),
     NavItem(Routes.DOCKER, R.string.nav_docker, Icons.Filled.Menu),
     NavItem(Routes.DISPATCHER, R.string.nav_dispatcher, Icons.AutoMirrored.Filled.List),
+    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.Filled.Check),
     NavItem(Routes.NOTIFICATIONS, R.string.nav_notifications, Icons.Filled.Notifications),
     NavItem(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings),
 )
@@ -137,6 +142,10 @@ fun WhisperRigRoot(container: AppContainer) {
                 NotificationSection.DISPATCHER -> {
                     container.deepLinks.consume()
                     navigateTo(Routes.DISPATCHER)
+                }
+                NotificationSection.YOUTRACK -> {
+                    container.deepLinks.consume()
+                    navigateTo(Routes.YOUTRACK)
                 }
                 else -> {
                     if (currentRoute != Routes.DASHBOARD) {
@@ -396,8 +405,52 @@ private fun AppNavHost(
                 onReloadLog = dispatcherViewModel::reloadLog,
             )
         }
+        composable(Routes.YOUTRACK) {
+            val youTrackViewModel: YouTrackViewModel = viewModel(
+                factory = SimpleViewModelFactory {
+                    YouTrackViewModel(container.youTrackRepository, container.authRepository)
+                },
+            )
+            val state by youTrackViewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.sessionEnded) {
+                if (state.sessionEnded) {
+                    youTrackViewModel.consumeSessionEnded()
+                    onSessionEnded()
+                }
+            }
+            YouTrackScreen(
+                state = state,
+                onStart = youTrackViewModel::start,
+                onRefresh = youTrackViewModel::refresh,
+                onSelectBoard = youTrackViewModel::selectBoard,
+                onSelectMode = youTrackViewModel::selectMode,
+                onOpenBoards = youTrackViewModel::openBoards,
+                onCloseBoards = youTrackViewModel::closeBoards,
+                onToggleCompact = youTrackViewModel::toggleCompact,
+                onSelectColumn = youTrackViewModel::selectColumn,
+                onSearchInput = youTrackViewModel::updateSearchInput,
+                onSearchSubmit = youTrackViewModel::submitSearch,
+                onOpenIssue = youTrackViewModel::openIssue,
+                onCloseIssue = youTrackViewModel::closeIssue,
+                onRetryIssue = youTrackViewModel::retryIssue,
+                onDetailStateChange = youTrackViewModel::updateDetailState,
+                onDetailAssigneeChange = youTrackViewModel::updateDetailAssignee,
+                onSaveIssue = youTrackViewModel::saveIssue,
+                onCommentDraftChange = youTrackViewModel::updateCommentDraft,
+                onSubmitComment = youTrackViewModel::submitComment,
+                onOpenCreate = youTrackViewModel::openCreate,
+                onCloseCreate = youTrackViewModel::closeCreate,
+                onCreateProjectChange = youTrackViewModel::updateCreateProject,
+                onCreateSummaryChange = youTrackViewModel::updateCreateSummary,
+                onCreateDescriptionChange = youTrackViewModel::updateCreateDescription,
+                onCreateStateChange = youTrackViewModel::updateCreateState,
+                onCreateAssigneeChange = youTrackViewModel::updateCreateAssignee,
+                onSubmitCreate = youTrackViewModel::submitCreate,
+            )
+        }
         composable(Routes.MORE) {
             MoreScreen(
+                onOpenYouTrack = { navController.navigate(Routes.YOUTRACK) { launchSingleTop = true } },
                 onOpenDocker = { navController.navigate(Routes.DOCKER) { launchSingleTop = true } },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },

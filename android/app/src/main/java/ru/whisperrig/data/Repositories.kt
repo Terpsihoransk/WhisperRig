@@ -163,3 +163,87 @@ class DefaultSettingsRepository(
         api.updateNotificationSettings(url, token, body)
     }
 }
+
+interface YouTrackRepository {
+    suspend fun fetchBoards(): List<YtBoardDto>
+    suspend fun fetchBoardIssues(boardId: String): YtBoardIssuesResponseDto
+    suspend fun fetchIssue(issueId: String): YtIssueDto
+    suspend fun updateIssue(issueId: String, update: YtIssueUpdate): YtIssueDto
+    suspend fun addComment(issueId: String, text: String): YtCommentDto
+    suspend fun createIssue(
+        projectId: String,
+        summary: String,
+        description: String,
+        state: String?,
+        assigneeId: String?,
+    ): YtIssueDto
+
+    suspend fun fetchMyIssues(): List<YtIssueDto>
+    suspend fun searchIssues(query: String): List<YtIssueDto>
+    suspend fun fetchUsers(): List<YtUserDto>
+    suspend fun fetchMe(): YtUserDto
+}
+
+class DefaultYouTrackRepository(
+    private val api: WhisperRigApi,
+    private val auth: AuthRepository,
+) : YouTrackRepository {
+    override suspend fun fetchBoards(): List<YtBoardDto> = auth.authorized { url, token ->
+        api.fetchYouTrackBoards(url, token).boards
+    }
+
+    override suspend fun fetchBoardIssues(boardId: String): YtBoardIssuesResponseDto =
+        auth.authorized { url, token ->
+            api.fetchYouTrackBoardIssues(url, token, boardId)
+        }
+
+    override suspend fun fetchIssue(issueId: String): YtIssueDto = auth.authorized { url, token ->
+        api.fetchYouTrackIssue(url, token, issueId).issue
+    }
+
+    override suspend fun updateIssue(issueId: String, update: YtIssueUpdate): YtIssueDto =
+        auth.authorized { url, token ->
+            api.updateYouTrackIssue(url, token, issueId, update.toJsonObject()).issue
+        }
+
+    override suspend fun addComment(issueId: String, text: String): YtCommentDto =
+        auth.authorized { url, token ->
+            api.addYouTrackComment(url, token, issueId, YtCommentBody(text = text)).comment
+        }
+
+    override suspend fun createIssue(
+        projectId: String,
+        summary: String,
+        description: String,
+        state: String?,
+        assigneeId: String?,
+    ): YtIssueDto = auth.authorized { url, token ->
+        api.createYouTrackIssue(
+            url,
+            token,
+            YtIssueCreateBody(
+                projectId = projectId,
+                summary = summary,
+                description = description,
+                state = state,
+                assigneeId = assigneeId,
+            ),
+        ).issue
+    }
+
+    override suspend fun fetchMyIssues(): List<YtIssueDto> = auth.authorized { url, token ->
+        api.fetchYouTrackMyIssues(url, token).issues
+    }
+
+    override suspend fun searchIssues(query: String): List<YtIssueDto> = auth.authorized { url, token ->
+        api.searchYouTrackIssues(url, token, query).issues
+    }
+
+    override suspend fun fetchUsers(): List<YtUserDto> = auth.authorized { url, token ->
+        api.fetchYouTrackUsers(url, token).users
+    }
+
+    override suspend fun fetchMe(): YtUserDto = auth.authorized { url, token ->
+        api.fetchYouTrackMe(url, token).user
+    }
+}
