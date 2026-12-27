@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiFetch } from './api'
-import { ConfirmDialog, ErrorState, LoadingState } from './ui'
+import { ConfirmDialog, DangerZone, ErrorState, LoadingState, QuietStatus, SectionHero, SelectField } from './ui'
 import {
   backupItems,
   formatBytes,
@@ -314,13 +314,12 @@ function ServerGauges({ data }: { data: DashboardData }) {
     : '—'
 
   return (
-    <>
-      <section aria-labelledby="server-gauges-title">
-        <div className="section-head">
-          <h2 id="server-gauges-title">Приборы</h2>
-          <p>Живые значения из дашборда · шкалы 0–100% и 0–100 °C, время UTC+7</p>
-        </div>
-        <div className="gauges">
+    <section className="panel metrics-panel" aria-labelledby="server-gauges-title">
+      <div className="panel__head">
+        <h2 className="panel__title" id="server-gauges-title">Приборы</h2>
+        <span className="panel__meta">Живые значения из дашборда · шкалы 0–100% и 0–100 °C, время UTC+7</span>
+      </div>
+      <div className="gauges">
           <Gauge
             title="Память"
             value={memoryUsed?.value ?? '—'}
@@ -335,7 +334,7 @@ function ServerGauges({ data }: { data: DashboardData }) {
             }
           />
           <Gauge
-            title={`Диск ${disk?.mount ?? ''}`.trim()}
+            title="Диск"
             value={diskUsed?.value ?? '—'}
             unit={diskUsed && diskTotal ? `${diskUsed.unit} из ${diskTotal.value} ${diskTotal.unit}` : 'нет данных'}
             caption={diskCaption}
@@ -360,10 +359,8 @@ function ServerGauges({ data }: { data: DashboardData }) {
                 : `Температура CPU: ${statusWord(cpuTone)}, ${formatNumber(cpuTemp, 1)} °C; видеокарта ${formatCelsius(gpuTemp)}, NVMe ${formatCelsius(nvmeTemp)}`
             }
           />
-        </div>
-      </section>
-
-      <section className="metric-strip" aria-label="Текущие показатели сервера">
+      </div>
+      <div className="metric-strip" aria-label="Текущие показатели сервера">
         <MetricCell value={load} label="нагрузка за 1, 5 и 15 мин" />
         <MetricCell
           value={metrics.gpu_busy_percent === null ? '—' : `${metrics.gpu_busy_percent}%`}
@@ -385,13 +382,13 @@ function ServerGauges({ data }: { data: DashboardData }) {
             label={`сеть ${item.interface}`}
           />
         ))}
-      </section>
+      </div>
       {metrics.errors.length > 0 && (
         <p className="tile-error" role="alert">
           Нет части метрик: {metrics.errors.join('; ')}
         </p>
       )}
-    </>
+    </section>
   )
 }
 
@@ -421,16 +418,21 @@ function serviceBadge(
   return { tone: 'error', label: 'Ошибка', desc }
 }
 
+const SERVER_LEDE =
+  'Метрики сервера, службы и действия из белого списка. Опасные операции требуют подтверждения и пишутся в журнал.'
+
 export function ServerPage({
   dashboard,
   dashboardLoading,
   dashboardError,
   onRefresh,
+  lede = SERVER_LEDE,
 }: {
   dashboard: DashboardData | null
   dashboardLoading: boolean
   dashboardError: string
   onRefresh: () => void
+  lede?: string
 }) {
   const [catalog, setCatalog] = useState<ServerCatalog | null>(null)
   const [catalogError, setCatalogError] = useState('')
@@ -590,6 +592,53 @@ export function ServerPage({
 
   return (
     <div className="server-page">
+      <SectionHero
+        title="Сервер"
+        lede={lede}
+        metric={
+          dashboard && totalServices > 0
+            ? {
+                value: (
+                  <>
+                    {activeServices}
+                    <small>/{totalServices}</small>
+                  </>
+                ),
+                label: 'служб активно',
+                ariaLabel: `${activeServices} из ${totalServices} служб активны`,
+              }
+            : undefined
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={onRefresh}
+              disabled={dashboardLoading || busy}
+            >
+              {dashboardLoading ? 'Обновляем…' : 'Обновить'}
+            </button>
+            {catalog && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  openAction(
+                    catalog.cleanup.action,
+                    'Убрать мусор?',
+                    null,
+                    'Уборка пройдёт только по белому списку: временные каталоги, кэши пакетов и неиспользуемые образы Docker. Файлы проектов и базы данных не затрагиваются.',
+                  )
+                }
+              >
+                {catalog.cleanup.label}
+              </button>
+            )}
+          </>
+        }
+      />
       {actionError && (
         <p className="banner banner--error" role="alert">
           <span className="banner__text">{actionError}</span>
@@ -603,51 +652,6 @@ export function ServerPage({
           <span className="banner__text">{actionResult.message}</span>
         </p>
       )}
-
-      <div className="cluster">
-        <button
-          type="button"
-          className="btn"
-          onClick={onRefresh}
-          disabled={dashboardLoading || busy}
-        >
-          {dashboardLoading ? 'Обновляем…' : 'Обновить'}
-        </button>
-        {catalog && (
-          <>
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() =>
-                openAction(
-                  catalog.cleanup.action,
-                  'Убрать мусор?',
-                  null,
-                  'Уборка пройдёт только по белому списку: временные каталоги, кэши пакетов и неиспользуемые образы Docker. Файлы проектов и базы данных не затрагиваются.',
-                )
-              }
-            >
-              {catalog.cleanup.label}
-            </button>
-            <button
-              type="button"
-              className="btn btn--danger"
-              disabled={busy}
-              onClick={() =>
-                openAction(
-                  catalog.reboot.action,
-                  'Перезагрузить сервер?',
-                  null,
-                  `Перезагрузить whisperrig-server через ${catalog.reboot.delay_seconds} с после подтверждения? Потребуется ввести слово «${catalog.reboot.word}».`,
-                )
-              }
-            >
-              {catalog.reboot.label}
-            </button>
-          </>
-        )}
-      </div>
 
       {dashboardError && (
         <p className="banner banner--error" role="alert">
@@ -714,7 +718,7 @@ export function ServerPage({
                       </span>
                     </span>
                     <span className="svc-row__controls">
-                      <span className={`badge badge--${badge.tone}`}>{badge.label}</span>
+                      <QuietStatus tone={badge.tone}>{badge.label}</QuietStatus>
                       <button
                         type="button"
                         className="switch"
@@ -869,29 +873,21 @@ export function ServerPage({
           <span className="panel__meta">journalctl --user</span>
         </div>
         <div className="logs-controls">
-          <label className="field">
-            <span className="field__label">Сервис</span>
-            <select value={logUnit} onChange={(event) => setLogUnit(event.target.value)}>
-              {auditByUnit.map((unit) => (
-                <option key={unit.unit} value={unit.unit}>
-                  {unit.label} ({unit.unit})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span className="field__label">Строк</span>
-            <select
-              value={logLineCount}
-              onChange={(event) => setLogLineCount(Number(event.target.value))}
-            >
-              {LOG_LINE_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SelectField
+            label="Сервис"
+            value={logUnit}
+            onChange={setLogUnit}
+            options={auditByUnit.map((unit) => ({
+              value: unit.unit,
+              label: `${unit.label} (${unit.unit})`,
+            }))}
+          />
+          <SelectField
+            label="Строк"
+            value={String(logLineCount)}
+            onChange={(value) => setLogLineCount(Number(value))}
+            options={LOG_LINE_OPTIONS.map((option) => ({ value: String(option), label: String(option) }))}
+          />
           <button
             type="button"
             className="btn btn--primary"
@@ -960,6 +956,32 @@ export function ServerPage({
           </ul>
         )}
       </section>
+
+      {catalog && (
+        <DangerZone title="Опасные действия" hint="перезагрузка сервера · двойное подтверждение">
+          <p className="muted small">
+            Перезагрузка затронет все службы и контейнеры на whisperrig-server. Действие входит в белый список,
+            требует ввода слова «{catalog.reboot.word}» и записывается в журнал.
+          </p>
+          <div className="cluster">
+            <button
+              type="button"
+              className="btn btn--danger"
+              disabled={busy}
+              onClick={() =>
+                openAction(
+                  catalog.reboot.action,
+                  'Перезагрузить сервер?',
+                  null,
+                  `Перезагрузить whisperrig-server через ${catalog.reboot.delay_seconds} с после подтверждения? Потребуется ввести слово «${catalog.reboot.word}».`,
+                )
+              }
+            >
+              {catalog.reboot.label}
+            </button>
+          </div>
+        </DangerZone>
+      )}
 
       {dialog && (
         <ConfirmDialog

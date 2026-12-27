@@ -138,6 +138,234 @@ export function Toast({ toast, onDismiss }: { toast: ToastMessage; onDismiss: ()
   )
 }
 
+export function SectionHero({
+  title,
+  lede,
+  metric,
+  meta,
+  actions,
+}: {
+  title: string
+  lede?: string
+  metric?: { value: ReactNode; label: string; ariaLabel?: string }
+  meta?: ReactNode
+  actions?: ReactNode
+}) {
+  return (
+    <header className="section-hero">
+      <div className="section-hero__text">
+        <h1>{title}</h1>
+        {lede && <p className="section-hero__lede">{lede}</p>}
+        {meta && <p className="section-hero__meta">{meta}</p>}
+      </div>
+      {(metric || actions) && (
+        <div className="section-hero__side">
+          {metric && (
+            <div className="section-hero__metric">
+              <p className="head-metric" aria-label={metric.ariaLabel}>
+                {metric.value}
+              </p>
+              <p className="head-metric__cap">{metric.label}</p>
+            </div>
+          )}
+          {actions && <div className="section-hero__actions">{actions}</div>}
+        </div>
+      )}
+    </header>
+  )
+}
+
+export function QuietStatus({
+  tone,
+  children,
+  className,
+}: {
+  tone: StatusTone
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <span className={className ? `quiet-status quiet-status--${tone} ${className}` : `quiet-status quiet-status--${tone}`}>
+      <span className="quiet-status__dot" aria-hidden="true" />
+      <span className="quiet-status__label">{children}</span>
+    </span>
+  )
+}
+
+export function DangerZone({
+  title = 'Опасные действия',
+  hint,
+  children,
+}: {
+  title?: string
+  hint?: string
+  children: ReactNode
+}) {
+  return (
+    <details className="danger-zone">
+      <summary className="danger-zone__summary">
+        <span className="danger-zone__title">{title}</span>
+        {hint && <span className="danger-zone__hint">{hint}</span>}
+      </summary>
+      <div className="danger-zone__body">{children}</div>
+    </details>
+  )
+}
+
+export type SelectOption = { value: string; label: string }
+
+export function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+  id,
+  disabled = false,
+  className,
+  ariaLabel,
+}: {
+  label?: string
+  value: string
+  options: SelectOption[]
+  onChange: (value: string) => void
+  id?: string
+  disabled?: boolean
+  className?: string
+  ariaLabel?: string
+}) {
+  const autoId = useId()
+  const selectId = id ?? autoId
+  const selected = options.find((option) => option.value === value)
+  return (
+    <label className={className ? `field select-field ${className}` : 'field select-field'} htmlFor={selectId}>
+      {label && <span className="field__label">{label}</span>}
+      <select
+        id={selectId}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+        aria-label={ariaLabel ?? (label ? undefined : 'Выбор')}
+        title={selected?.label}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value} title={option.label}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+export function Drawer({
+  title,
+  subtitle,
+  onClose,
+  children,
+  className,
+}: {
+  title: string
+  subtitle?: ReactNode
+  onClose: () => void
+  children: ReactNode
+  className?: string
+}) {
+  const titleId = useId()
+  const panelRef = useRef<HTMLDivElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    closeRef.current?.focus()
+    return () => {
+      document.body.style.overflow = previousOverflow
+      if (previous?.isConnected) {
+        previous.focus()
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (event.key !== 'Tab') {
+        return
+      }
+      const panel = panelRef.current
+      if (!panel) {
+        return
+      }
+      const focusable = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      )
+      if (focusable.length === 0) {
+        event.preventDefault()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const active = document.activeElement
+      if (event.shiftKey) {
+        if (active === first || !panel.contains(active)) {
+          event.preventDefault()
+          last.focus()
+        }
+      } else if (active === last || !panel.contains(active)) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  return (
+    <div
+      className="drawer-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose()
+        }
+      }}
+    >
+      <aside
+        ref={panelRef}
+        className={className ? `drawer ${className}` : 'drawer'}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <header className="drawer__header">
+          <div className="drawer__heading">
+            <h2 className="drawer__title" id={titleId}>
+              {title}
+            </h2>
+            {subtitle && <p className="drawer__subtitle">{subtitle}</p>}
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            className="btn btn--ghost"
+            onClick={onClose}
+            aria-label="Закрыть панель"
+          >
+            Закрыть
+          </button>
+        </header>
+        <div className="drawer__body">{children}</div>
+      </aside>
+    </div>
+  )
+}
+
 export function ConfirmDialog({
   title,
   text,
