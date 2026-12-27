@@ -72,9 +72,9 @@ class DashboardModelsTest {
               "error": null,
               "service_state": "active",
               "active_jobs": [
-                {"issue": "WR-7", "role": "developer", "project": "WhisperRig", "agent": "alice-developer", "user": "Alice", "started_at": 1798313918109}
+                {"issue": "WR-7", "role": "developer", "project": "WhisperRig", "agent": "kate-developer", "user": "Kate", "started_at": 1798313918109}
               ],
-              "last_job": {"issue": "WR-6", "role": "reviewer", "project": "WhisperRig", "agent": "alice-code-reviewer", "user": "Alice", "outcome": "failure", "finished_at": 1798313867233},
+              "last_job": {"issue": "WR-6", "role": "reviewer", "project": "WhisperRig", "agent": "kate-code-reviewer", "user": "Kate", "outcome": "failure", "finished_at": 1798313867233},
               "error_count": 0,
               "last_error": null,
               "last_poll_at": 1798314097771,
@@ -90,10 +90,10 @@ class DashboardModelsTest {
             },
             "opencode": {
               "status": "ok",
-              "summary": "Экземпляры OpenCode: alice — active, bob — active",
+              "summary": "Экземпляры OpenCode: kate — active, stepan — active",
               "error": null,
               "instances": [
-                {"user": "alice", "unit": "opencode-server", "state": "active", "active": true, "error": null}
+                {"user": "kate", "unit": "opencode-server", "state": "active", "active": true, "error": null}
               ]
             },
             "youtrack": {"status": "ok", "summary": "Контейнер: running · HTTP: HTTP 200", "error": null}
@@ -126,7 +126,7 @@ class DashboardModelsTest {
         assertEquals("WR-7", data.sections.dispatcher.activeJobs.single().issue)
         assertEquals("failure", data.sections.dispatcher.lastJob!!.outcome)
         assertEquals(true, data.sections.jarvis.alarmEnabled)
-        assertEquals("alice", data.sections.opencode.instances.single().user)
+        assertEquals("kate", data.sections.opencode.instances.single().user)
         assertEquals("youtrack", data.docker.containers.single().name)
         assertEquals(1, data.problems.count)
         assertEquals("Бэкап старше 4 суток", data.problems.items.single().text)

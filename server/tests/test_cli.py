@@ -40,13 +40,13 @@ def test_cli_create_user_login_and_reset_password(tmp_path):
     old_password = "first-cli-password"
     new_password = "second-cli-password"
 
-    created = _run_cli(config, "create-user", "alice", "--password-stdin", stdin=old_password + "\n")
+    created = _run_cli(config, "create-user", "kate", "--password-stdin", stdin=old_password + "\n")
     assert created.returncode == 0, created.stderr
-    assert "alice" in created.stdout
+    assert "kate" in created.stdout
     assert old_password not in created.stdout
     assert old_password not in created.stderr
 
-    duplicate = _run_cli(config, "create-user", "alice", "--password-stdin", stdin="another-password\n")
+    duplicate = _run_cli(config, "create-user", "kate", "--password-stdin", stdin="another-password\n")
     assert duplicate.returncode == 1
 
     invalid_username = _run_cli(
@@ -54,7 +54,7 @@ def test_cli_create_user_login_and_reset_password(tmp_path):
     )
     assert invalid_username.returncode == 1
 
-    short_password = _run_cli(config, "create-user", "bob", "--password-stdin", stdin="short\n")
+    short_password = _run_cli(config, "create-user", "stepan", "--password-stdin", stdin="short\n")
     assert short_password.returncode == 1
 
     settings = settings_from_path(config)
@@ -62,17 +62,17 @@ def test_cli_create_user_login_and_reset_password(tmp_path):
     with TestClient(app) as client:
         login = client.post(
             "/api/v1/auth/login",
-            json={"username": "alice", "password": old_password, "client": "web"},
+            json={"username": "kate", "password": old_password, "client": "web"},
         )
         assert login.status_code == 200
         token_login = client.post(
             "/api/v1/auth/login",
-            json={"username": "alice", "password": old_password, "client": "android"},
+            json={"username": "kate", "password": old_password, "client": "android"},
         )
         assert token_login.status_code == 200
         token = token_login.json()["token"]
 
-        changed = _run_cli(config, "set-password", "alice", "--password-stdin", stdin=new_password + "\n")
+        changed = _run_cli(config, "set-password", "kate", "--password-stdin", stdin=new_password + "\n")
         assert changed.returncode == 0, changed.stderr
         assert old_password not in changed.stdout + changed.stderr
         assert new_password not in changed.stdout + changed.stderr
@@ -82,12 +82,12 @@ def test_cli_create_user_login_and_reset_password(tmp_path):
         assert client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
         old_login = client.post(
             "/api/v1/auth/login",
-            json={"username": "alice", "password": old_password, "client": "web"},
+            json={"username": "kate", "password": old_password, "client": "web"},
         )
         assert old_login.status_code == 401
         new_login = client.post(
             "/api/v1/auth/login",
-            json={"username": "alice", "password": new_password, "client": "web"},
+            json={"username": "kate", "password": new_password, "client": "web"},
         )
         assert new_login.status_code == 200
 

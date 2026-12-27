@@ -84,7 +84,7 @@ class FakeJarvis:
                 "kind": "reminder",
                 "due": 1800000000.0,
                 "text": "Проверить бэкап",
-                "person": "Алиса",
+                "person": "Катя",
                 "label": "",
                 "repeat_sec": 0,
                 "repeat_label": "",
@@ -231,13 +231,13 @@ def _make_app(settings, *, active: bool = True):
         control=control,
         jarvis=jarvis,
     )
-    app.state.auth.create_user("alice", "correct-horse-battery")
-    app.state.auth.create_user("bob", "another-secret-password")
+    app.state.auth.create_user("kate", "correct-horse-battery")
+    app.state.auth.create_user("stepan", "another-secret-password")
     return app, jarvis, control, inspector
 
 
 def _web_login(
-    client: TestClient, username: str = "alice", password: str = "correct-horse-battery"
+    client: TestClient, username: str = "kate", password: str = "correct-horse-battery"
 ) -> dict[str, str]:
     response = client.post(
         "/api/v1/auth/login",
@@ -248,7 +248,7 @@ def _web_login(
 
 
 def _bearer(
-    client: TestClient, username: str = "alice", password: str = "correct-horse-battery"
+    client: TestClient, username: str = "kate", password: str = "correct-horse-battery"
 ) -> dict[str, str]:
     response = client.post(
         "/api/v1/auth/login",
@@ -341,7 +341,7 @@ def test_reminders_crud_and_csrf(settings):
                 "kind": "timer",
                 "due": 1800000100,
                 "text": "Чай",
-                "person": "Алиса",
+                "person": "Катя",
                 "repeat_sec": 0,
             },
             headers=csrf,
@@ -353,7 +353,7 @@ def test_reminders_crud_and_csrf(settings):
         assert jarvis.calls[-1] == (
             "create_reminder",
             (),
-            {"kind": "timer", "due": 1800000100.0, "text": "Чай", "person": "Алиса", "repeat_sec": 0},
+            {"kind": "timer", "due": 1800000100.0, "text": "Чай", "person": "Катя", "repeat_sec": 0},
         )
 
         idempotent = client.post(
@@ -363,7 +363,7 @@ def test_reminders_crud_and_csrf(settings):
                 "kind": "reminder",
                 "due": 1800000000,
                 "text": "Проверить бэкап",
-                "person": "Алиса",
+                "person": "Катя",
                 "repeat_sec": 0,
             },
             headers=csrf,
@@ -458,19 +458,19 @@ def test_alarm_opencode_command_and_audit(settings):
         assert command.json() == {
             "handled": True,
             "answer": "Сейчас 01:07",
-            "person": "Алиса",
+            "person": "Катя",
             "text": "который час",
         }
-        assert jarvis.calls[-1] == ("run_command", ("который час", "Алиса"), {})
+        assert jarvis.calls[-1] == ("run_command", ("который час", "Катя"), {})
 
         explicit = client.post(
             "/api/v1/jarvis/command",
-            json={"text": "который час", "person": "Борис"},
+            json={"text": "который час", "person": "Стёпа"},
             headers=csrf,
         )
         assert explicit.status_code == 200
-        assert explicit.json()["person"] == "Борис"
-        assert jarvis.calls[-1] == ("run_command", ("который час", "Борис"), {})
+        assert explicit.json()["person"] == "Стёпа"
+        assert jarvis.calls[-1] == ("run_command", ("который час", "Стёпа"), {})
 
         jarvis.command_handled = False
         unhandled = client.post("/api/v1/jarvis/command", json={"text": "непонятно"}, headers=csrf)
@@ -493,15 +493,15 @@ def test_alarm_opencode_command_and_audit(settings):
             assert client.get(f"/api/v1/jarvis/audit?{query}").status_code == 422
 
         jarvis.calls.clear()
-        _web_login(client, "bob", "another-secret-password")
-        bob_command = client.post(
+        _web_login(client, "stepan", "another-secret-password")
+        stepan_command = client.post(
             "/api/v1/jarvis/command",
             json={"text": "который час"},
             headers={"X-CSRF-Token": client.cookies.get("whisperrig_csrf")},
         )
-        assert bob_command.status_code == 200
-        assert bob_command.json()["person"] == "Борис"
-        assert jarvis.calls[-1] == ("run_command", ("который час", "Борис"), {})
+        assert stepan_command.status_code == 200
+        assert stepan_command.json()["person"] == "Стёпа"
+        assert jarvis.calls[-1] == ("run_command", ("который час", "Стёпа"), {})
 
 
 def test_bearer_mutations_do_not_need_csrf(settings):

@@ -77,8 +77,8 @@ def _write_fixture(tmp_path: Path) -> dict[str, Path]:
                     "project": "WhisperRig",
                     "issue": "WR-5",
                     "role": "developer",
-                    "user": "Alice",
-                    "agent": "alice-developer",
+                    "user": "Kate",
+                    "agent": "kate-developer",
                     "started_at": 1798305367717,
                     "secret": "не-передавать",
                 },
@@ -87,8 +87,8 @@ def _write_fixture(tmp_path: Path) -> dict[str, Path]:
                         "project": "WhisperRig",
                         "issue": "WR-5",
                         "role": "developer",
-                        "user": "Alice",
-                        "agent": "alice-developer",
+                        "user": "Kate",
+                        "agent": "kate-developer",
                         "started_at": 1798305367717,
                         "secret": "не-передавать",
                     }
@@ -96,8 +96,8 @@ def _write_fixture(tmp_path: Path) -> dict[str, Path]:
                 "last_job": {
                     "issue": "WR-4",
                     "role": "docs",
-                    "user": "Alice",
-                    "agent": "alice-docs",
+                    "user": "Kate",
+                    "agent": "kate-docs",
                     "outcome": "success",
                     "session_id": "ses_secret",
                     "log_file": str(new_log),
@@ -162,11 +162,11 @@ def _status_payload() -> dict[str, Any]:
                 "pid": 4242,
                 "ppid": 444954,
                 "elapsed_seconds": 123,
-                "title": "WR-5: developer (Alice)",
-                "agent": "alice-developer",
+                "title": "WR-5: developer (Kate)",
+                "agent": "kate-developer",
                 "task": "WR-5",
                 "role": "developer",
-                "user": "Alice",
+                "user": "Kate",
                 "log_name": "20261227-015039-WR-5-developer.log",
                 "log_size_kb": 4.6,
             }
@@ -211,8 +211,8 @@ def test_status_combines_files_processes_projects_and_errors(tmp_path):
     assert job["project"] == "WhisperRig"
     assert job["issue"] == "WR-5"
     assert job["role"] == "developer"
-    assert job["user"] == "Alice"
-    assert job["agent"] == "alice-developer"
+    assert job["user"] == "Kate"
+    assert job["agent"] == "kate-developer"
     assert job["started_at"] == 1798305367717
     assert job["pid"] == 4242
     assert job["elapsed_seconds"] == 123
@@ -222,8 +222,8 @@ def test_status_combines_files_processes_projects_and_errors(tmp_path):
     last_job = data["last_job"]
     assert last_job["issue"] == "WR-4"
     assert last_job["role"] == "docs"
-    assert last_job["agent"] == "alice-docs"
-    assert last_job["user"] == "Alice"
+    assert last_job["agent"] == "kate-docs"
+    assert last_job["user"] == "Kate"
     assert last_job["outcome"] == "success"
     assert last_job["finished_at"] == 1798304957051
     assert last_job["log_name"] == "20261227-014807-WR-4-docs.log"
@@ -277,8 +277,8 @@ def test_status_falls_back_to_state_last_job_and_process_without_status_update(t
     state["last_job"] = {
         "issue": "WR-2",
         "role": "tester",
-        "user": "Alice",
-        "agent": "alice-tester",
+        "user": "Kate",
+        "agent": "kate-tester",
         "outcome": "success",
         "log_file": "/home/user/.local/state/youtrack-dispatcher/runs/20261227-014807-WR-4-docs.log",
         "finished_at": 1798304957000,
@@ -289,10 +289,10 @@ def test_status_falls_back_to_state_last_job_and_process_without_status_update(t
         {
             "pid": 777,
             "elapsed_seconds": 9,
-            "agent": "alice-reviewer",
+            "agent": "kate-reviewer",
             "task": "WR-6",
             "role": "reviewer",
-            "user": "Alice",
+            "user": "Kate",
             "log_name": "/etc/passwd",
         }
     ]

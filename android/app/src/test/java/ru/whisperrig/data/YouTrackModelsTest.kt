@@ -46,8 +46,8 @@ class YouTrackModelsTest {
                 "id_readable": "WR-1",
                 "summary": "Каркас",
                 "state": "Разработка",
-                "assignee": {"id": "2-1", "login": "Alice", "full_name": "Alice"},
-                "reporter": {"id": "2-1", "login": "Alice", "full_name": "Alice"},
+                "assignee": {"id": "2-1", "login": "Kate", "full_name": "Kate"},
+                "reporter": {"id": "2-1", "login": "Kate", "full_name": "Kate"},
                 "project": {"id": "0-11", "short_name": "WR", "name": "WhisperRig"},
                 "resolved": null,
                 "created": 100,
@@ -58,7 +58,7 @@ class YouTrackModelsTest {
                     "id": "4-1",
                     "text": "Первый",
                     "created": 100,
-                    "author": {"id": "2-1", "login": "Alice", "full_name": "Alice"}
+                    "author": {"id": "2-1", "login": "Kate", "full_name": "Kate"}
                   }
                 ]
               }
@@ -68,7 +68,7 @@ class YouTrackModelsTest {
 
         assertEquals("WR-1", issue.idReadable)
         assertEquals("Разработка", issue.state)
-        assertEquals("Alice", issue.assignee?.displayName())
+        assertEquals("Kate", issue.assignee?.displayName())
         assertEquals("Описание задачи", issue.description)
         assertEquals("Первый", issue.comments.single().text)
         assertEquals("WR-1", issue.apiId())
@@ -109,13 +109,13 @@ class YouTrackModelsTest {
 
         val users = WhisperRigJson.decodeFromString(
             YtUsersResponseDto.serializer(),
-            """{"users":[{"id":"2-1","login":"Alice","full_name":"Alice"}]}""",
+            """{"users":[{"id":"2-1","login":"Kate","full_name":"Kate"}]}""",
         )
-        assertEquals("Alice", users.users.single().displayName())
+        assertEquals("Kate", users.users.single().displayName())
 
         val me = WhisperRigJson.decodeFromString(
             YtMeResponseDto.serializer(),
-            """{"user":{"id":"2-1","login":"Alice","full_name":"Alice"}}""",
+            """{"user":{"id":"2-1","login":"Kate","full_name":"Kate"}}""",
         )
         assertEquals("2-1", me.user.id)
 

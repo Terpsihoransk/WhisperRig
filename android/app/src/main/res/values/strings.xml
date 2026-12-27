@@ -448,8 +448,8 @@
     <string name="opencode_interrupting">Останавливаем…</string>
     <string name="opencode_messages_loading">Загрузка сообщений…</string>
     <string name="opencode_messages_empty">Сообщений пока нет — напишите первый запрос.</string>
-    <string name="opencode_user_alice">Алиса</string>
-    <string name="opencode_user_bob">Борис</string>
+    <string name="opencode_user_kate">Катя</string>
+    <string name="opencode_user_stepan">Стёпа</string>
     <string name="opencode_user_default">Вы</string>
     <string name="opencode_assistant">Ассистент</string>
     <string name="opencode_assistant_with_agent">Ассистент %1$s</string>
@@ -536,7 +536,7 @@
     <string name="jarvis_command_placeholder">который час</string>
     <string name="jarvis_command_run">Выполнить</string>
     <string name="jarvis_command_running">Выполняем…</string>
-    <string name="jarvis_command_hint">Пользователь alice озвучивается как Алиса, bob как Борис. Ответ приходит из конвейера Джарвиса без изменений.</string>
+    <string name="jarvis_command_hint">Пользователь kate озвучивается как Катя, stepan как Стёпа. Ответ приходит из конвейера Джарвиса без изменений.</string>
     <string name="jarvis_command_result_meta">%1$s · команда: %2$s</string>
     <string name="jarvis_command_not_recognized">Команда не распознана локально.</string>
 

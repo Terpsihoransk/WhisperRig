@@ -30,14 +30,14 @@ ISSUE = {
     "created": 100,
     "updated": 200,
     "project": {"id": "0-11", "shortName": "WR", "name": "WhisperRig"},
-    "reporter": {"id": "2-1", "login": "Alice", "fullName": "Alice"},
+    "reporter": {"id": "2-1", "login": "Kate", "fullName": "Kate"},
     "customFields": [
         {"name": "State", "value": {"name": "Разработка", "id": "175-1"}},
-        {"name": "Assignee", "value": {"id": "2-1", "login": "Alice", "fullName": "Alice"}},
+        {"name": "Assignee", "value": {"id": "2-1", "login": "Kate", "fullName": "Kate"}},
     ],
     "comments": [
-        {"id": "4-2", "text": "Второй", "created": 200, "author": {"id": "2-1", "login": "Alice"}},
-        {"id": "4-1", "text": "Первый", "created": 100, "author": {"id": "2-1", "login": "Alice"}},
+        {"id": "4-2", "text": "Второй", "created": 200, "author": {"id": "2-1", "login": "Kate"}},
+        {"id": "4-1", "text": "Первый", "created": 100, "author": {"id": "2-1", "login": "Kate"}},
     ],
 }
 
@@ -49,7 +49,7 @@ ISSUE_LIST = {
     "created": 100,
     "updated": 200,
     "project": {"id": "0-11", "shortName": "WR", "name": "WhisperRig"},
-    "reporter": {"id": "2-1", "login": "Alice", "fullName": "Alice"},
+    "reporter": {"id": "2-1", "login": "Kate", "fullName": "Kate"},
     "customFields": ISSUE["customFields"],
 }
 
@@ -103,14 +103,14 @@ def test_issue_list_detail_and_comments():
     issues = client.list_board_issues(["WR"])
     assert issues[0]["id_readable"] == "WR-1"
     assert issues[0]["state"] == "Разработка"
-    assert issues[0]["assignee"]["login"] == "Alice"
+    assert issues[0]["assignee"]["login"] == "Kate"
     assert "comments" not in issues[0]
 
     issue = client.get_issue("WR-1")
     assert issue["description"] == "Описание задачи"
     assert issue["project"]["short_name"] == "WR"
     assert [comment["text"] for comment in issue["comments"]] == ["Первый", "Второй"]
-    assert issue["comments"][0]["author"]["full_name"] == "Alice"
+    assert issue["comments"][0]["author"]["full_name"] == "Kate"
 
 
 def test_update_issue_sends_only_requested_fields_and_refetches():
@@ -173,7 +173,7 @@ def test_create_issue_comment_my_search_users():
                     "id": "4-9",
                     "text": body["text"],
                     "created": 300,
-                    "author": {"id": "2-1", "login": "Alice"},
+                    "author": {"id": "2-1", "login": "Kate"},
                 },
             )
         if request.method == "GET" and request.url.path == "/api/issues":
@@ -186,12 +186,12 @@ def test_create_issue_comment_my_search_users():
             return httpx.Response(
                 200,
                 json=[
-                    {"id": "2-1", "login": "Alice", "fullName": "Alice"},
-                    {"id": "2-2", "login": "bob", "fullName": "Борис Юрьевич"},
+                    {"id": "2-1", "login": "Kate", "fullName": "Kate"},
+                    {"id": "2-2", "login": "stepan", "fullName": "Степан Юрьевич"},
                 ],
             )
         if request.method == "GET" and request.url.path == "/api/users/me":
-            return httpx.Response(200, json={"id": "2-1", "login": "Alice", "fullName": "Alice"})
+            return httpx.Response(200, json={"id": "2-1", "login": "Kate", "fullName": "Kate"})
         raise AssertionError(f"{request.method} {request.url}")
 
     client, _ = make_client(handler)
@@ -215,11 +215,11 @@ def test_create_issue_comment_my_search_users():
 
     comment = client.add_comment("WR-1", "Текст комментария")
     assert comment["text"] == "Текст комментария"
-    assert comment["author"]["login"] == "Alice"
+    assert comment["author"]["login"] == "Kate"
 
     assert client.my_issues()[0]["id_readable"] == "WR-1"
     assert client.search("WR-1")[0]["id_readable"] == "WR-1"
-    assert [user["login"] for user in client.list_users()] == ["Alice", "bob"]
+    assert [user["login"] for user in client.list_users()] == ["Kate", "stepan"]
     assert client.current_user()["id"] == "2-1"
 
 

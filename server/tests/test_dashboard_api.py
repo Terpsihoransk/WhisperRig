@@ -29,7 +29,7 @@ def _make_app(settings, dashboard=None):
     if dashboard is None:
         dashboard = FakeDashboard()
     app = create_app(settings, password_hasher=FAST_HASHER, dashboard=dashboard)
-    app.state.auth.create_user("alice", "correct-horse-battery")
+    app.state.auth.create_user("kate", "correct-horse-battery")
     return app, dashboard
 
 
@@ -37,7 +37,7 @@ def _android_token(client: TestClient) -> str:
     response = client.post(
         "/api/v1/auth/login",
         json={
-            "username": "alice",
+            "username": "kate",
             "password": "correct-horse-battery",
             "client": "android",
         },
@@ -130,7 +130,7 @@ def test_ws_cookie_auth(settings):
         login = client.post(
             "/api/v1/auth/login",
             json={
-                "username": "alice",
+                "username": "kate",
                 "password": "correct-horse-battery",
                 "client": "web",
             },

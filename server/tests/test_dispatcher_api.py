@@ -66,14 +66,14 @@ def _make_app(settings, tmp_path, runner: FakeRunner | None = None):
         dispatcher=dispatcher,
         action_clock=lambda: now[0],
     )
-    app.state.auth.create_user("alice", "correct-horse-battery")
+    app.state.auth.create_user("kate", "correct-horse-battery")
     return app, control, paths, now
 
 
 def _bearer(client: TestClient) -> dict[str, str]:
     response = client.post(
         "/api/v1/auth/login",
-        json={"username": "alice", "password": "correct-horse-battery", "client": "android"},
+        json={"username": "kate", "password": "correct-horse-battery", "client": "android"},
     )
     assert response.status_code == 200
     return {"Authorization": f"Bearer {response.json()['token']}"}
@@ -82,7 +82,7 @@ def _bearer(client: TestClient) -> dict[str, str]:
 def _web_login(client: TestClient) -> dict[str, str]:
     response = client.post(
         "/api/v1/auth/login",
-        json={"username": "alice", "password": "correct-horse-battery", "client": "web"},
+        json={"username": "kate", "password": "correct-horse-battery", "client": "web"},
     )
     assert response.status_code == 200
     return {"X-CSRF-Token": response.json()["csrf_token"]}
@@ -164,7 +164,7 @@ def test_dispatcher_log_traversal_refused_and_audited(settings, tmp_path):
         refused = [item for item in audit if item["event"] == "logs_refused"]
         assert len(refused) == 5
         assert all(item["action"] == "dispatcher.logs" for item in refused)
-        assert all(item["username"] == "alice" for item in refused)
+        assert all(item["username"] == "kate" for item in refused)
         assert {item["details"]["log"] for item in refused} == {
             "../status.json",
             "../../etc/passwd",
@@ -282,7 +282,7 @@ def test_dispatcher_logs_endpoint_missing_runs_dir(settings, tmp_path):
         docker=FakeDocker(),
         dispatcher=dispatcher,
     )
-    app.state.auth.create_user("alice", "correct-horse-battery")
+    app.state.auth.create_user("kate", "correct-horse-battery")
     with TestClient(app) as client:
         headers = _bearer(client)
         listing = client.get("/api/v1/dispatcher/logs", headers=headers)

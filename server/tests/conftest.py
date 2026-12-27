@@ -47,7 +47,7 @@ def client(app):
 def create_user(app):
     auth = app.state.auth
 
-    def _create(username: str = "alice", password: str = "correct-horse-battery") -> dict:
+    def _create(username: str = "kate", password: str = "correct-horse-battery") -> dict:
         return auth.create_user(username, password)
 
     return _create

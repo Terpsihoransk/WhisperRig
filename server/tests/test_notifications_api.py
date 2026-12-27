@@ -39,17 +39,17 @@ def _make_app(settings, dashboard: Any | None = None, clock: Any | None = None):
         dashboard=dashboard or FakeDashboard(),
         notification_clock=clock,
     )
-    app.state.auth.create_user("alice", "correct-horse-battery")
-    app.state.auth.create_user("bob", "another-secret-password")
+    app.state.auth.create_user("kate", "correct-horse-battery")
+    app.state.auth.create_user("stepan", "another-secret-password")
     return app
 
 
 def _android_login(
     client: TestClient,
-    username: str = "alice",
+    username: str = "kate",
     device_name: str = "Телефон",
 ) -> tuple[str, int]:
-    password = "correct-horse-battery" if username == "alice" else "another-secret-password"
+    password = "correct-horse-battery" if username == "kate" else "another-secret-password"
     response = client.post(
         "/api/v1/auth/login",
         json={
@@ -117,7 +117,7 @@ def test_notification_settings_api_auth_csrf_defaults_and_validation(settings):
 
         web_login = client.post(
             "/api/v1/auth/login",
-            json={"username": "alice", "password": "correct-horse-battery", "client": "web"},
+            json={"username": "kate", "password": "correct-horse-battery", "client": "web"},
         )
         assert web_login.status_code == 200
         csrf = web_login.json()["csrf_token"]

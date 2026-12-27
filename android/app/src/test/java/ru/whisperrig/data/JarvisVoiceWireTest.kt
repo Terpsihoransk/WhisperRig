@@ -18,7 +18,7 @@ class JarvisVoiceWireTest {
             contentType = exchange.requestHeaders.getFirst("Content-Type").orEmpty()
             authorization = exchange.requestHeaders.getFirst("Authorization").orEmpty()
             body = exchange.requestBody.readBytes().toString(Charsets.ISO_8859_1)
-            val response = """{"ok":true,"user":"alice","person":"Алиса","text":"который час","handled":true,"answer":"Сейчас 01:07","audio":null}"""
+            val response = """{"ok":true,"user":"kate","person":"Катя","text":"который час","handled":true,"answer":"Сейчас 01:07","audio":null}"""
                 .toByteArray()
             exchange.responseHeaders.add("Content-Type", "application/json")
             exchange.sendResponseHeaders(200, response.size.toLong())

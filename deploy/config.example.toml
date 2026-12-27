@@ -35,11 +35,11 @@ login_lockout_seconds = 900
 
 # OpenCode: service.json экземпляра пользователя и порт по умолчанию.
 # Пароль читается из service_file и не логируется.
-# [opencode.instances.alice]
+# [opencode.instances.kate]
 # service_file = "/home/user/.config/opencode/service.json"
 # port = 49374
-# [opencode.instances.bob]
-# service_file = "/home/user/.config/opencode-bob/service.json"
+# [opencode.instances.stepan]
+# service_file = "/home/user/.config/opencode-stepan/service.json"
 # port = 49375
 
 # Управляющий API Джарвиса на loopback: URL и файл Bearer-токена (права 600).
@@ -48,10 +48,10 @@ login_lockout_seconds = 900
 # token_file = "/home/user/.config/jarvis/api_token"
 
 # YouTrack: один URL на сервер и токен на каждого пользователя WhisperRig.
-# Значения по умолчанию: alice -> ~/.config/youtrack-token-alice,
-# bob -> ~/.config/youtrack-token.
+# Значения по умолчанию: kate -> ~/.config/youtrack-token-kate,
+# stepan -> ~/.config/youtrack-token.
 [youtrack]
 url = "https://youtrack.example.com"
 # [youtrack.tokens]
-# alice = "/home/user/.config/youtrack-token-alice"
-# bob = "/home/user/.config/youtrack-token"
+# kate = "/home/user/.config/youtrack-token-kate"
+# stepan = "/home/user/.config/youtrack-token"

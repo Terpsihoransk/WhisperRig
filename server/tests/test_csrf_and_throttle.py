@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 
-def _web_login(client, username="alice", password="correct-horse-battery") -> str:
+def _web_login(client, username="kate", password="correct-horse-battery") -> str:
     response = client.post(
         "/api/v1/auth/login",
         json={"username": username, "password": password, "client": "web"},
@@ -44,7 +44,7 @@ def test_web_can_revoke_other_device_with_csrf(client, create_user):
     csrf = _web_login(client)
     android = client.post(
         "/api/v1/auth/login",
-        json={"username": "alice", "password": "correct-horse-battery", "client": "android"},
+        json={"username": "kate", "password": "correct-horse-battery", "client": "android"},
     ).json()
     response = client.delete(f"/api/v1/devices/{android['device']['id']}", headers={"X-CSRF-Token": csrf})
     assert response.status_code == 204
@@ -55,18 +55,18 @@ def test_web_can_revoke_other_device_with_csrf(client, create_user):
 
 
 def test_login_throttle_blocks_after_failures(client, create_user):
-    create_user("alice", "correct-horse-battery")
-    create_user("bob", "another-secret-password")
+    create_user("kate", "correct-horse-battery")
+    create_user("stepan", "another-secret-password")
     for _ in range(3):
         response = client.post(
             "/api/v1/auth/login",
-            json={"username": "alice", "password": "wrong-password", "client": "web"},
+            json={"username": "kate", "password": "wrong-password", "client": "web"},
         )
         assert response.status_code == 401
 
     blocked = client.post(
         "/api/v1/auth/login",
-        json={"username": "alice", "password": "correct-horse-battery", "client": "web"},
+        json={"username": "kate", "password": "correct-horse-battery", "client": "web"},
     )
     assert blocked.status_code == 429
     assert blocked.json()["error"]["code"] == "rate_limited"
@@ -74,7 +74,7 @@ def test_login_throttle_blocks_after_failures(client, create_user):
 
     other = client.post(
         "/api/v1/auth/login",
-        json={"username": "bob", "password": "another-secret-password", "client": "web"},
+        json={"username": "stepan", "password": "another-secret-password", "client": "web"},
     )
     assert other.status_code == 200
 
@@ -84,19 +84,19 @@ def test_login_throttle_window_and_reset():
 
     now = [100.0]
     throttle = LoginThrottle(3, 60, 120, clock=lambda: now[0])
-    assert throttle.retry_after("alice") == 0
-    throttle.record_failure("alice")
-    throttle.record_failure("alice")
-    throttle.record_failure("alice")
-    assert throttle.retry_after("alice") == 120
+    assert throttle.retry_after("kate") == 0
+    throttle.record_failure("kate")
+    throttle.record_failure("kate")
+    throttle.record_failure("kate")
+    assert throttle.retry_after("kate") == 120
     now[0] += 121
-    assert throttle.retry_after("alice") == 0
-    throttle.record_failure("alice")
-    throttle.record_success("alice")
-    assert throttle.retry_after("alice") == 0
+    assert throttle.retry_after("kate") == 0
+    throttle.record_failure("kate")
+    throttle.record_success("kate")
+    assert throttle.retry_after("kate") == 0
     # Старые неудачи вне окна не копятся.
-    throttle.record_failure("bob")
-    throttle.record_failure("bob")
+    throttle.record_failure("stepan")
+    throttle.record_failure("stepan")
     now[0] += 61
-    throttle.record_failure("bob")
-    assert throttle.retry_after("bob") == 0
+    throttle.record_failure("stepan")
+    assert throttle.retry_after("stepan") == 0

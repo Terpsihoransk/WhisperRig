@@ -231,7 +231,7 @@ class DashboardService:
     def _opencode_section(self, by_unit: dict[str, dict[str, Any]]) -> dict[str, Any]:
         instances: list[dict[str, Any]] = []
         errors: list[str] = []
-        for user, unit in (("alice", "opencode-server"), ("bob", "opencode-server-bob")):
+        for user, unit in (("kate", "opencode-server"), ("stepan", "opencode-server-stepan")):
             service = by_unit.get(unit)
             service_error = _service_error(service, unit)
             if service_error:

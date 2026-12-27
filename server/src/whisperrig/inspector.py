@@ -33,8 +33,8 @@ SENSORS = (
 USER_SERVICES = (
     ("youtrack-dispatcher", "Диспетчер YouTrack"),
     ("jarvis-voice", "Джарвис"),
-    ("opencode-server", "Экземпляр OpenCode (alice)"),
-    ("opencode-server-bob", "Экземпляр OpenCode (bob)"),
+    ("opencode-server", "Экземпляр OpenCode (kate)"),
+    ("opencode-server-stepan", "Экземпляр OpenCode (stepan)"),
     ("opentunnel-default", "OpenTunnel"),
     ("whisperrig", "WhisperRig"),
 )

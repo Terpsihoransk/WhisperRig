@@ -75,17 +75,17 @@ def _make_app(settings: Any, factory: Any, clock: Any = None):
         opencode_factory=factory,
         notification_clock=clock,
     )
-    app.state.auth.create_user("alice", "correct-horse-battery")
-    app.state.auth.create_user("bob", "another-secret-password")
+    app.state.auth.create_user("kate", "correct-horse-battery")
+    app.state.auth.create_user("stepan", "another-secret-password")
     return app
 
 
 def _login_android(
     client: TestClient,
-    username: str = "alice",
+    username: str = "kate",
     device_name: str = "Телефон",
 ) -> tuple[str, int]:
-    password = "correct-horse-battery" if username == "alice" else "another-secret-password"
+    password = "correct-horse-battery" if username == "kate" else "another-secret-password"
     response = client.post(
         "/api/v1/auth/login",
         json={
@@ -186,7 +186,7 @@ def test_subscription_api_is_per_device_and_requires_csrf(settings):
 
         web_login = client.post(
             "/api/v1/auth/login",
-            json={"username": "alice", "password": "correct-horse-battery", "client": "web"},
+            json={"username": "kate", "password": "correct-horse-battery", "client": "web"},
         )
         assert web_login.status_code == 200
         csrf = web_login.json()["csrf_token"]
@@ -222,16 +222,16 @@ def test_subscription_api_is_per_device_and_requires_csrf(settings):
 
 def test_fake_stream_notifies_on_completion_dedups_and_stops_after_unsubscribe(settings):
     clock = MutableClock(datetime(2026, 12, 27, 12, 0, tzinfo=TZ))
-    fake_alice = FakeStreamClient(port=49374)
-    fake_bob = FakeStreamClient(port=49375)
+    fake_kate = FakeStreamClient(port=49374)
+    fake_stepan = FakeStreamClient(port=49375)
     requested: list[str] = []
 
     def factory(username: str) -> FakeStreamClient:
         requested.append(username)
-        if username == "alice":
-            return fake_alice
-        if username == "bob":
-            return fake_bob
+        if username == "kate":
+            return fake_kate
+        if username == "stepan":
+            return fake_stepan
         raise AssertionError(f"Неожиданный пользователь {username}")
 
     app = _make_app(
@@ -249,10 +249,10 @@ def test_fake_stream_notifies_on_completion_dedups_and_stops_after_unsubscribe(s
     with TestClient(app) as client:
         token_a, _device_a = _login_android(client, device_name="Телефон")
         token_b, _device_b = _login_android(client, device_name="Планшет")
-        token_bob, _ = _login_android(client, "bob", device_name="Борис")
+        token_stepan, _ = _login_android(client, "stepan", device_name="Степан")
         headers_a = _bearer(token_a)
         headers_b = _bearer(token_b)
-        headers_bob = _bearer(token_bob)
+        headers_stepan = _bearer(token_stepan)
 
         assert (
             client.put("/api/v1/opencode/sessions/ses_watch/subscription", headers=headers_a).status_code
@@ -263,11 +263,11 @@ def test_fake_stream_notifies_on_completion_dedups_and_stops_after_unsubscribe(s
 
             # События пользовательского сообщения уведомлений не создают.
             _push_and_wait(
-                fake_alice,
+                fake_kate,
                 {"id": "u1", "type": "session.inbox.enqueued", "data": {"sessionID": "ses_watch"}},
             )
             _push_and_wait(
-                fake_alice,
+                fake_kate,
                 {
                     "id": "u2",
                     "type": "session.text.delta",
@@ -278,14 +278,14 @@ def test_fake_stream_notifies_on_completion_dedups_and_stops_after_unsubscribe(s
             assert all(item["type"] != "notification" for item in seen)
 
             _push_and_wait(
-                fake_alice,
+                fake_kate,
                 {"id": "e1", "type": "session.execution.started", "data": {"sessionID": "ses_watch"}},
             )
             seen = _ping_barrier(ws)
             assert all(item["type"] != "notification" for item in seen)
 
             _push_and_wait(
-                fake_alice,
+                fake_kate,
                 {
                     "id": "e2",
                     "type": "session.execution.succeeded",
@@ -307,7 +307,7 @@ def test_fake_stream_notifies_on_completion_dedups_and_stops_after_unsubscribe(s
 
             # Повтор того же события после переподключения не дублирует уведомление.
             _push_and_wait(
-                fake_alice,
+                fake_kate,
                 {
                     "id": "e2",
                     "type": "session.execution.succeeded",
@@ -321,11 +321,11 @@ def test_fake_stream_notifies_on_completion_dedups_and_stops_after_unsubscribe(s
             assert len(items_a) == 1
             assert items_a[0]["delivered"] is True
             assert client.get("/api/v1/notifications", headers=headers_b).json()["items"] == []
-            assert client.get("/api/v1/notifications", headers=headers_bob).json()["items"] == []
+            assert client.get("/api/v1/notifications", headers=headers_stepan).json()["items"] == []
 
             # Событие другой (не отслеживаемой) сессии молчит.
             _push_and_wait(
-                fake_alice,
+                fake_kate,
                 {
                     "id": "e3",
                     "type": "session.execution.succeeded",
@@ -339,7 +339,7 @@ def test_fake_stream_notifies_on_completion_dedups_and_stops_after_unsubscribe(s
             unsubscribe = client.delete("/api/v1/opencode/sessions/ses_watch/subscription", headers=headers_a)
             assert unsubscribe.status_code == 200
             _push_and_wait(
-                fake_alice,
+                fake_kate,
                 {
                     "id": "e4",
                     "type": "session.execution.succeeded",
@@ -355,14 +355,14 @@ def test_fake_stream_notifies_on_completion_dedups_and_stops_after_unsubscribe(s
                 == 200
             )
             _push_and_wait(
-                fake_alice,
+                fake_kate,
                 {"id": "e5", "type": "session.execution.failed", "data": {"sessionID": "ses_watch"}},
             )
             failed = _receive_type(ws, "notification")
             assert failed["data"]["outcome"] == "failed"
             assert "ошибкой" in failed["body"]
             _push_and_wait(
-                fake_alice,
+                fake_kate,
                 {
                     "id": "e6",
                     "type": "session.execution.interrupted",
@@ -373,9 +373,9 @@ def test_fake_stream_notifies_on_completion_dedups_and_stops_after_unsubscribe(s
             assert interrupted["data"]["outcome"] == "interrupted"
             assert "прерван" in interrupted["body"]
 
-        assert requested == ["alice"]
-        assert fake_bob.calls == []
-        fake_alice.stop()
+        assert requested == ["kate"]
+        assert fake_stepan.calls == []
+        fake_kate.stop()
     with sqlite3.connect(settings.db_path) as conn:
         events = {row[0] for row in conn.execute("SELECT event FROM audit_log")}
     assert "opencode_session_subscribed" in events
@@ -479,7 +479,7 @@ def test_migration_makes_session_subscriptions_per_device(tmp_path: Path):
         )
         conn.execute(
             "INSERT INTO users(id, username, password_hash, created_at, password_changed_at) "
-            "VALUES (1, 'alice', 'hash', ?, ?)",
+            "VALUES (1, 'kate', 'hash', ?, ?)",
             (now, now),
         )
         conn.execute(

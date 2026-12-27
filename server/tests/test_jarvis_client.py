@@ -77,7 +77,7 @@ def test_status_reminders_alarm_settings_command_and_audit(tmp_path):
                     "ok": True,
                     "handled": True,
                     "answer": "Сейчас 01:07",
-                    "person": "Алиса",
+                    "person": "Катя",
                     "text": "который час",
                 },
             )
@@ -98,7 +98,7 @@ def test_status_reminders_alarm_settings_command_and_audit(tmp_path):
     assert client.test_alarm()["scheduled"] is True
     assert client.get_settings()["settings"]["opencode_enabled"] is True
     assert client.set_opencode(False)["settings"]["opencode_enabled"] is False
-    command = client.run_command("который час", "Алиса")
+    command = client.run_command("который час", "Катя")
     assert command["answer"] == "Сейчас 01:07"
     assert client.audit(25, "api")["items"][0]["source"] == "api"
 
@@ -115,7 +115,7 @@ def test_status_reminders_alarm_settings_command_and_audit(tmp_path):
         "POST",
         "/api/v1/command",
         {},
-        {"text": "который час", "person": "Алиса"},
+        {"text": "который час", "person": "Катя"},
     )
     assert seen[11][:4] == ("GET", "/api/v1/audit", {"limit": "25", "kind": "api"}, None)
 

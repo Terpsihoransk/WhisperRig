@@ -12,8 +12,8 @@ from .jarvis import JarvisClient, JarvisError
 
 MAX_VOICE_BODY = 8 * 1024 * 1024
 MAX_VOICE_SECONDS = 15.0
-VOICE_USERS = {"alice": "alice", "bob": "bob"}
-PERSON_BY_USER = {"alice": "Алиса", "bob": "Борис"}
+VOICE_USERS = {"kate": "kate", "stepan": "stepan"}
+PERSON_BY_USER = {"kate": "Катя", "stepan": "Стёпа"}
 
 
 class VoiceError(Exception):
@@ -27,7 +27,7 @@ class VoiceError(Exception):
 
 
 def voice_user_for(username: str) -> str:
-    return VOICE_USERS.get(username.strip().lower(), "bob")
+    return VOICE_USERS.get(username.strip().lower(), "stepan")
 
 
 def parse_voice_flag(value: str | None) -> bool:
@@ -124,7 +124,7 @@ class VoiceProxy:
             raise VoiceError(400, "jarvis_invalid_field", "Нужно приложить поле «audio» с WAV-файлом.")
         validate_wav(audio)
         synthesize = parse_voice_flag(fields.get("synthesize"))
-        # Пользователь берётся из сессии панели, а не из формы: alice → Алиса, bob → Борис.
+        # Пользователь берётся из сессии панели, а не из формы: kate → Катя, stepan → Стёпа.
         user = voice_user_for(username)
         data = self._jarvis.voice(audio, user, synthesize)
         if not isinstance(data, dict) or data.get("ok") is False:

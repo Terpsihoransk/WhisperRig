@@ -154,7 +154,7 @@ class JarvisToggleRequest(BaseModel):
 
 class JarvisCommandRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
-    person: Literal["Алиса", "Борис"] | None = None
+    person: Literal["Катя", "Стёпа"] | None = None
 
 
 class JarvisReminderCreateRequest(BaseModel):
@@ -1210,7 +1210,7 @@ def create_app(
         text = payload.text.strip()
         if not text:
             raise ApiError(422, "validation_error", "Текст команды не может быть пустым")
-        person = payload.person or {"alice": "Алиса", "bob": "Борис"}.get(ctx.user["username"], "Борис")
+        person = payload.person or {"kate": "Катя", "stepan": "Стёпа"}.get(ctx.user["username"], "Стёпа")
         data = _jc(lambda: app.state.jarvis.run_command(text, person))
         handled = bool(data.get("handled"))
         _jarvis_audit_event(

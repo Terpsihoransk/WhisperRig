@@ -78,7 +78,7 @@ private class FakeJarvisRepository : JarvisRepository {
     var commandCalls = 0
     var lastCommand: String? = null
     var commandHandler: suspend (String) -> JarvisCommandResponseDto = { text ->
-        JarvisCommandResponseDto(handled = true, answer = "Сейчас 01:07", person = "Алиса", text = text)
+        JarvisCommandResponseDto(handled = true, answer = "Сейчас 01:07", person = "Катя", text = text)
     }
     var voiceCalls = 0
     var lastVoiceAudio: ByteArray? = null
@@ -86,8 +86,8 @@ private class FakeJarvisRepository : JarvisRepository {
     var voiceHandler: suspend (ByteArray, Boolean) -> JarvisVoiceResponseDto = { _, synthesize ->
         JarvisVoiceResponseDto(
             ok = true,
-            user = "alice",
-            person = "Алиса",
+            user = "kate",
+            person = "Катя",
             text = "который час",
             handled = true,
             answer = "Сейчас 01:07",
@@ -219,7 +219,7 @@ private fun sampleJarvisStatus(
             kind = "reminder",
             due = OffsetDateTime.parse("2026-12-28T10:30:00+07:00").toEpochSecond().toDouble(),
             text = "Проверить бэкап",
-            person = "Алиса",
+            person = "Катя",
         ),
     ),
 ): JarvisStatusResponseDto = JarvisStatusResponseDto(

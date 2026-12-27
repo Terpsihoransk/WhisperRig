@@ -27,14 +27,14 @@ def _healthy_data() -> dict[str, Any]:
                 },
                 {
                     "unit": "opencode-server",
-                    "label": "Экземпляр OpenCode (alice)",
+                    "label": "Экземпляр OpenCode (kate)",
                     "state": "active",
                     "active": True,
                     "error": None,
                 },
                 {
-                    "unit": "opencode-server-bob",
-                    "label": "Экземпляр OpenCode (bob)",
+                    "unit": "opencode-server-stepan",
+                    "label": "Экземпляр OpenCode (stepan)",
                     "state": "active",
                     "active": True,
                     "error": None,
@@ -178,8 +178,8 @@ def test_dashboard_healthy_snapshot():
     assert jarvis["opencode_enabled"] is True
     opencode = data["sections"]["opencode"]
     assert opencode["status"] == "ok"
-    assert opencode["instances"][0]["user"] == "alice"
-    assert opencode["summary"] == "Экземпляры OpenCode: alice — активен, bob — активен"
+    assert opencode["instances"][0]["user"] == "kate"
+    assert opencode["summary"] == "Экземпляры OpenCode: kate — активен, stepan — активен"
     assert data["sections"]["youtrack"] == {
         "status": "ok",
         "summary": "Контейнер: запущен · HTTP: HTTP 200",
@@ -193,7 +193,7 @@ def test_dashboard_sections_and_problems_on_failures():
     for item in data["services"]["items"]:
         if item["unit"] == "youtrack-dispatcher":
             item.update({"state": "inactive", "active": False})
-        if item["unit"] == "opencode-server-bob":
+        if item["unit"] == "opencode-server-stepan":
             item.update({"state": "failed", "active": False})
     data["docker"] = {
         "error": "Docker недоступен: TimeoutError",
@@ -257,7 +257,7 @@ def test_dashboard_sections_and_problems_on_failures():
     assert sections["jarvis"]["opencode_enabled"] is None
 
     assert sections["opencode"]["status"] == "error"
-    assert "bob" in sections["opencode"]["error"]
+    assert "stepan" in sections["opencode"]["error"]
 
     assert sections["youtrack"]["status"] == "error"
     assert sections["youtrack"]["error"] == "Docker недоступен: TimeoutError"
@@ -267,7 +267,7 @@ def test_dashboard_sections_and_problems_on_failures():
     texts = [item["text"] for item in problems["items"]]
     assert "Не удалось прочитать /proc/loadavg" in texts
     assert any("youtrack-dispatcher" in text and "остановлен" in text for text in texts)
-    assert any("opencode-server-bob" in text and "ошибка" in text for text in texts)
+    assert any("opencode-server-stepan" in text and "ошибка" in text for text in texts)
     assert "Prometheus: таймаут" in texts
     assert "Grafana: HTTP 503" in texts
     assert "Docker недоступен: TimeoutError" in texts
@@ -291,16 +291,16 @@ def test_dashboard_dispatcher_card_shows_active_job_network_and_errors():
                     "issue": "WR-5",
                     "role": "developer",
                     "project": "WhisperRig",
-                    "agent": "alice-developer",
-                    "user": "Alice",
+                    "agent": "kate-developer",
+                    "user": "Kate",
                     "started_at": 1798305367717,
                 }
             ],
             "last_job": {
                 "issue": "WR-4",
                 "role": "docs",
-                "agent": "alice-docs",
-                "user": "Alice",
+                "agent": "kate-docs",
+                "user": "Kate",
                 "outcome": "success",
                 "finished_at": 1798304957051,
             },
@@ -321,8 +321,8 @@ def test_dashboard_dispatcher_card_shows_active_job_network_and_errors():
     assert "WR-5 (developer)" in section["summary"]
     assert "Сетевых сбоев: 2" in section["summary"]
     assert "Неудачных опросов подряд: 3" in section["summary"]
-    assert section["active_jobs"][0]["user"] == "Alice"
-    assert section["last_job"]["user"] == "Alice"
+    assert section["active_jobs"][0]["user"] == "Kate"
+    assert section["last_job"]["user"] == "Kate"
     assert section["last_poll_ok_at"] == 1798305390000
     assert section["last_poll_duration_ms"] == 21970
     assert section["network_error_count"] == 2

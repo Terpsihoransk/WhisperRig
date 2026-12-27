@@ -59,7 +59,7 @@ private class FakeAuthApi : AuthApi {
     var loginError: Exception? = null
     var logoutError: Exception? = null
     var loginResponse = LoginResponse(
-        user = UserDto(id = 7, username = "alice"),
+        user = UserDto(id = 7, username = "kate"),
         device = DeviceDto(id = 3, name = "Test Phone"),
         token = "device-token",
     )
@@ -91,29 +91,29 @@ class AuthRepositoryTest {
     fun `login with remember stores token in keystore store and remembers server and username`() = runTest {
         val user = repository.login(
             serverUrl = "example.com/",
-            username = "  alice ",
+            username = "  kate ",
             password = "secret",
             deviceName = "Test Phone",
             remember = true,
         )
 
-        assertEquals("alice", user.username)
+        assertEquals("kate", user.username)
         assertEquals(1, api.loginCalls.size)
         val call = api.loginCalls.single()
         assertEquals("https://example.com", call.serverUrl)
-        assertEquals("alice", call.username)
+        assertEquals("kate", call.username)
         assertEquals("secret", call.password)
         assertEquals("Test Phone", call.deviceName)
         assertEquals("device-token", tokenStore.stored)
         assertEquals("https://example.com", prefs.serverUrl)
-        assertEquals("alice", prefs.username)
+        assertEquals("kate", prefs.username)
         assertEquals("device-token", repository.currentToken())
         assertEquals("https://example.com", repository.currentServerUrl())
     }
 
     @Test
     fun `login without remember keeps token only in memory`() = runTest {
-        repository.login("https://example.com", "alice", "secret", "Test Phone", remember = false)
+        repository.login("https://example.com", "kate", "secret", "Test Phone", remember = false)
 
         assertNull(tokenStore.stored)
         assertEquals(0, tokenStore.saves)
@@ -122,10 +122,10 @@ class AuthRepositoryTest {
 
     @Test
     fun `login without remember clears previously stored token`() = runTest {
-        repository.login("https://example.com", "alice", "secret", "Test Phone", remember = true)
+        repository.login("https://example.com", "kate", "secret", "Test Phone", remember = true)
         assertEquals("device-token", tokenStore.stored)
 
-        repository.login("https://example.com", "alice", "secret2", "Test Phone", remember = false)
+        repository.login("https://example.com", "kate", "secret2", "Test Phone", remember = false)
 
         assertNull(tokenStore.stored)
         assertEquals(1, tokenStore.saves)
@@ -137,7 +137,7 @@ class AuthRepositoryTest {
         api.loginError = ApiException(401, "invalid_credentials", "Неверный логин или пароль")
 
         val error = runCatching {
-            repository.login("https://example.com", "alice", "bad", "Test Phone", remember = true)
+            repository.login("https://example.com", "kate", "bad", "Test Phone", remember = true)
         }.exceptionOrNull() as ApiException
 
         assertEquals(401, error.status)
@@ -149,12 +149,12 @@ class AuthRepositoryTest {
     @Test
     fun `restore returns stored user and token`() = runTest {
         tokenStore.stored = "saved-token"
-        prefs.username = "bob"
+        prefs.username = "stepan"
 
         val user = repository.restore()
 
         assertNotNull(user)
-        assertEquals("bob", user!!.username)
+        assertEquals("stepan", user!!.username)
         assertEquals("saved-token", repository.currentToken())
     }
 
@@ -172,7 +172,7 @@ class AuthRepositoryTest {
 
     @Test
     fun `logout revokes on server and clears local session`() = runTest {
-        repository.login("https://example.com", "alice", "secret", "Test Phone", remember = true)
+        repository.login("https://example.com", "kate", "secret", "Test Phone", remember = true)
 
         repository.logout()
 
@@ -184,7 +184,7 @@ class AuthRepositoryTest {
 
     @Test
     fun `logout clears local session even when server is unavailable`() = runTest {
-        repository.login("https://example.com", "alice", "secret", "Test Phone", remember = true)
+        repository.login("https://example.com", "kate", "secret", "Test Phone", remember = true)
         api.logoutError = NetworkException("нет связи")
 
         repository.logout()
@@ -195,7 +195,7 @@ class AuthRepositoryTest {
 
     @Test
     fun `clearSession drops token without network call`() = runTest {
-        repository.login("https://example.com", "alice", "secret", "Test Phone", remember = true)
+        repository.login("https://example.com", "kate", "secret", "Test Phone", remember = true)
 
         repository.clearSession()
 

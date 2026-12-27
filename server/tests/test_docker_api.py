@@ -72,13 +72,13 @@ def _make_app(settings, docker: FakeDocker | None = None, clock: list[float] | N
         docker=docker,
         action_clock=lambda: now[0],
     )
-    app.state.auth.create_user("alice", "correct-horse-battery")
-    app.state.auth.create_user("bob", "another-secret-password")
+    app.state.auth.create_user("kate", "correct-horse-battery")
+    app.state.auth.create_user("stepan", "another-secret-password")
     return app, docker, now
 
 
-def _bearer(client: TestClient, username: str = "alice") -> dict[str, str]:
-    password = "correct-horse-battery" if username == "alice" else "another-secret-password"
+def _bearer(client: TestClient, username: str = "kate") -> dict[str, str]:
+    password = "correct-horse-battery" if username == "kate" else "another-secret-password"
     response = client.post(
         "/api/v1/auth/login",
         json={"username": username, "password": password, "client": "android"},
@@ -87,8 +87,8 @@ def _bearer(client: TestClient, username: str = "alice") -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['token']}"}
 
 
-def _web_login(client: TestClient, username: str = "alice") -> dict[str, str]:
-    password = "correct-horse-battery" if username == "alice" else "another-secret-password"
+def _web_login(client: TestClient, username: str = "kate") -> dict[str, str]:
+    password = "correct-horse-battery" if username == "kate" else "another-secret-password"
     response = client.post(
         "/api/v1/auth/login",
         json={"username": username, "password": password, "client": "web"},
@@ -192,7 +192,7 @@ def test_docker_restart_confirmation_audit_and_csrf(settings):
         executed = next(item for item in audit if item["event"] == "action_executed")
         assert executed["action"] == "docker.restart"
         assert executed["container"] == "youtrack"
-        assert executed["username"] == "alice"
+        assert executed["username"] == "kate"
         assert executed["result"] == "success"
         assert executed["message"] == "Контейнер перезапущен: youtrack"
         assert any(item["event"] == "action_requested" and item["container"] == "youtrack" for item in audit)

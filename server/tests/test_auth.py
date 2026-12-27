@@ -6,10 +6,10 @@ from conftest import db_files_bytes
 
 
 def test_wrong_password_and_unknown_user(client, settings, create_user):
-    create_user("alice", "correct-horse-battery")
+    create_user("kate", "correct-horse-battery")
     response = client.post(
         "/api/v1/auth/login",
-        json={"username": "alice", "password": "wrong-password", "client": "web"},
+        json={"username": "kate", "password": "wrong-password", "client": "web"},
     )
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "invalid_credentials"
@@ -32,14 +32,14 @@ def test_wrong_password_and_unknown_user(client, settings, create_user):
 
 
 def test_web_login_cookie_me_and_devices(client, settings, create_user):
-    create_user("alice", "correct-horse-battery")
+    create_user("kate", "correct-horse-battery")
     response = client.post(
         "/api/v1/auth/login",
-        json={"username": "Alice", "password": "correct-horse-battery", "client": "web"},
+        json={"username": "Kate", "password": "correct-horse-battery", "client": "web"},
     )
     assert response.status_code == 200
     body = response.json()
-    assert body["user"]["username"] == "alice"
+    assert body["user"]["username"] == "kate"
     assert body["csrf_token"]
     assert body["device"]["kind"] == "web"
 
@@ -58,7 +58,7 @@ def test_web_login_cookie_me_and_devices(client, settings, create_user):
 
     me = client.get("/api/v1/me")
     assert me.status_code == 200
-    assert me.json()["user"]["username"] == "alice"
+    assert me.json()["user"]["username"] == "kate"
     assert me.json()["auth_method"] == "cookie"
 
     devices = client.get("/api/v1/devices")
@@ -72,13 +72,13 @@ def test_web_login_cookie_me_and_devices(client, settings, create_user):
 
 
 def test_android_token_login_usage_and_revoke(client, settings, create_user):
-    create_user("alice", "correct-horse-battery")
-    create_user("bob", "another-secret-password")
+    create_user("kate", "correct-horse-battery")
+    create_user("stepan", "another-secret-password")
 
     login = client.post(
         "/api/v1/auth/login",
         json={
-            "username": "alice",
+            "username": "kate",
             "password": "correct-horse-battery",
             "client": "android",
             "device_name": "Test Phone",
@@ -107,19 +107,19 @@ def test_android_token_login_usage_and_revoke(client, settings, create_user):
     assert me.json()["auth_method"] == "bearer"
     assert me.json()["device"]["name"] == "Test Phone"
 
-    bob = client.post(
+    stepan = client.post(
         "/api/v1/auth/login",
-        json={"username": "bob", "password": "another-secret-password", "client": "android"},
+        json={"username": "stepan", "password": "another-secret-password", "client": "android"},
     ).json()
-    bob_headers = {"Authorization": f"Bearer {bob['token']}"}
-    foreign_delete = client.delete(f"/api/v1/devices/{device_id}", headers=bob_headers)
+    stepan_headers = {"Authorization": f"Bearer {stepan['token']}"}
+    foreign_delete = client.delete(f"/api/v1/devices/{device_id}", headers=stepan_headers)
     assert foreign_delete.status_code == 404
     assert client.get("/api/v1/me", headers=headers).status_code == 200
 
     revoked = client.delete(f"/api/v1/devices/{device_id}", headers=headers)
     assert revoked.status_code == 204
     assert client.get("/api/v1/me", headers=headers).status_code == 401
-    devices = client.get("/api/v1/devices", headers=bob_headers).json()["devices"]
+    devices = client.get("/api/v1/devices", headers=stepan_headers).json()["devices"]
     assert all(d["id"] != device_id for d in devices)
 
 
@@ -133,6 +133,6 @@ def test_bad_bearer_header_rejected(client):
 
 
 def test_validation_error_format(client):
-    response = client.post("/api/v1/auth/login", json={"username": "alice"})
+    response = client.post("/api/v1/auth/login", json={"username": "kate"})
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"

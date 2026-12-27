@@ -28,7 +28,7 @@ class JarvisModelsTest {
                 "reminders": {
                   "count": 1,
                   "items": [
-                    {"id": "r1", "kind": "timer", "due": 1800000000.0, "text": "Чай", "person": "Алиса", "repeat_sec": 300}
+                    {"id": "r1", "kind": "timer", "due": 1800000000.0, "text": "Чай", "person": "Катя", "repeat_sec": 300}
                   ]
                 },
                 "settings": {"opencode_enabled": true, "weather_city": "Новосибирск"}
@@ -85,7 +85,7 @@ class JarvisModelsTest {
         val withAudio = WhisperRigJson.decodeFromString(
             JarvisVoiceResponseDto.serializer(),
             """
-                {"ok":true,"user":"alice","person":"Алиса","text":"который час","handled":true,
+                {"ok":true,"user":"kate","person":"Катя","text":"который час","handled":true,
                  "answer":"Сейчас 01:07","audio":{"mime":"audio/wav","format":"wav","base64":"UklGRg=="}}
             """.trimIndent(),
         )
@@ -96,7 +96,7 @@ class JarvisModelsTest {
 
         val withoutAudio = WhisperRigJson.decodeFromString(
             JarvisVoiceResponseDto.serializer(),
-            """{"ok":true,"user":"bob","person":"Борис","text":"привет","handled":false,"answer":null,"audio":null,"message":"Команда не распознана"}""",
+            """{"ok":true,"user":"stepan","person":"Стёпа","text":"привет","handled":false,"answer":null,"audio":null,"message":"Команда не распознана"}""",
         )
         assertFalse(withoutAudio.handled)
         assertNull(withoutAudio.audio)
@@ -110,7 +110,7 @@ class JarvisModelsTest {
         val json = """
             {"items":[
               {"source":"api","ts":"2026-12-27T00:30:54","actor":"control-api","method":"PUT","path":"/api/v1/alarm","status":200,"action":"будильник выключен"},
-              {"source":"action","ts":"2026-12-27T00:31:00","action":"голосовая команда (Алиса): который час"}
+              {"source":"action","ts":"2026-12-27T00:31:00","action":"голосовая команда (Катя): который час"}
             ]}
         """.trimIndent()
         val parsed = WhisperRigJson.decodeFromString(JarvisAuditResponseDto.serializer(), json)
@@ -132,9 +132,9 @@ class JarvisModelsTest {
 
         val command = WhisperRigJson.decodeFromString(
             JarvisCommandResponseDto.serializer(),
-            """{"handled":true,"answer":"Сейчас 01:07","person":"Алиса","text":"который час"}""",
+            """{"handled":true,"answer":"Сейчас 01:07","person":"Катя","text":"который час"}""",
         )
-        assertEquals("Алиса", command.person)
+        assertEquals("Катя", command.person)
         assertEquals("Сейчас 01:07", command.answer)
         assertNull(command.message)
 

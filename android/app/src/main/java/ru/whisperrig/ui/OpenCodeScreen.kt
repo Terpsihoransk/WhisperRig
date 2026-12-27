@@ -776,8 +776,8 @@ private fun ChatCard(
 private fun UserMessage(message: OcMessageDto, username: String) {
     val role = ocUserDisplayName(
         username = username,
-        alice = stringResource(R.string.opencode_user_alice),
-        bob = stringResource(R.string.opencode_user_bob),
+        kate = stringResource(R.string.opencode_user_kate),
+        stepan = stringResource(R.string.opencode_user_stepan),
         fallback = stringResource(R.string.opencode_user_default),
     )
     val roleText = roleWithTime(role, formatOcClock(message.created))
@@ -1122,10 +1122,10 @@ private fun ocModelLabel(model: OcModelRefDto, models: List<OcModelDto>): String
         ?.name?.ifBlank { model.id }
         ?: model.id.ifBlank { "${model.providerId}/${model.id}" }
 
-private fun ocUserDisplayName(username: String, alice: String, bob: String, fallback: String): String =
+private fun ocUserDisplayName(username: String, kate: String, stepan: String, fallback: String): String =
     when (username) {
-        "alice" -> alice
-        "bob" -> bob
+        "kate" -> kate
+        "stepan" -> stepan
         else -> username.ifBlank { fallback }
     }
 

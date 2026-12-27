@@ -55,7 +55,7 @@ def test_projects_and_sessions_normalization():
                             "id": "ses_run",
                             "projectID": "p1",
                             "title": "Идёт ответ",
-                            "agent": "alice-developer",
+                            "agent": "kate-developer",
                             "model": {"id": "m1", "providerID": "prov", "variant": "high"},
                             "time": {"created": 100, "updated": 200, "busy": 150},
                         },
@@ -85,7 +85,7 @@ def test_projects_and_sessions_normalization():
     sessions = client.list_sessions("p1")
     assert sessions[0]["id"] == "ses_run"
     assert sessions[0]["busy"] is True
-    assert sessions[0]["agent"] == "alice-developer"
+    assert sessions[0]["agent"] == "kate-developer"
     assert sessions[0]["model"] == {"id": "m1", "provider_id": "prov"}
     assert sessions[0]["title"] == "Идёт ответ"
     assert sessions[1]["busy"] is False
@@ -113,7 +113,7 @@ def test_get_messages_normalizes_and_reverses_order():
                     {
                         "id": "msg_asst",
                         "type": "assistant",
-                        "agent": "alice-developer",
+                        "agent": "kate-developer",
                         "model": {"id": "m1", "providerID": "prov"},
                         "finish": "stop",
                         "time": {"created": 300},
@@ -130,7 +130,7 @@ def test_get_messages_normalizes_and_reverses_order():
                         "text": "Привет",
                         "time": {"created": 200},
                     },
-                    {"id": "msg_switch", "type": "agent-switched", "agent": "alice-developer"},
+                    {"id": "msg_switch", "type": "agent-switched", "agent": "kate-developer"},
                 ],
                 "cursor": {},
             },
@@ -141,7 +141,7 @@ def test_get_messages_normalizes_and_reverses_order():
     assert messages[0]["text"] == "Привет"
     assert messages[1]["text"] == "Первая часть\n\nВторая часть"
     assert messages[1]["tools"] == ["read"]
-    assert messages[1]["agent"] == "alice-developer"
+    assert messages[1]["agent"] == "kate-developer"
     assert messages[1]["model"] == "m1"
     assert messages[1]["finish"] == "stop"
     assert messages[2]["outcome"] == "interrupted"
@@ -158,7 +158,7 @@ def test_create_session_resolves_project_and_sends_agent_model():
             body = json.loads(request.content)
             assert body == {
                 "location": {"directory": "/home/user/work/WhisperRig"},
-                "agent": "alice-developer",
+                "agent": "kate-developer",
                 "model": {"providerID": "prov", "id": "m1"},
             }
             return httpx.Response(
@@ -167,7 +167,7 @@ def test_create_session_resolves_project_and_sends_agent_model():
                     "data": {
                         "id": "ses_new",
                         "projectID": "p1",
-                        "agent": "alice-developer",
+                        "agent": "kate-developer",
                         "model": {"id": "m1", "providerID": "prov"},
                         "title": "",
                         "time": {"created": 10, "updated": 10},
@@ -178,7 +178,7 @@ def test_create_session_resolves_project_and_sends_agent_model():
         raise AssertionError(f"Неожиданный запрос: {request.method} {request.url}")
 
     client = _client(handler)
-    session = client.create_session("p1", agent="alice-developer", model={"provider_id": "prov", "id": "m1"})
+    session = client.create_session("p1", agent="kate-developer", model={"provider_id": "prov", "id": "m1"})
     assert session["id"] == "ses_new"
     assert session["project_id"] == "p1"
     assert session["busy"] is False
@@ -214,7 +214,7 @@ def test_prompt_interrupt_and_session_settings():
         attachments=[{"name": "photo.txt", "mime": "text/plain", "data": "aGVsbG8="}],
     )
     assert client.interrupt_session("ses_1") is True
-    client.set_agent("ses_1", "alice-tester")
+    client.set_agent("ses_1", "kate-tester")
     client.set_model("ses_1", {"provider_id": "prov", "id": "m2"})
     assert seen == [
         ("POST", "/api/session/ses_1/prompt", {"text": "Привет"}),
@@ -227,7 +227,7 @@ def test_prompt_interrupt_and_session_settings():
             },
         ),
         ("POST", "/api/session/ses_1/interrupt", None),
-        ("POST", "/api/session/ses_1/agent", {"agent": "alice-tester"}),
+        ("POST", "/api/session/ses_1/agent", {"agent": "kate-tester"}),
         ("POST", "/api/session/ses_1/model", {"model": {"providerID": "prov", "id": "m2"}}),
     ]
 
@@ -339,7 +339,7 @@ def test_agents_and_models_normalization():
                             "mode": "primary",
                             "description": "Основной агент",
                         },
-                        {"id": "alice-developer", "name": "alice-developer", "mode": "all"},
+                        {"id": "kate-developer", "name": "kate-developer", "mode": "all"},
                         {"id": "", "name": "Пустой"},
                     ],
                 },
@@ -388,7 +388,7 @@ def test_agents_and_models_normalization():
     agents = client.list_agents()
     assert agents == [
         {"id": "build", "name": "Build", "mode": "primary", "description": "Основной агент"},
-        {"id": "alice-developer", "name": "alice-developer", "mode": "all", "description": ""},
+        {"id": "kate-developer", "name": "kate-developer", "mode": "all", "description": ""},
     ]
     assert client.list_models() == [
         {"id": "m1", "provider_id": "prov", "name": "Модель 1"},
