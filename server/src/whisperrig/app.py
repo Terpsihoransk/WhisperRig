@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import binascii
 import contextlib
 import json
 import logging
@@ -49,6 +51,25 @@ COOKIE_CSRF = "whisperrig_csrf"
 CSRF_HEADER = "x-csrf-token"
 SESSION_ID_RE = re.compile(r"^ses_[A-Za-z0-9_-]{1,120}$")
 JARVIS_REMINDER_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+PERMISSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,160}$")
+ATTACHMENT_MIME_TYPES = frozenset(
+    {
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
+        "application/pdf",
+        "text/plain",
+        "text/markdown",
+        "text/csv",
+        "application/json",
+    }
+)
+MAX_ATTACHMENTS = 5
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024
+# Предел base64-строки для файла MAX_ATTACHMENT_BYTES, чтобы не разбирать огромный JSON.
+MAX_ATTACHMENT_DATA_CHARS = (MAX_ATTACHMENT_BYTES + 2) // 3 * 4
 
 
 class ApiError(Exception):
@@ -107,13 +128,24 @@ class OpenCodeSessionCreateRequest(BaseModel):
     model: OpenCodeModelRef | None = None
 
 
+class OpenCodeAttachment(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    mime: str = Field(min_length=1, max_length=100)
+    data: str = Field(min_length=1, max_length=MAX_ATTACHMENT_DATA_CHARS)
+
+
 class OpenCodePromptRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=50000)
+    text: str = Field(max_length=50000)
+    attachments: list[OpenCodeAttachment] | None = Field(default=None, max_length=MAX_ATTACHMENTS)
 
 
 class OpenCodeSettingsRequest(BaseModel):
     agent: str | None = Field(default=None, max_length=128)
     model: OpenCodeModelRef | None = None
+
+
+class OpenCodePermissionReplyRequest(BaseModel):
+    decision: Literal["allow", "reject"]
 
 
 class JarvisToggleRequest(BaseModel):
@@ -759,6 +791,39 @@ def create_app(
             raise ApiError(422, "validation_error", "Нужно указать модель и провайдера")
         return {"provider_id": provider_id, "id": model_id}
 
+    def _prepare_attachments(items: list[OpenCodeAttachment]) -> list[dict[str, str]]:
+        if len(items) > MAX_ATTACHMENTS:
+            raise ApiError(422, "validation_error", f"Нельзя прикрепить больше {MAX_ATTACHMENTS} файлов")
+        prepared: list[dict[str, str]] = []
+        total = 0
+        for item in items:
+            name = Path(item.name.replace("\\", "/")).name.strip()[:200]
+            if not name:
+                raise ApiError(422, "validation_error", "У вложения нет имени файла")
+            mime = item.mime.split(";", 1)[0].strip().lower()
+            if mime not in ATTACHMENT_MIME_TYPES:
+                raise ApiError(422, "validation_error", "Этот тип файла не поддерживается")
+            try:
+                decoded = base64.b64decode(item.data, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise ApiError(422, "validation_error", "Файл повреждён или передан не в base64") from exc
+            size = len(decoded)
+            if size == 0:
+                raise ApiError(422, "validation_error", f"Файл «{name}» пустой")
+            if size > MAX_ATTACHMENT_BYTES:
+                raise ApiError(422, "validation_error", f"Файл «{name}» больше 10 МБ")
+            total += size
+            if total > MAX_TOTAL_ATTACHMENT_BYTES:
+                raise ApiError(422, "validation_error", "Суммарный размер вложений больше 20 МБ")
+            prepared.append(
+                {
+                    "name": name,
+                    "mime": mime,
+                    "data": base64.b64encode(decoded).decode("ascii"),
+                }
+            )
+        return prepared
+
     @app.get("/api/v1/opencode/projects")
     def opencode_projects(ctx: AuthDep) -> dict[str, Any]:
         client = _opencode_client(ctx)
@@ -816,10 +881,11 @@ def create_app(
         require_csrf(request, ctx)
         session_id = _require_session_id(session_id)
         text = payload.text.strip()
-        if not text:
+        attachments = _prepare_attachments(payload.attachments or [])
+        if not text and not attachments:
             raise ApiError(422, "validation_error", "Сообщение не может быть пустым")
         client = _opencode_client(ctx)
-        _oc(lambda: client.send_prompt(session_id, text))
+        _oc(lambda: client.send_prompt(session_id, text, attachments=attachments or None))
         return {"sent": True}
 
     @app.post("/api/v1/opencode/sessions/{session_id}/interrupt")
@@ -828,6 +894,29 @@ def create_app(
         session_id = _require_session_id(session_id)
         client = _opencode_client(ctx)
         return {"interrupted": _oc(lambda: client.interrupt_session(session_id))}
+
+    @app.get("/api/v1/opencode/sessions/{session_id}/permissions")
+    def opencode_permissions(session_id: str, ctx: AuthDep) -> dict[str, Any]:
+        session_id = _require_session_id(session_id)
+        client = _opencode_client(ctx)
+        return {"permissions": _oc(lambda: client.list_permissions(session_id))}
+
+    @app.post("/api/v1/opencode/sessions/{session_id}/permissions/{request_id}/reply")
+    def opencode_permission_reply(
+        session_id: str,
+        request_id: str,
+        payload: OpenCodePermissionReplyRequest,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        session_id = _require_session_id(session_id)
+        if not PERMISSION_ID_RE.fullmatch(request_id):
+            raise ApiError(404, "opencode_not_found", "Запрос разрешения не найден в OpenCode")
+        decision = "once" if payload.decision == "allow" else "reject"
+        client = _opencode_client(ctx)
+        _oc(lambda: client.reply_permission(session_id, request_id, decision))
+        return {"ok": True, "decision": payload.decision}
 
     @app.post("/api/v1/opencode/sessions/{session_id}/settings")
     def opencode_session_settings(

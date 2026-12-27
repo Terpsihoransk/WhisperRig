@@ -13,6 +13,8 @@ export const OPENCODE_EVENT_TYPES = [
   'session.text.ended',
   'session.inbox.enqueued',
   'session.inbox.delivered',
+  'permission.asked',
+  'permission.replied',
 ] as const
 
 export type OcProject = {
@@ -39,6 +41,26 @@ export type OcSession = {
   subscribed?: boolean
 }
 
+export type OcAttachment = {
+  name: string
+  mime: string
+  size: number
+}
+
+export type OcAttachmentUpload = {
+  name: string
+  mime: string
+  data: string
+}
+
+export type OcPermission = {
+  id: string
+  session_id: string
+  action: string
+  resources: string[]
+  message: string | null
+}
+
 export type OcMessage = {
   id: string
   role: 'user' | 'assistant' | 'idle'
@@ -48,6 +70,7 @@ export type OcMessage = {
   model?: string | null
   finish?: string | null
   tools?: string[]
+  attachments?: OcAttachment[]
   outcome?: string
   error?: string | null
 }
@@ -114,10 +137,34 @@ export async function fetchOpenCodeMessages(sessionId: string): Promise<OcMessag
   return data.messages
 }
 
-export async function sendOpenCodePrompt(sessionId: string, text: string): Promise<void> {
+export async function sendOpenCodePrompt(
+  sessionId: string,
+  text: string,
+  attachments: OcAttachmentUpload[] = [],
+): Promise<void> {
+  const payload: { text: string; attachments?: OcAttachmentUpload[] } = { text }
+  if (attachments.length > 0) payload.attachments = attachments
   await apiFetch<{ sent: boolean }>(
     `/api/v1/opencode/sessions/${encodeURIComponent(sessionId)}/prompt`,
-    { method: 'POST', body: JSON.stringify({ text }) },
+    { method: 'POST', body: JSON.stringify(payload) },
+  )
+}
+
+export async function fetchOpenCodePermissions(sessionId: string): Promise<OcPermission[]> {
+  const data = await apiFetch<{ permissions: OcPermission[] }>(
+    `/api/v1/opencode/sessions/${encodeURIComponent(sessionId)}/permissions`,
+  )
+  return data.permissions
+}
+
+export async function replyOpenCodePermission(
+  sessionId: string,
+  requestId: string,
+  decision: 'allow' | 'reject',
+): Promise<void> {
+  await apiFetch<{ ok: boolean; decision: string }>(
+    `/api/v1/opencode/sessions/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(requestId)}/reply`,
+    { method: 'POST', body: JSON.stringify({ decision }) },
   )
 }
 

@@ -203,63 +203,18 @@ YouTrack: URL и токены пользователей задаются в `co
   auth `opencode:<пароль из service.json>`): проекты с каноническими путями и порт экземпляра
   (`GET /projects`), сессии проекта с признаком занятости и подписки устройства
   (`GET /sessions?project_id=...`), создание сессии в выбранном проекте с агентом и моделью
-  (`POST /sessions`), история сообщений (`GET /sessions/{id}/messages`), отправка сообщения
-  (`POST /sessions/{id}/prompt`), прерывание ответа (`POST /sessions/{id}/interrupt`), смена
-  агента/модели (`POST /sessions/{id}/settings`), списки агентов и моделей (`GET /agents`,
-  `GET /models`) и поток событий SSE (`GET /events`). Веб-раздел показывает проекты и сессии,
+  (`POST /sessions`), история сообщений (`GET /sessions/{id}/messages`), отправка сообщения с
+  вложениями (`POST /sessions/{id}/prompt`, вложения — base64 в JSON, до 5 файлов, 10 МБ на
+  файл и 20 МБ всего; разрешены PNG/JPEG/WebP/GIF, PDF, TXT/MD/CSV/JSON), прерывание ответа
+  (`POST /sessions/{id}/interrupt`), смена агента/модели (`POST /sessions/{id}/settings`),
+  список ожидающих разрешений (`GET /sessions/{id}/permissions`) и ответ «Разрешить/Отклонить»
+  (`POST /sessions/{id}/permissions/{requestID}/reply`, `decision: allow|reject`), списки агентов
+  и моделей (`GET /agents`, `GET /models`) и поток событий SSE (`GET /events`, включая
+  `permission.asked` и `permission.replied`). Веб-раздел показывает проекты и сессии,
   создаёт сессию, ведёт чат с потоковым ответом, выбором агента/модели, индикацией занятости и
-  переключателем «Следить за сессией», а при обрыве SSE переподключается и догружает историю;
-  чужой экземпляр недоступен, пароль не логируется.
-- Подписки на сессии OpenCode (`opencode_reply`): `GET /api/v1/opencode/subscriptions` —
-  подписки текущего устройства; `PUT /api/v1/opencode/sessions/{id}/subscription` и
-  `DELETE /api/v1/opencode/sessions/{id}/subscription` — подписка/отписка устройства на
-  сессию (cookie-запросу нужен `X-CSRF-Token`, изменения пишутся в аудит). Фоновый наблюдатель
-  слушает поток событий экземпляра пользователя и по завершении ответа ассистента
-  (`session.execution.succeeded`/`failed`/`interrupted`) публикует уведомление только
-  подписанным устройствам через `NotificationService`/`DeviceHub` с учётом категории
-  `opencode_reply`, тихих часов и дедупликации; сообщения пользователя уведомлений не создают.
-- `GET /api/v1/jarvis/status` — состояние службы `jarvis-voice` (systemd) и данные
-  управляющего API Джарвиса (`127.0.0.1:8788`, Bearer-токен из файла 600
-  `~/.config/jarvis/api_token`): активность, будильник, напоминания и таймеры,
-  переключатель «ходить в OpenCode». Пока служба остановлена, ответ содержит
-  `available: false` без обращения к API; веб-страница показывает состояние и кнопку запуска,
-  а правки недоступны. Запуск, остановка и перезапуск службы — через
-  `service.start`/`service.stop`/`service.restart` с юнитом `jarvis-voice`.
-- `GET /api/v1/jarvis/reminders`, `POST /api/v1/jarvis/reminders` (создание; `kind`
-  `timer`/`reminder`, `due` Unix-секунды, необязательные `text`, `person`, `label`,
-  `repeat_sec`, `repeat_label`, `id`), `PUT`/`PATCH /api/v1/jarvis/reminders/{id}`
-  (изменение переданных полей), `DELETE /api/v1/jarvis/reminders/{id}` — прокси к
-  управляющему API Джарвиса; изменения требуют `X-CSRF-Token` и пишутся в аудит.
-- `PUT /api/v1/jarvis/alarm` — `{enabled: bool}`, `POST /api/v1/jarvis/alarm/test` —
-  тестовый запуск будильника (4 цикла), `PUT /api/v1/jarvis/settings/opencode` —
-  переключатель «ходить в OpenCode». Коды ошибок — `jarvis_*`: `400`/`404`/`409` от API
-  Джарвиса, `502` при неверном токене, `503` при недоступности или отсутствии токена, `504`
-  при таймауте; токен не логируется и не попадает в ответы.
-- `POST /api/v1/jarvis/command` — локальная команда текстом `{text, person?}` (по умолчанию
-  `alice` → «Алиса», `bob` → «Борис»); ответ `{handled, answer, person, text, message?}`.
-- `POST /api/v1/jarvis/voice` — голосовая команда: `multipart/form-data` с полем `audio`
-  (WAV PCM 16 бит, моно или стерео, 8–48 кГц, до 15 с; тело запроса до 8 МБ) и
-  необязательным `synthesize` (`true`/`false`, по умолчанию `false`). Пользователь берётся
-  из сессии панели (`alice` → «Алиса», `bob` → «Борис»), переключатель «ходить в OpenCode»
-  учитывается конвейером Джарвиса. Ответ `{ok, user, person, text, handled, answer, audio,
-  message?}`; при `synthesize=true` и непустом ответе `audio` — `{mime: "audio/wav",
-  format: "wav", base64}`. Ошибки: `400` (`jarvis_invalid_audio`, `jarvis_invalid_field`,
-  `jarvis_invalid_body`, `jarvis_invalid_multipart`), `413 jarvis_payload_too_large`, `415
-  jarvis_unsupported_media_type`, `422 jarvis_recognition_failed`, `409 jarvis_busy`, `503
-  jarvis_tts_unavailable`/`jarvis_unavailable`, `504 jarvis_timeout`. Для cookie-запросов
-  нужен `X-CSRF-Token`; аудио, текст команды и токен не попадают в логи и аудит (в аудит
-  пишется событие `jarvis_voice_command` с персоной, `handled`, длиной текста и признаком
-  синтеза). Веб-страница «Джарвис» записывает команду через `MediaRecorder`, преобразует в
-  WAV PCM 16 бит 16 кГц, показывает распознанный текст и ответ и по переключателю
-  «Озвучивать ответ» запрашивает и воспроизводит синтезированный ответ.
-- `GET /api/v1/jarvis/audit?limit=<1..200>&kind=all|api|action` — журнал действий
-  Джарвиса (изменяющие запросы API и действия голосом), новые сверху. Веб-раздел
-  «Джарвис» показывает состояние службы, будильник и напоминания, переключатель OpenCode,
-  голосовую и локальную команды и журнал действий.
-- Тестовый WS-клиент: `cd server && uv run python -m whisperrig.ws_client --url
-  ws://127.0.0.1:8787/api/v1/ws --token-file <файл-с-токеном> [--last-event-id N]
-  [--max-messages N] [--reconnect]`. Отвечает на `ping` сообщением `pong`, печатает
-  сообщения и запоминает id последнего уведомления для переподключения.
+  переключателем «Следить за сессией», прикрепляет файлы и фото, показывает вложения в
+  переписке и подтверждает запросы разрешений в чате; при обрыве SSE переподключается и
+  догружает историю; чужой экземпляр недоступен, пароль не логируется.
 
 Авторизация: cookie для веба или `Authorization: Bearer <token>` для Android. Для
 cookie-запросов, меняющих состояние (`logout`, `DELETE`), обязателен заголовок

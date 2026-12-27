@@ -208,15 +208,121 @@ def test_prompt_interrupt_and_session_settings():
 
     client = _client(handler)
     client.send_prompt("ses_1", "Привет")
+    client.send_prompt(
+        "ses_1",
+        "",
+        attachments=[{"name": "photo.txt", "mime": "text/plain", "data": "aGVsbG8="}],
+    )
     assert client.interrupt_session("ses_1") is True
     client.set_agent("ses_1", "alice-tester")
     client.set_model("ses_1", {"provider_id": "prov", "id": "m2"})
     assert seen == [
         ("POST", "/api/session/ses_1/prompt", {"text": "Привет"}),
+        (
+            "POST",
+            "/api/session/ses_1/prompt",
+            {
+                "text": "",
+                "files": [{"uri": "data:text/plain;base64,aGVsbG8=", "name": "photo.txt"}],
+            },
+        ),
         ("POST", "/api/session/ses_1/interrupt", None),
         ("POST", "/api/session/ses_1/agent", {"agent": "alice-tester"}),
         ("POST", "/api/session/ses_1/model", {"model": {"providerID": "prov", "id": "m2"}}),
     ]
+
+
+def test_get_messages_includes_user_attachments():
+    payload = base64.b64encode(b"hello world").decode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/session/ses_1/message"
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "id": "msg_user",
+                        "type": "user",
+                        "text": "Смотри",
+                        "time": {"created": 100},
+                        "files": [
+                            {
+                                "data": payload,
+                                "mime": "text/plain",
+                                "source": {"type": "inline"},
+                                "name": "note.txt",
+                            },
+                            {"mime": "text/plain"},
+                        ],
+                    }
+                ],
+                "cursor": {},
+            },
+        )
+
+    messages = _client(handler).get_messages("ses_1")
+    assert messages == [
+        {
+            "id": "msg_user",
+            "role": "user",
+            "text": "Смотри",
+            "created": 100,
+            "attachments": [{"name": "note.txt", "mime": "text/plain", "size": 11}],
+        }
+    ]
+
+
+def test_permissions_list_and_reply():
+    seen: list[tuple[str, str, dict | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        seen.append((request.method, request.url.path, body))
+        if request.method == "GET" and request.url.path == "/api/session/ses_1/permission":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "per_1",
+                            "sessionID": "ses_1",
+                            "action": "shell",
+                            "resources": ["git branch -D wr11"],
+                            "message": "Нужно подтверждение",
+                        },
+                        {"id": "", "sessionID": "ses_1"},
+                    ]
+                },
+            )
+        if request.method == "POST" and request.url.path == "/api/session/ses_1/permission/per_1/reply":
+            return httpx.Response(204)
+        if request.method == "POST" and request.url.path == "/api/session/ses_1/permission/per_gone/reply":
+            return httpx.Response(404, json={"_tag": "PermissionNotFoundError"})
+        raise AssertionError(f"Неожиданный запрос: {request.method} {request.url}")
+
+    client = _client(handler)
+    assert client.list_permissions("ses_1") == [
+        {
+            "id": "per_1",
+            "session_id": "ses_1",
+            "action": "shell",
+            "resources": ["git branch -D wr11"],
+            "message": "Нужно подтверждение",
+        }
+    ]
+    client.reply_permission("ses_1", "per_1", "once")
+    client.reply_permission("ses_1", "per_1", "reject")
+    assert seen == [
+        ("GET", "/api/session/ses_1/permission", None),
+        ("POST", "/api/session/ses_1/permission/per_1/reply", {"decision": "once"}),
+        ("POST", "/api/session/ses_1/permission/per_1/reply", {"decision": "reject"}),
+    ]
+
+    with pytest.raises(OpenCodeError) as exc_info:
+        client.reply_permission("ses_1", "per_gone", "once")
+    assert exc_info.value.code == "not_found"
+    assert "уже обработан" in exc_info.value.message
 
 
 def test_agents_and_models_normalization():
@@ -297,6 +403,10 @@ def test_stream_events_parses_sse_and_filters():
         '"assistantMessageID":"msg_1","ordinal":0,"delta":"при"}}\n\n'
         'data: {"id":"e2","type":"session.tool.called","data":{"sessionID":"ses_1"}}\n\n'
         'data: {"id":"e3","type":"session.execution.started","data":{"sessionID":"ses_1"}}\n\n'
+        'data: {"id":"e4","type":"permission.asked","data":{"id":"per_1","sessionID":"ses_1",'
+        '"action":"shell","resources":["echo ok"]}}\n\n'
+        'data: {"id":"e5","type":"permission.replied","data":{"sessionID":"ses_1",'
+        '"requestID":"per_1","reply":"once"}}\n\n'
         "data: not-json\n\n"
     )
 
@@ -313,8 +423,12 @@ def test_stream_events_parses_sse_and_filters():
         "heartbeat",
         "session.text.delta",
         "session.execution.started",
+        "permission.asked",
+        "permission.replied",
     ]
     assert events[1]["data"]["delta"] == "при"
+    assert events[3]["data"]["resources"] == ["echo ok"]
+    assert events[4]["data"]["reply"] == "once"
 
 
 def test_stream_events_auth_error():

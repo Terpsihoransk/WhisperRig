@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from dataclasses import replace
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import FAST_HASHER
+from whisperrig import app as app_module
 from whisperrig.app import create_app
 from whisperrig.config import OpenCodeInstance, settings_from_path
 from whisperrig.opencode import RELAY_EVENT_TYPES, OpenCodeError
@@ -23,6 +25,7 @@ class FakeOpenCode:
         agents: list[dict] | None = None,
         models: list[dict] | None = None,
         events: list[dict] | None = None,
+        permissions: dict[str, list[dict]] | None = None,
     ) -> None:
         self.port = port
         self.projects = projects or []
@@ -31,6 +34,7 @@ class FakeOpenCode:
         self.agents = agents or []
         self.models = models or []
         self.events = events or []
+        self.permissions = permissions or {}
         self.error: OpenCodeError | None = None
         self.stream_error: OpenCodeError | None = None
         self.calls: list[tuple[str, tuple, dict]] = []
@@ -81,10 +85,26 @@ class FakeOpenCode:
         self.sessions.insert(0, session)
         return dict(session)
 
-    def send_prompt(self, session_id: str, text: str):
+    def send_prompt(self, session_id: str, text: str, attachments=None):
         self._maybe_error()
-        self.calls.append(("send_prompt", (session_id, text), {}))
+        kwargs = {"attachments": attachments} if attachments else {}
+        self.calls.append(("send_prompt", (session_id, text), kwargs))
         self._session(session_id)
+
+    def list_permissions(self, session_id: str):
+        self._maybe_error()
+        self.calls.append(("list_permissions", (session_id,), {}))
+        self._session(session_id)
+        return [dict(item) for item in self.permissions.get(session_id, [])]
+
+    def reply_permission(self, session_id: str, request_id: str, decision: str):
+        self._maybe_error()
+        self.calls.append(("reply_permission", (session_id, request_id, decision), {}))
+        self._session(session_id)
+        pending = self.permissions.get(session_id, [])
+        if not any(item["id"] == request_id for item in pending):
+            raise OpenCodeError("not_found", "Запрос разрешения не найден или уже обработан")
+        self.permissions[session_id] = [item for item in pending if item["id"] != request_id]
 
     def interrupt_session(self, session_id: str) -> bool:
         self._maybe_error()
@@ -224,10 +244,12 @@ def test_opencode_endpoints_require_auth(settings, client):
         ("get", "/api/v1/opencode/agents"),
         ("get", "/api/v1/opencode/models"),
         ("get", "/api/v1/opencode/events"),
+        ("get", "/api/v1/opencode/sessions/ses_alice/permissions"),
         ("post", "/api/v1/opencode/sessions"),
         ("post", "/api/v1/opencode/sessions/ses_alice/prompt"),
         ("post", "/api/v1/opencode/sessions/ses_alice/interrupt"),
         ("post", "/api/v1/opencode/sessions/ses_alice/settings"),
+        ("post", "/api/v1/opencode/sessions/ses_alice/permissions/per_1/reply"),
     ]:
         response = client.request(method, path, json={})
         assert response.status_code == 401
@@ -455,6 +477,221 @@ def test_events_stream_reports_upstream_error(settings):
     assert "event: stream_error" in body
     assert "opencode_unavailable" not in body
     assert "unavailable" in body
+
+
+def test_prompt_attachments_are_validated_and_sent(settings, monkeypatch):
+    fake = _fake_alice()
+    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    payload_b64 = base64.b64encode(b"hello").decode()
+    with TestClient(app) as client:
+        csrf = _login(client)
+        headers = {"X-CSRF-Token": csrf}
+
+        sent = client.post(
+            "/api/v1/opencode/sessions/ses_alice/prompt",
+            json={
+                "text": "  Смотри  ",
+                "attachments": [
+                    {
+                        "name": "../../tmp/photo.TXT",
+                        "mime": "TEXT/PLAIN; charset=utf-8",
+                        "data": payload_b64,
+                    }
+                ],
+            },
+            headers=headers,
+        )
+        assert sent.status_code == 200
+        assert fake.calls[-1] == (
+            "send_prompt",
+            ("ses_alice", "Смотри"),
+            {"attachments": [{"name": "photo.TXT", "mime": "text/plain", "data": payload_b64}]},
+        )
+
+        only_attachment = client.post(
+            "/api/v1/opencode/sessions/ses_alice/prompt",
+            json={
+                "text": "   ",
+                "attachments": [{"name": "note.txt", "mime": "text/plain", "data": payload_b64}],
+            },
+            headers=headers,
+        )
+        assert only_attachment.status_code == 200
+        assert fake.calls[-1] == (
+            "send_prompt",
+            ("ses_alice", ""),
+            {"attachments": [{"name": "note.txt", "mime": "text/plain", "data": payload_b64}]},
+        )
+
+        no_csrf = client.post(
+            "/api/v1/opencode/sessions/ses_alice/prompt",
+            json={
+                "text": "x",
+                "attachments": [{"name": "note.txt", "mime": "text/plain", "data": payload_b64}],
+            },
+        )
+        assert no_csrf.status_code == 403
+
+        unsupported = client.post(
+            "/api/v1/opencode/sessions/ses_alice/prompt",
+            json={
+                "text": "x",
+                "attachments": [{"name": "run.sh", "mime": "application/x-sh", "data": payload_b64}],
+            },
+            headers=headers,
+        )
+        assert unsupported.status_code == 422
+        assert unsupported.json()["error"]["code"] == "validation_error"
+
+        bad_base64 = client.post(
+            "/api/v1/opencode/sessions/ses_alice/prompt",
+            json={
+                "text": "x",
+                "attachments": [{"name": "note.txt", "mime": "text/plain", "data": "!!!not-base64"}],
+            },
+            headers=headers,
+        )
+        assert bad_base64.status_code == 422
+
+        too_many = client.post(
+            "/api/v1/opencode/sessions/ses_alice/prompt",
+            json={
+                "text": "x",
+                "attachments": [
+                    {"name": f"f{i}.txt", "mime": "text/plain", "data": payload_b64} for i in range(6)
+                ],
+            },
+            headers=headers,
+        )
+        assert too_many.status_code == 422
+
+        empty_text = client.post(
+            "/api/v1/opencode/sessions/ses_alice/prompt",
+            json={"text": "   "},
+            headers=headers,
+        )
+        assert empty_text.status_code == 422
+
+        monkeypatch.setattr(app_module, "MAX_ATTACHMENT_BYTES", 4)
+        oversized = client.post(
+            "/api/v1/opencode/sessions/ses_alice/prompt",
+            json={
+                "text": "x",
+                "attachments": [{"name": "note.txt", "mime": "text/plain", "data": payload_b64}],
+            },
+            headers=headers,
+        )
+        assert oversized.status_code == 422
+        assert "больше" in oversized.json()["error"]["message"]
+
+
+def test_permissions_list_reply_and_errors(settings):
+    fake = _fake_alice()
+    fake.permissions["ses_alice"] = [
+        {
+            "id": "per_1",
+            "session_id": "ses_alice",
+            "action": "shell",
+            "resources": ["git branch -D x"],
+            "message": None,
+        },
+        {
+            "id": "per_2",
+            "session_id": "ses_alice",
+            "action": "read",
+            "resources": ["secret.key"],
+            "message": "Нужно чтение",
+        },
+    ]
+    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    with TestClient(app) as client:
+        csrf = _login(client)
+        headers = {"X-CSRF-Token": csrf}
+
+        listed = client.get("/api/v1/opencode/sessions/ses_alice/permissions")
+        assert listed.status_code == 200
+        assert [item["id"] for item in listed.json()["permissions"]] == ["per_1", "per_2"]
+        assert fake.calls[-1] == ("list_permissions", ("ses_alice",), {})
+
+        without_csrf = client.post(
+            "/api/v1/opencode/sessions/ses_alice/permissions/per_1/reply",
+            json={"decision": "allow"},
+        )
+        assert without_csrf.status_code == 403
+        assert without_csrf.json()["error"]["code"] == "csrf_failed"
+
+        allow = client.post(
+            "/api/v1/opencode/sessions/ses_alice/permissions/per_1/reply",
+            json={"decision": "allow"},
+            headers=headers,
+        )
+        assert allow.status_code == 200
+        assert allow.json() == {"ok": True, "decision": "allow"}
+        assert fake.calls[-1] == ("reply_permission", ("ses_alice", "per_1", "once"), {})
+
+        reject = client.post(
+            "/api/v1/opencode/sessions/ses_alice/permissions/per_2/reply",
+            json={"decision": "reject"},
+            headers=headers,
+        )
+        assert reject.status_code == 200
+        assert fake.calls[-1] == ("reply_permission", ("ses_alice", "per_2", "reject"), {})
+
+        already_gone = client.post(
+            "/api/v1/opencode/sessions/ses_alice/permissions/per_1/reply",
+            json={"decision": "reject"},
+            headers=headers,
+        )
+        assert already_gone.status_code == 404
+        assert already_gone.json()["error"]["code"] == "opencode_not_found"
+        assert "уже обработан" in already_gone.json()["error"]["message"]
+
+        bad_id = client.post(
+            "/api/v1/opencode/sessions/ses_alice/permissions/per!bad/reply",
+            json={"decision": "allow"},
+            headers=headers,
+        )
+        assert bad_id.status_code == 404
+        assert bad_id.json()["error"]["code"] == "opencode_not_found"
+
+        bad_decision = client.post(
+            "/api/v1/opencode/sessions/ses_alice/permissions/per_1/reply",
+            json={"decision": "always"},
+            headers=headers,
+        )
+        assert bad_decision.status_code == 422
+
+        foreign = client.get("/api/v1/opencode/sessions/ses_bob/permissions")
+        assert foreign.status_code == 404
+        assert foreign.json()["error"]["code"] == "opencode_not_found"
+
+
+def test_events_stream_forwards_permission_events(settings):
+    fake = _fake_alice()
+    fake.events = [
+        {
+            "type": "permission.asked",
+            "data": {
+                "id": "per_1",
+                "sessionID": "ses_alice",
+                "action": "shell",
+                "resources": ["echo ok"],
+            },
+        },
+        {
+            "type": "permission.replied",
+            "data": {"sessionID": "ses_alice", "requestID": "per_1", "reply": "once"},
+        },
+    ]
+    app = _app(settings, {"alice": fake, "bob": _fake_bob()})
+    with TestClient(app) as client:
+        _login(client)
+        response = client.get("/api/v1/opencode/events")
+        assert response.status_code == 200
+        body = response.text
+    assert "event: permission.asked" in body
+    assert '"action": "shell"' in body or '"action":"shell"' in body
+    assert "event: permission.replied" in body
 
 
 @pytest.mark.parametrize(

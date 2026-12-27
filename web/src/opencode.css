@@ -318,6 +318,17 @@
   background: color-mix(in oklab, var(--oc-error) 86%, var(--oc-ink));
 }
 
+.oc-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--oc-ink-2);
+}
+
+.oc-btn--ghost:hover {
+  background: var(--oc-panel-2);
+  color: var(--oc-ink);
+}
+
 .oc-btn--block {
   width: 100%;
 }
@@ -534,6 +545,93 @@
   justify-self: start;
   font-size: 12px;
   color: var(--oc-ink-3);
+}
+
+.oc-attach {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--oc-line-strong);
+  border-radius: 4px;
+  background: var(--oc-panel-2);
+  color: var(--oc-ink-2);
+  font-size: 12px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.oc-attach-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oc-attach__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--oc-line-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.oc-attach__remove:hover {
+  background: var(--oc-panel-3);
+}
+
+.oc-attach__remove:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.oc-perm {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--oc-warn);
+  border-radius: 8px;
+  background: var(--oc-warn-soft);
+}
+
+.oc-perm__title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--oc-ink);
+  overflow-wrap: anywhere;
+}
+
+.oc-perm__text {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--oc-ink);
+  overflow-wrap: anywhere;
+}
+
+.oc-perm__text code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--oc-panel-3);
+  font-family: var(--oc-font-mono);
+  font-size: 12px;
+}
+
+.oc-perm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .oc-composer {

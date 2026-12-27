@@ -28,6 +28,8 @@ RELAY_EVENT_TYPES = frozenset(
         "session.text.ended",
         "session.inbox.enqueued",
         "session.inbox.delivered",
+        "permission.asked",
+        "permission.replied",
     }
 )
 
@@ -76,6 +78,46 @@ def _normalize_session(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _attachment_size(data_b64: str) -> int:
+    padding = 2 if data_b64.endswith("==") else 1 if data_b64.endswith("=") else 0
+    return max(0, len(data_b64) * 3 // 4 - padding)
+
+
+def _normalize_attachments(raw_files: Any) -> list[dict[str, Any]]:
+    attachments: list[dict[str, Any]] = []
+    if not isinstance(raw_files, list):
+        return attachments
+    for item in raw_files:
+        if not isinstance(item, dict):
+            continue
+        data = item.get("data")
+        if not isinstance(data, str) or not data:
+            continue
+        attachments.append(
+            {
+                "name": str(item.get("name") or "файл"),
+                "mime": str(item.get("mime") or "application/octet-stream"),
+                "size": _attachment_size(data),
+            }
+        )
+    return attachments
+
+
+def _normalize_permission(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict) or not raw.get("id"):
+        return None
+    resources = raw.get("resources")
+    return {
+        "id": str(raw["id"]),
+        "session_id": str(raw.get("sessionID") or ""),
+        "action": str(raw.get("action") or ""),
+        "resources": [str(item) for item in resources if isinstance(item, str)]
+        if isinstance(resources, list)
+        else [],
+        "message": str(raw["message"]) if raw.get("message") else None,
+    }
+
+
 def _normalize_message(raw: Any) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
@@ -89,6 +131,7 @@ def _normalize_message(raw: Any) -> dict[str, Any] | None:
             "role": "user",
             "text": str(raw.get("text") or ""),
             "created": created,
+            "attachments": _normalize_attachments(raw.get("files")),
         }
     if message_type == "assistant":
         texts: list[str] = []
@@ -263,9 +306,43 @@ class OpenCodeClient:
             raise OpenCodeError("bad_response", "Некорректный ответ OpenCode")
         return _normalize_session(session)
 
-    def send_prompt(self, session_id: str, text: str) -> None:
+    def send_prompt(
+        self, session_id: str, text: str, attachments: list[dict[str, str]] | None = None
+    ) -> None:
         path = f"/api/session/{quote(session_id, safe='')}/prompt"
-        self._request("POST", path, json={"text": text})
+        payload: dict[str, Any] = {"text": text}
+        if attachments:
+            # API 2.6.7 принимает вложения как data: URL до 20 МБ на файл.
+            payload["files"] = [
+                {
+                    "uri": f"data:{item['mime']};base64,{item['data']}",
+                    "name": item["name"],
+                }
+                for item in attachments
+            ]
+        self._request("POST", path, json=payload)
+
+    def list_permissions(self, session_id: str) -> list[dict[str, Any]]:
+        path = f"/api/session/{quote(session_id, safe='')}/permission"
+        data = self._request("GET", path)
+        items = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise OpenCodeError("bad_response", "Некорректный ответ OpenCode")
+        permissions: list[dict[str, Any]] = []
+        for raw in items:
+            permission = _normalize_permission(raw)
+            if permission is not None:
+                permissions.append(permission)
+        return permissions
+
+    def reply_permission(self, session_id: str, request_id: str, decision: str) -> None:
+        path = f"/api/session/{quote(session_id, safe='')}/permission/{quote(request_id, safe='')}/reply"
+        try:
+            self._request("POST", path, json={"decision": decision})
+        except OpenCodeError as exc:
+            if exc.code == "not_found":
+                raise OpenCodeError("not_found", "Запрос разрешения не найден или уже обработан") from exc
+            raise
 
     def interrupt_session(self, session_id: str) -> bool:
         path = f"/api/session/{quote(session_id, safe='')}/interrupt"
