@@ -625,6 +625,9 @@ export function Dashboard({
       : wsState === 'connecting'
         ? 'подключение…'
         : 'поток прерван'
+  const serviceItems = dashboard?.services.items ?? []
+  const activeServices = serviceItems.filter((item) => item.active === true).length
+  const dockerSummary = dashboard?.docker.summary
   const liveClass =
     wsState === 'connected'
       ? 'live'
@@ -793,6 +796,18 @@ export function Dashboard({
                     <h1>Сервер</h1>
                     <p className="page-lede">{SECTION_LEDES.server}</p>
                   </div>
+                  {serviceItems.length > 0 && (
+                    <div className="page-head__metric">
+                      <p
+                        className="head-metric"
+                        aria-label={`${activeServices} из ${serviceItems.length} служб активны`}
+                      >
+                        {activeServices}
+                        <small>/{serviceItems.length}</small>
+                      </p>
+                      <p className="head-metric__cap">служб активно</p>
+                    </div>
+                  )}
                 </header>
                 <ServerPage
                   dashboard={dashboard}
@@ -808,6 +823,18 @@ export function Dashboard({
                     <h1>Docker</h1>
                     <p className="page-lede">{SECTION_LEDES.docker}</p>
                   </div>
+                  {dockerSummary && (
+                    <div className="page-head__metric">
+                      <p
+                        className="head-metric"
+                        aria-label={`${dockerSummary.running} из ${dockerSummary.total} контейнеров запущены`}
+                      >
+                        {dockerSummary.running}
+                        <small>/{dockerSummary.total}</small>
+                      </p>
+                      <p className="head-metric__cap">контейнеров запущено</p>
+                    </div>
+                  )}
                 </header>
                 <DockerPage />
               </>
