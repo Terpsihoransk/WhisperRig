@@ -103,6 +103,86 @@ function JobLogButton({
   )
 }
 
+function logTimestamp(log: DispatcherLog): number {
+  const time = new Date(log.modified_at).getTime()
+  return Number.isNaN(time) ? 0 : time
+}
+
+function Chronicle({
+  logs,
+  activeJobs,
+  onOpen,
+  busy,
+}: {
+  logs: DispatcherLog[]
+  activeJobs: DispatcherJobDetail[]
+  onOpen: (name: string) => void
+  busy: boolean
+}) {
+  const sorted = logs
+    .slice()
+    .sort((a, b) => logTimestamp(a) - logTimestamp(b))
+    .slice(-24)
+  const maxKb = Math.max(1, ...sorted.map((log) => Math.max(log.size_kb, 1)))
+  const activeKeys = new Set(
+    activeJobs.map((job) => `${job.issue ?? ''}:${job.role ?? ''}`),
+  )
+  return (
+    <section className="panel chronicle" aria-labelledby="dispatcher-chronicle-title">
+      <div className="panel__head">
+        <h2 className="panel__title" id="dispatcher-chronicle-title">
+          Хроника запусков
+        </h2>
+        <span className="panel__meta">
+          {sorted.length > 0
+            ? `последние ${sorted.length}${logs.length > sorted.length ? ` из ${logs.length}` : ''} · высота — размер лога`
+            : 'runs/*.log'}
+        </span>
+      </div>
+      {sorted.length === 0 ? (
+        <p className="muted">Логов запусков пока нет.</p>
+      ) : (
+        <>
+          <ol className="chronicle-bars" aria-label="Хроника последних запусков">
+            {sorted.map((log) => {
+              const time = logTimestamp(log)
+              const timeText =
+                time > 0
+                  ? new Date(time).toLocaleTimeString('ru-RU', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      timeZone: 'Asia/Novosibirsk',
+                    })
+                  : log.modified_at
+              const height = Math.max(10, Math.round((Math.max(log.size_kb, 1) / maxKb) * 100))
+              const label = `${timeText} · ${log.issue ?? 'без задачи'}${log.role ? ` · ${log.role}` : ''} · ${log.size_kb} КБ`
+              const isActive = activeKeys.has(`${log.issue ?? ''}:${log.role ?? ''}`)
+              return (
+                <li key={log.name} className="chronicle-bars__item">
+                  <button
+                    type="button"
+                    className={isActive ? 'chronicle-bar chronicle-bar--active' : 'chronicle-bar'}
+                    style={{ height: `${height}%` }}
+                    title={label}
+                    aria-label={`Открыть лог: ${label}`}
+                    onClick={() => onOpen(log.name)}
+                    disabled={busy}
+                  >
+                    <span className="chronicle-bar__label">{log.issue ?? '—'}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
+          <p className="muted small">
+            Нажмите на столбец, чтобы открыть лог запуска в выдвижной панели.
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
 export function DispatcherPage({
   lede = DISPATCHER_LEDE,
   initialLog = null,
@@ -294,13 +374,34 @@ export function DispatcherPage({
       <SectionHero
         title="Диспетчер"
         lede={lede}
+        fact={
+          status ? (
+            activeJobs.length > 0 ? (
+              <>
+                <QuietStatus tone="ok">Идёт запуск</QuietStatus>
+                <span>
+                  <strong>{textOr(activeJobs[0].issue)}</strong> · {textOr(activeJobs[0].role)} ·{' '}
+                  {textOr(activeJobs[0].project)}
+                  {activeJobs.length > 1 ? ` · ещё ${activeJobs.length - 1}` : ''}
+                </span>
+              </>
+            ) : (
+              <span className="muted">Сейчас активных задач нет</span>
+            )
+          ) : undefined
+        }
         meta={status ? `обновлено в ${formatTime(status.generated_at)}` : undefined}
         metric={
           status
             ? {
-                value: activeJobs.length,
+                value: (
+                  <>
+                    {activeJobs.length}
+                    <small>/{Math.max(3, activeJobs.length)}</small>
+                  </>
+                ),
                 label: 'агентов в работе',
-                ariaLabel: `Агентов в работе: ${activeJobs.length}`,
+                ariaLabel: `Агентов в работе: ${activeJobs.length} из ${Math.max(3, activeJobs.length)}`,
               }
             : undefined
         }
@@ -344,6 +445,13 @@ export function DispatcherPage({
         </section>
       ) : status ? (
         <>
+          <Chronicle
+            logs={status.logs}
+            activeJobs={activeJobs}
+            onOpen={(name) => loadLog(name, logLineCount)}
+            busy={busy}
+          />
+
           <section className="panel" aria-labelledby="dispatcher-pulse-title">
             <div className="panel__head">
               <h2 className="panel__title" id="dispatcher-pulse-title">
@@ -381,13 +489,9 @@ export function DispatcherPage({
               <Metric label="Агентов в работе" value={String(activeJobs.length)} />
             </div>
             {status.warnings.length > 0 && (
-              <ul className="problem-list" role="status">
-                {status.warnings.map((item, index) => (
-                  <li key={index} className="problem problem-warning">
-                    {item}
-                  </li>
-                ))}
-              </ul>
+              <p className="dispatcher-warning" role="status">
+                Предупреждения: {status.warnings.join('; ')}
+              </p>
             )}
             <DangerZone
               title="Служба"

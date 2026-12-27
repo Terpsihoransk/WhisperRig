@@ -1964,3 +1964,88 @@ button.small-button.btn {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* --- WR-76: хроника запусков и текущая задача в hero «Диспетчера» --- */
+.chronicle-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+  min-height: 170px;
+  margin: 0;
+  padding: var(--space-8) 0 0;
+  border-bottom: 1px solid var(--line-soft);
+  list-style: none;
+}
+
+.chronicle-bars__item {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  min-width: 0;
+  height: 150px;
+}
+
+.chronicle-bar {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  min-height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs) var(--r-xs) 0 0;
+  background: var(--panel-3);
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.chronicle-bar:hover,
+.chronicle-bar:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.chronicle-bar--active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.chronicle-bar__label {
+  max-width: 100%;
+  padding: 0 2px var(--space-4);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.dispatcher-warning {
+  margin: 0;
+  padding: var(--space-8) 0;
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--text-12);
+  line-height: 1.45;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .chronicle-bars {
+    gap: var(--space-2);
+    min-height: 130px;
+  }
+
+  .chronicle-bars__item {
+    height: 110px;
+  }
+
+  .chronicle-bar__label {
+    display: none;
+  }
+}
