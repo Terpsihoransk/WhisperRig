@@ -53,7 +53,7 @@ import ru.whisperrig.audio.AndroidJarvisRecorder
 import ru.whisperrig.data.NotificationSection
 import ru.whisperrig.notifications.DeepLinkRequest
 
-private object Routes {
+internal object Routes {
     const val SPLASH = "splash"
     const val LOGIN = "login"
     const val DASHBOARD = "dashboard"
@@ -70,29 +70,34 @@ private object Routes {
     val shellRoutes = setOf(
         DASHBOARD, SERVER, DOCKER, DISPATCHER, YOUTRACK, OPENCODE, JARVIS, MORE, SETTINGS, NOTIFICATIONS,
     )
-    val mainTabs = setOf(DASHBOARD, SERVER, DISPATCHER, MORE)
+    val mainTabs = setOf(DASHBOARD, YOUTRACK, OPENCODE, SERVER, MORE)
 }
 
-private data class NavItem(val route: String, val labelRes: Int, val icon: ImageVector)
+internal data class NavItem(val route: String, val labelRes: Int, val icon: ImageVector)
 
-private val bottomItems = listOf(
+internal val bottomItems = listOf(
     NavItem(Routes.DASHBOARD, R.string.nav_dashboard, Icons.Filled.Home),
+    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.Filled.Check),
+    NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.Filled.Edit),
     NavItem(Routes.SERVER, R.string.nav_server, Icons.Filled.Build),
-    NavItem(Routes.DISPATCHER, R.string.nav_dispatcher, Icons.AutoMirrored.Filled.List),
     NavItem(Routes.MORE, R.string.nav_more, Icons.Filled.MoreVert),
 )
 
-private val railItems = listOf(
+internal val railItems = listOf(
     NavItem(Routes.DASHBOARD, R.string.nav_dashboard, Icons.Filled.Home),
+    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.Filled.Check),
+    NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.Filled.Edit),
     NavItem(Routes.SERVER, R.string.nav_server, Icons.Filled.Build),
     NavItem(Routes.DOCKER, R.string.nav_docker, Icons.Filled.Menu),
     NavItem(Routes.DISPATCHER, R.string.nav_dispatcher, Icons.AutoMirrored.Filled.List),
-    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.Filled.Check),
-    NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.Filled.Edit),
     NavItem(Routes.JARVIS, R.string.nav_jarvis, JarvisMicIcon),
     NavItem(Routes.NOTIFICATIONS, R.string.nav_notifications, Icons.Filled.Notifications),
     NavItem(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings),
 )
+
+/** Активный пункт нижнего меню: разделы не из меню (например, «Диспетчер») относятся к «Ещё». */
+internal fun bottomBarActiveRoute(currentRoute: String): String =
+    if (bottomItems.any { it.route == currentRoute }) currentRoute else Routes.MORE
 
 @Composable
 fun WhisperRigRoot(container: AppContainer) {
@@ -222,10 +227,7 @@ fun WhisperRigRoot(container: AppContainer) {
 
 @Composable
 private fun AppBottomBar(currentRoute: String, onNavigate: (String) -> Unit) {
-    val activeRoute = when (currentRoute) {
-        Routes.DASHBOARD, Routes.SERVER, Routes.DISPATCHER, Routes.MORE -> currentRoute
-        else -> Routes.MORE
-    }
+    val activeRoute = bottomBarActiveRoute(currentRoute)
     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         bottomItems.forEach { item ->
             NavigationBarItem(
@@ -559,6 +561,7 @@ private fun AppNavHost(
             MoreScreen(
                 onOpenYouTrack = { navController.navigate(Routes.YOUTRACK) { launchSingleTop = true } },
                 onOpenOpenCode = { navController.navigate(Routes.OPENCODE) { launchSingleTop = true } },
+                onOpenDispatcher = { navController.navigate(Routes.DISPATCHER) { launchSingleTop = true } },
                 onOpenJarvis = { navController.navigate(Routes.JARVIS) { launchSingleTop = true } },
                 onOpenDocker = { navController.navigate(Routes.DOCKER) { launchSingleTop = true } },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
