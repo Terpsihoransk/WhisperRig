@@ -3,6 +3,7 @@ import type { DragEvent, FormEvent } from 'react'
 import { ApiError } from './api'
 import {
   addIssueComment,
+  addIssueTag,
   createIssue,
   fetchBoardIssues,
   fetchBoards,
@@ -10,10 +11,12 @@ import {
   fetchMyIssues,
   fetchProjectUsers,
   fetchYtMe,
+  fetchYtTags,
+  removeIssueTag,
   searchIssues,
   updateIssue,
 } from './youtrack'
-import type { YtBoard, YtColumn, YtIssue, YtIssueUpdate, YtUser } from './youtrack'
+import type { YtBoard, YtColumn, YtIssue, YtIssueUpdate, YtTag, YtUser } from './youtrack'
 import './youtrack.css'
 
 type Mode = 'board' | 'my' | 'search'
@@ -122,6 +125,10 @@ export function YouTrackPage({
     assignee_id: '',
   })
   const [commentText, setCommentText] = useState('')
+  const [allTags, setAllTags] = useState<YtTag[]>([])
+  const [tagsLoading, setTagsLoading] = useState(false)
+  const [tagsError, setTagsError] = useState('')
+  const [tagToAdd, setTagToAdd] = useState('')
 
   const [createOpen, setCreateOpen] = useState(false)
   const [createForm, setCreateForm] = useState<CreateForm>({
@@ -159,6 +166,19 @@ export function YouTrackPage({
     [onUnauthorized],
   )
 
+  const loadTags = useCallback(async () => {
+    setTagsLoading(true)
+    try {
+      const data = await fetchYtTags()
+      setAllTags(data)
+      setTagsError('')
+    } catch (err) {
+      fail(err, 'Не удалось загрузить теги YouTrack', setTagsError)
+    } finally {
+      setTagsLoading(false)
+    }
+  }, [fail])
+
   const closeDetail = useCallback(() => {
     detailRequest.current += 1
     dirtyRef.current = false
@@ -167,6 +187,7 @@ export function YouTrackPage({
     setDetailError('')
     setDetailLoading(false)
     setCommentText('')
+    setTagToAdd('')
     setActionError('')
     const target = lastFocusRef.current
     lastFocusRef.current = null
@@ -423,6 +444,12 @@ export function YouTrackPage({
   }, [createOpen, createForm.project_id, fail])
 
   useEffect(() => {
+    // Список тегов YouTrack загружается один раз при открытии раздела.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadTags()
+  }, [loadTags])
+
+  useEffect(() => {
     if (!selectedId && !createOpen) {
       return
     }
@@ -599,6 +626,7 @@ export function YouTrackPage({
     setDetailError('')
     setDetailLoading(true)
     setCommentText('')
+    setTagToAdd('')
     setActionError('')
   }
 
@@ -705,6 +733,41 @@ export function YouTrackPage({
       void loadDetail(detail.id_readable, true)
     } catch (err) {
       fail(err, 'Не удалось отправить комментарий', setActionError)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function addTagToDetail() {
+    if (!detail || busy || !tagToAdd) {
+      return
+    }
+    setBusy(true)
+    setActionError('')
+    try {
+      const updated = await addIssueTag(detail.id_readable, tagToAdd)
+      applyIssueUpdate(updated)
+      setTagToAdd('')
+      await refreshAfterAction()
+    } catch (err) {
+      fail(err, 'Не удалось добавить тег', setActionError)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removeTagFromDetail(tagId: string) {
+    if (!detail || busy) {
+      return
+    }
+    setBusy(true)
+    setActionError('')
+    try {
+      const updated = await removeIssueTag(detail.id_readable, tagId)
+      applyIssueUpdate(updated)
+      await refreshAfterAction()
+    } catch (err) {
+      fail(err, 'Не удалось убрать тег', setActionError)
     } finally {
       setBusy(false)
     }
@@ -834,6 +897,9 @@ export function YouTrackPage({
   if (detail?.assignee && !assigneeOptions.some((user) => user.id === detail.assignee?.id)) {
     assigneeOptions.push(detail.assignee)
   }
+
+  const detailTagIds = new Set((detail?.tags ?? []).map((tag) => tag.id))
+  const availableTags = allTags.filter((tag) => !detailTagIds.has(tag.id))
 
   const visibleCount =
     mode === 'board' ? issues.length : mode === 'my' ? myIssues.length : searchResults.length
@@ -1234,6 +1300,72 @@ export function YouTrackPage({
                       placeholder="Описание задачи"
                     />
                   </label>
+                  <div className="yt-field yt-field--wide">
+                    <span className="yt-field__label">Теги</span>
+                    {(detail.tags?.length ?? 0) > 0 ? (
+                      <ul className="yt-tag-list">
+                        {detail.tags?.map((tag) => (
+                          <li key={tag.id} className="yt-tag">
+                            <span>{tag.name}</span>
+                            <button
+                              type="button"
+                              className="yt-tag__remove"
+                              onClick={() => void removeTagFromDetail(tag.id)}
+                              disabled={busy}
+                              aria-label={`Убрать тег ${tag.name}`}
+                              title={`Убрать тег ${tag.name}`}
+                            >
+                              ×
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="yt-muted">Тегов нет.</p>
+                    )}
+                    <div className="yt-tag-add">
+                      <select
+                        value={tagToAdd}
+                        onChange={(event) => setTagToAdd(event.target.value)}
+                        disabled={busy || tagsLoading}
+                        aria-label="Тег для добавления"
+                      >
+                        <option value="">
+                          {tagsLoading
+                            ? 'Загрузка тегов…'
+                            : availableTags.length > 0
+                              ? 'Выберите тег'
+                              : 'Все теги добавлены'}
+                        </option>
+                        {availableTags.map((tag) => (
+                          <option key={tag.id} value={tag.id}>
+                            {tag.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="yt-btn"
+                        onClick={() => void addTagToDetail()}
+                        disabled={busy || tagsLoading || !tagToAdd}
+                      >
+                        Добавить тег
+                      </button>
+                    </div>
+                    {tagsError && (
+                      <p className="yt-field__hint yt-tag-error">
+                        {tagsError}{' '}
+                        <button
+                          type="button"
+                          className="yt-btn yt-btn--small"
+                          onClick={() => void loadTags()}
+                          disabled={tagsLoading}
+                        >
+                          Повторить
+                        </button>
+                      </p>
+                    )}
+                  </div>
                   <div className="yt-task-actions yt-field--wide">
                     <button type="submit" className="yt-btn yt-btn--primary" disabled={busy}>
                       Сохранить изменения

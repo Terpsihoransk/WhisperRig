@@ -197,6 +197,10 @@ class YouTrackCommentRequest(BaseModel):
     text: str = Field(min_length=1, max_length=10000)
 
 
+class YouTrackTagRequest(BaseModel):
+    tag_id: str = Field(min_length=1, max_length=64)
+
+
 class YouTrackIssueCreateRequest(BaseModel):
     project_id: str = Field(min_length=1, max_length=64)
     summary: str = Field(min_length=1, max_length=255)
@@ -1428,6 +1432,11 @@ def create_app(
         except YouTrackError as exc:
             raise _youtrack_api_error(exc) from exc
 
+    @app.get("/api/v1/youtrack/tags")
+    def youtrack_tags(ctx: AuthDep) -> dict[str, Any]:
+        client = _youtrack_client(ctx)
+        return {"tags": _yt(client.list_tags)}
+
     @app.get("/api/v1/youtrack/boards")
     def youtrack_boards(ctx: AuthDep) -> dict[str, Any]:
         client = _youtrack_client(ctx)
@@ -1482,6 +1491,36 @@ def create_app(
             raise ApiError(422, "validation_error", "Комментарий не может быть пустым")
         client = _youtrack_client(ctx)
         return {"comment": _yt(lambda: client.add_comment(issue_id, text))}
+
+    @app.post("/api/v1/youtrack/issues/{issue_id}/tags")
+    def youtrack_add_tag(
+        issue_id: str,
+        payload: YouTrackTagRequest,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        tag_id = payload.tag_id.strip()
+        if not tag_id:
+            raise ApiError(422, "validation_error", "Нужно указать тег")
+        client = _youtrack_client(ctx)
+        issue = _yt(lambda: client.add_issue_tag(issue_id, tag_id))
+        return {"issue": issue}
+
+    @app.delete("/api/v1/youtrack/issues/{issue_id}/tags/{tag_id}")
+    def youtrack_remove_tag(
+        issue_id: str,
+        tag_id: str,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        cleaned = tag_id.strip()
+        if not cleaned:
+            raise ApiError(422, "validation_error", "Нужно указать тег")
+        client = _youtrack_client(ctx)
+        issue = _yt(lambda: client.remove_issue_tag(issue_id, cleaned))
+        return {"issue": issue}
 
     @app.post("/api/v1/youtrack/issues", status_code=201)
     def youtrack_create_issue(
