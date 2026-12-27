@@ -10,6 +10,13 @@ interface NotificationStore {
     fun clearCursor()
     fun isServiceEnabled(): Boolean
     fun setServiceEnabled(enabled: Boolean)
+
+    /** Атомарно проверяет дубль и отмечает событие доставленным: показ не повторится из двух соединений. */
+    fun claimDelivery(id: Long): Boolean = synchronized(this) {
+        if (isDuplicate(id)) return false
+        markDelivered(id)
+        true
+    }
 }
 
 class SharedPrefsNotificationStore(context: Context) : NotificationStore {

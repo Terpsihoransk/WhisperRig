@@ -19,8 +19,11 @@ import ru.whisperrig.data.DashboardData
 import ru.whisperrig.data.DashboardEvent
 import ru.whisperrig.data.DashboardRepository
 import ru.whisperrig.data.NetworkException
+import ru.whisperrig.data.NotificationItem
+import ru.whisperrig.data.NotificationStore
 import ru.whisperrig.data.UnauthorizedException
 import ru.whisperrig.data.UserDto
+import ru.whisperrig.notifications.NotificationDelivery
 import ru.whisperrig.sampleDashboard
 
 private class FakeAuth : AuthRepository {
@@ -65,6 +68,34 @@ private class FakeDashboardRepository : DashboardRepository {
     override fun stream(): Flow<DashboardEvent> = events.onStart { streamCollections += 1 }
 }
 
+private class InMemoryNotificationStore : NotificationStore {
+    var last: Long? = null
+    val recent = mutableSetOf<Long>()
+
+    override fun lastEventId(): Long? = last
+    override fun isDuplicate(id: Long): Boolean = (last != null && id <= last!!) || id in recent
+    override fun markDelivered(id: Long) {
+        recent += id
+        if (last == null || id > last!!) last = id
+    }
+    override fun clearCursor() {
+        last = null
+        recent.clear()
+    }
+    override fun isServiceEnabled(): Boolean = true
+    override fun setServiceEnabled(enabled: Boolean) = Unit
+}
+
+private class ClaimingDelivery(private val store: NotificationStore) : NotificationDelivery {
+    val shown = mutableListOf<NotificationItem>()
+
+    override fun deliver(item: NotificationItem): Boolean {
+        if (!store.claimDelivery(item.id)) return false
+        shown += item
+        return true
+    }
+}
+
 class DashboardViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
@@ -102,6 +133,22 @@ class DashboardViewModelTest {
         repository.events.tryEmit(DashboardEvent.Snapshot(third))
         assertEquals(third, vm.state.value.data)
         assertEquals(ConnectionState.Online, vm.state.value.connection)
+    }
+
+    @Test
+    fun `notification event from dashboard connection is delivered and not duplicated`() {
+        val store = InMemoryNotificationStore()
+        val delivery = ClaimingDelivery(store)
+        val vm = DashboardViewModel(repository, auth, delivery)
+        vm.start()
+        val item = NotificationItem(id = 42, category = "service", title = "Сервис недоступен")
+
+        repository.events.tryEmit(DashboardEvent.Notification(item))
+        repository.events.tryEmit(DashboardEvent.Notification(item))
+
+        assertEquals(listOf(item), delivery.shown)
+        assertTrue(store.isDuplicate(item.id))
+        assertEquals(42L, store.lastEventId())
     }
 
     @Test

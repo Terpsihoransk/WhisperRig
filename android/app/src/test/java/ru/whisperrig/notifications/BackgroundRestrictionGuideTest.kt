@@ -20,6 +20,7 @@ class BackgroundRestrictionGuideTest {
     @Test
     fun `detects lenovo and falls back to generic`() {
         assertEquals(BackgroundRestrictionGuide.LENOVO, backgroundGuideFor("Lenovo"))
+        assertEquals(BackgroundRestrictionGuide.GENERIC, backgroundGuideFor("motorola"))
         assertEquals(BackgroundRestrictionGuide.GENERIC, backgroundGuideFor("Google"))
         assertEquals(BackgroundRestrictionGuide.GENERIC, backgroundGuideFor(null))
         assertEquals(BackgroundRestrictionGuide.GENERIC, backgroundGuideFor(""))

@@ -310,7 +310,11 @@ private fun AppNavHost(
             val loggedIn = session as? AppSessionState.LoggedIn ?: return@composable
             val dashboardViewModel: DashboardViewModel = viewModel(
                 factory = SimpleViewModelFactory {
-                    DashboardViewModel(container.dashboardRepository, container.authRepository)
+                    DashboardViewModel(
+                        container.dashboardRepository,
+                        container.authRepository,
+                        container.notificationDelivery,
+                    )
                 },
             )
             val state by dashboardViewModel.state.collectAsStateWithLifecycle()

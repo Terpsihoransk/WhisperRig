@@ -14,6 +14,7 @@ import ru.whisperrig.data.DashboardEvent
 import ru.whisperrig.data.DashboardRepository
 import ru.whisperrig.data.NetworkException
 import ru.whisperrig.data.UnauthorizedException
+import ru.whisperrig.notifications.NotificationDelivery
 
 enum class ConnectionState { Connecting, Online, Reconnecting }
 
@@ -35,6 +36,7 @@ data class DashboardUiState(
 class DashboardViewModel(
     private val repository: DashboardRepository,
     private val auth: AuthRepository,
+    private val notificationDelivery: NotificationDelivery = NotificationDelivery { false },
 ) : ViewModel() {
     private val _state = MutableStateFlow(DashboardUiState())
     val state: StateFlow<DashboardUiState> = _state
@@ -123,6 +125,7 @@ class DashboardViewModel(
                     is DashboardEvent.UpdateError -> _state.update {
                         it.copy(error = DashboardError.Server(event.message))
                     }
+                    is DashboardEvent.Notification -> notificationDelivery.deliver(event.item)
                     DashboardEvent.Unauthorized -> endSession()
                 }
             }

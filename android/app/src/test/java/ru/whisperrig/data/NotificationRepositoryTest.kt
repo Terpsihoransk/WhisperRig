@@ -227,6 +227,37 @@ class NotificationRepositoryTest {
     }
 
     @Test
+    fun `stream resets backoff after invalid cursor`() = runTest {
+        store.last = 42L
+        transport.streams += { flow { throw NetworkException("timeout") } }
+        transport.streams += { flow { throw InvalidCursorException() } }
+        transport.streams += { flow { awaitCancellation() } }
+        val repository = DefaultNotificationRepository(
+            transport,
+            auth,
+            store,
+            backoffMillis = listOf(1_000L, 2_000L),
+        )
+        val job = backgroundScope.launch { repository.stream().collect {} }
+
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(2, transport.calls.size)
+        assertNull(store.lastEventId())
+
+        advanceTimeBy(999)
+        runCurrent()
+        assertEquals(2, transport.calls.size)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(3, transport.calls.size)
+
+        job.cancel()
+    }
+
+    @Test
     fun `stream stops on unauthorized and does not reconnect`() = runTest {
         transport.streams += { flow { throw UnauthorizedException() } }
         val repository = DefaultNotificationRepository(transport, auth, store, backoffMillis = listOf(1_000L))

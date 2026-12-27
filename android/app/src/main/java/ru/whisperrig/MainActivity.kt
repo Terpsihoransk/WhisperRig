@@ -34,7 +34,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // После возврата в приложение поднимаем сервис, если его остановила система.
-        if (container.sessionPrefs.loadUsername() != null) {
+        // При холодном старте сессию восстанавливает AppViewModel и сам запускает сервис.
+        if (!container.authRepository.currentToken().isNullOrBlank()) {
             container.notificationController.ensureStarted()
         }
     }

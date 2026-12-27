@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonObject
 sealed interface DashboardMessage {
     data class Snapshot(val data: DashboardData) : DashboardMessage
     data class ServerError(val message: String) : DashboardMessage
+    data class Notification(val item: NotificationItem) : DashboardMessage
     data object Heartbeat : DashboardMessage
 }
 
@@ -108,6 +109,12 @@ class KtorDashboardTransport(
             "error" -> {
                 val message = payload.stringOrNull("message") ?: "Не удалось собрать данные дашборда"
                 emit(DashboardMessage.ServerError(message))
+            }
+            "notification" -> {
+                val parsed = parseNotificationFrame(text, json)
+                if (parsed is ParsedNotificationFrame.Event) {
+                    emit(DashboardMessage.Notification(parsed.item))
+                }
             }
             else -> Unit
         }
