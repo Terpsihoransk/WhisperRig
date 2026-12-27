@@ -172,6 +172,32 @@ def test_services_parse_states_and_failure(tmp_path):
     assert all(item["state"] is None and item["error"] for item in failed["items"])
 
 
+def test_services_deactivating_reports_remaining_processes(tmp_path):
+    def fake_run(args: Any, timeout: float = 2.0) -> CommandResult:
+        if args[:3] == ["systemctl", "--user", "is-active"]:
+            return CommandResult(
+                0,
+                "deactivating\ndeactivating\nactive\nactive\nactive\nactive\n",
+                "",
+            )
+        if args[:3] == ["systemctl", "--user", "show"]:
+            if args[3] == "youtrack-dispatcher.service":
+                return CommandResult(0, "MainPID=0\nTasksCurrent=3\n", "")
+            if args[3] == "jarvis-voice.service":
+                return CommandResult(0, "MainPID=1234\nTasksCurrent=5\n", "")
+        raise AssertionError(args)
+
+    inspector = SystemInspector(InspectorSources(proc_root=tmp_path, sys_root=tmp_path, run_command=fake_run))
+    result = inspector.services()
+    items = {item["unit"]: item for item in result["items"]}
+    assert items["youtrack-dispatcher"]["state"] == "deactivating"
+    assert items["youtrack-dispatcher"]["main_pid"] == 0
+    assert items["youtrack-dispatcher"]["remaining_processes"] == 3
+    assert items["jarvis-voice"]["main_pid"] == 1234
+    assert items["jarvis-voice"]["remaining_processes"] is None
+    assert items["opencode-server"]["remaining_processes"] is None
+
+
 def test_docker_parse_health_and_errors(tmp_path):
     output = (
         "youtrack|running|Up 3 hours\n"

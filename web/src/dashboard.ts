@@ -67,6 +67,8 @@ export type DashboardData = {
       state: string | null
       active: boolean | null
       error: string | null
+      main_pid?: number | null
+      remaining_processes?: number | null
     }>
   }
   checks: {
@@ -156,6 +158,7 @@ export type DashboardData = {
         state: string | null
         active: boolean | null
         error: string | null
+        remaining_processes?: number | null
       }>
     }
     youtrack: {
@@ -195,7 +198,13 @@ const DOCKER_STATES: Record<string, string> = {
   dead: 'остановлен',
 }
 
-export function serviceStateText(state: string | null | undefined): string {
+export function serviceStateText(
+  state: string | null | undefined,
+  remainingProcesses?: number | null,
+): string {
+  if (state === 'deactivating' && remainingProcesses && remainingProcesses > 0) {
+    return `основной процесс остановлен, осталось процессов: ${remainingProcesses}`
+  }
   if (!state) {
     return '—'
   }
@@ -946,7 +955,7 @@ export function entitySummaries(
       ? `${extras.opencodeSessionsBusy} из ${extras.opencodeSessionsTotal}`
       : 'нет данных'
   const instanceTexts = opencodeSection.instances.map(
-    (item) => `${item.user}: ${item.error ?? serviceStateText(item.state)}`,
+    (item) => `${item.user}: ${item.error ?? serviceStateText(item.state, item.remaining_processes)}`,
   )
   const opencodeMetaParts = [`активных сессий: ${sessionsText}`]
   if (extras.opencodeSessionsError) {

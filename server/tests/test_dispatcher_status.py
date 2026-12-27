@@ -24,11 +24,13 @@ class FakeRunner:
         status_result: CommandResult | Exception | None = None,
         systemctl_state: str | None = "active",
         systemctl_error: Exception | None = None,
+        show_output: str | None = None,
     ) -> None:
         self.status_payload = status_payload
         self.status_result = status_result
         self.systemctl_state = systemctl_state
         self.systemctl_error = systemctl_error
+        self.show_output = show_output
         self.calls: list[tuple[list[str], float]] = []
 
     def __call__(self, args: list[str], timeout: float = 2.0) -> CommandResult:
@@ -36,6 +38,8 @@ class FakeRunner:
         if args and args[0] == "systemctl":
             if self.systemctl_error is not None:
                 raise self.systemctl_error
+            if len(args) >= 4 and args[1:3] == ["--user", "show"]:
+                return CommandResult(0, self.show_output or "", "")
             if self.systemctl_state is None:
                 return CommandResult(1, "", "failed")
             return CommandResult(0, self.systemctl_state + "\n", "")
@@ -199,6 +203,7 @@ def test_status_combines_files_processes_projects_and_errors(tmp_path):
         "state": "active",
         "active": True,
         "main_pid": "444954",
+        "remaining_processes": None,
     }
     assert data["started_at"] == 1798300000000
     assert data["last_poll_at"] == 1798305397724
@@ -371,6 +376,19 @@ def test_status_falls_back_to_state_last_job_and_process_without_status_update(t
     assert job["log_name"] is None
     assert data["last_job"]["issue"] == "WR-2"
     assert data["last_job"]["log_name"] == "20261227-014807-WR-4-docs.log"
+
+
+def test_status_deactivating_reports_remaining_processes(tmp_path):
+    runner = FakeRunner(
+        status_payload={"service": {"active": "deactivating", "main_pid": "0"}},
+        show_output="MainPID=0\nTasksCurrent=4\n",
+    )
+    service, _paths = _service(tmp_path, runner)
+    data = service.status()
+    assert data["service"]["state"] == "deactivating"
+    assert data["service"]["active"] is False
+    assert data["service"]["main_pid"] is None
+    assert data["service"]["remaining_processes"] == 4
 
 
 def test_status_missing_status_script_and_files_report_warnings(tmp_path):

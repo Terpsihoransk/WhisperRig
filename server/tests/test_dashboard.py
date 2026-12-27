@@ -219,6 +219,21 @@ def test_dashboard_healthy_snapshot():
     assert data["backups"]["whisperrig"]["latest_file"].endswith(".db")
 
 
+def test_dashboard_deactivating_with_remaining_processes():
+    inspector = FakeInspector()
+    for item in inspector.data["services"]["items"]:
+        if item["unit"] == "youtrack-dispatcher":
+            item.update({"state": "deactivating", "active": False, "remaining_processes": 3})
+    data = DashboardService(inspector).snapshot()
+    dispatcher = data["sections"]["dispatcher"]
+    assert "основной процесс остановлен, осталось процессов: 3" in dispatcher["summary"]
+    assert "осталось процессов: 3" in (dispatcher["error"] or "")
+    assert any(
+        "основной процесс остановлен, осталось процессов: 3" in item["text"]
+        for item in data["problems"]["items"]
+    )
+
+
 def test_dashboard_sections_and_problems_on_failures():
     data = _healthy_data()
     data["metrics"] = {"errors": ["Не удалось прочитать /proc/loadavg"]}

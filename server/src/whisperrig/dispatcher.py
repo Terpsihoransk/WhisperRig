@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .inspector import CommandResult, now_iso, run_command
+from .inspector import CommandResult, now_iso, run_command, service_deactivation_details
 
 logger = logging.getLogger(__name__)
 
@@ -235,12 +235,22 @@ class DispatcherService:
                 warnings.append("Не удалось проверить сервис диспетчера")
             else:
                 state = _clean_text(result.stdout, 40)
+        remaining_processes: int | None = None
+        if state == "deactivating":
+            main_pid_value, remaining_processes = service_deactivation_details(
+                DISPATCHER_UNIT, self.sources.run_command
+            )
+            if main_pid_value is not None:
+                main_pid = str(main_pid_value) if main_pid_value > 0 else None
+        elif main_pid == "0":
+            main_pid = None
         return {
             "unit": DISPATCHER_UNIT,
             "label": DISPATCHER_LABEL,
             "state": state,
             "active": state == "active",
             "main_pid": main_pid,
+            "remaining_processes": remaining_processes,
         }
 
     def _log_meta(self, path: Path) -> dict[str, Any] | None:
@@ -357,8 +367,8 @@ class DispatcherService:
                 "Не удалось прочитать лог запуска",
                 "log_unavailable",
             ) from exc
-        lines = [strip_magic_context(line) for line in tail]
-        return {"name": name, "lines": lines, "error": None, "size_bytes": size}
+        cleaned_lines = [strip_magic_context(line) for line in tail]
+        return {"name": name, "lines": cleaned_lines, "error": None, "size_bytes": size}
 
     def _normalize_job(self, raw: dict[str, Any], *, last: bool = False) -> dict[str, Any] | None:
         issue = _clean_text(raw.get("issue"), 64)
