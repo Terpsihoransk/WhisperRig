@@ -90,7 +90,7 @@ def _healthy_data() -> dict[str, Any]:
             "status": "ok",
             "latest_file": "spending_tracker-2026-12-25.dump",
             "age_seconds": 86400,
-            "checked_path": "/mnt/router-backup/pg",
+            "checked_path": "/mnt/router-backup/backup-server/pg",
             "detail": "1 дн назад",
         },
         "opencode_go": {
@@ -214,7 +214,7 @@ def test_dashboard_sections_and_problems_on_failures():
         "status": "warning",
         "latest_file": "spending_tracker-2026-12-22.dump",
         "age_seconds": 5 * 86400,
-        "checked_path": "/mnt/router-backup/pg",
+        "checked_path": "/mnt/router-backup/backup-server/pg",
         "detail": "5 дн назад",
     }
     data["opencode_go"]["meters"] = [

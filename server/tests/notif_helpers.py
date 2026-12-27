@@ -46,7 +46,7 @@ def healthy_snapshot() -> dict[str, Any]:
             "status": "ok",
             "latest_file": "spending_tracker-2026-12-25.dump",
             "age_seconds": 3600,
-            "checked_path": "/mnt/router-backup/pg",
+            "checked_path": "/mnt/router-backup/backup-server/pg",
             "detail": "1 ч назад",
         },
         "opencode_go": {

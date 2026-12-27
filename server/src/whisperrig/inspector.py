@@ -165,7 +165,7 @@ class InspectorSources:
     proc_root: Path = Path("/proc")
     sys_root: Path = Path("/sys")
     disk_path: Path = Path("/")
-    backup_dir: Path = Path("/mnt/router-backup/pg")
+    backup_dir: Path = Path("/mnt/router-backup/backup-server/pg")
     dispatcher_status_file: Path = Path("~/.local/state/youtrack-dispatcher/status.json")
     jarvis_state_dir: Path = Path("~/voice-assistant/state")
     opencode_auth_file: Path = Path("~/.local/share/opencode/auth.json")
