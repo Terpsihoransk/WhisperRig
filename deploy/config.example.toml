@@ -24,5 +24,8 @@ login_lockout_seconds = 900
 # ws_heartbeat_seconds = 20
 # ws_client_timeout_seconds = 60
 
+# Интервал опроса дашборда наблюдателем уведомлений (сек). По умолчанию 15; 0 — выключить.
+# notifications_interval_seconds = 15
+
 # Срок жизни одноразового подтверждения действия сервера (сек). По умолчанию 120.
 # action_confirm_ttl_seconds = 120
