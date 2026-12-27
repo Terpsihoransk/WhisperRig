@@ -41,11 +41,34 @@ ANDROID_HOME=/home/user/Android/Sdk \
 bash ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-APK: `android/app/build/outputs/apk/debug/app-debug.apk`. Приложение: вход по
-логину/паролю (`client: android`, токен устройства в Android Keystore — AES-GCM, ключ
-в Keystore), дашборд по `GET /api/v1/dashboard` и `WS /api/v1/ws` с переподключением
-и состояниями загрузки/ошибки/офлайна, выход. Нижняя навигация на телефоне (Дашборд,
-Сервер, Диспетчер, Ещё) и рельс на планшете (ширина от 840dp). Разделы «Сервер»
+APK: `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+Экран входа: адрес сервера, логин, пароль и переключатель «Запомнить это устройство»
+(по умолчанию включён). Адрес по умолчанию — внешний OpenTunnel
+`https://whisperrig.example.com`; его можно изменить на экране входа или при сборке:
+`./gradlew :app:assembleDebug -Pwhisperrig.serverUrl=http://127.0.0.1:8787`.
+Вход — `POST /api/v1/auth/login` с `client: "android"` и `device_name` из
+производителя/модели устройства (до 80 символов). При «Запомнить» токен шифруется
+AES-GCM 256 бит ключом Android Keystore (`whisperrig_device_token`) и лежит в
+SharedPreferences `whisperrig_auth` только шифртекстом и IV (`token_iv`,
+`token_ciphertext`, Base64); без «Запомнить» токен живёт только в памяти до
+перезапуска приложения. Адрес сервера и имя пользователя хранятся в
+`whisperrig_session` без шифрования; `allowBackup=false`. Выход
+(`POST /api/v1/auth/logout`, ошибка сети не мешает локальной очистке), ответ `401` или
+закрытие WebSocket кодом `4401`, отзыв устройства или повреждение записи удаляют ключ и
+шифртекст и возвращают на вход.
+
+Дашборд берёт первый снимок `GET /api/v1/dashboard` и обновляется по `WS /api/v1/ws`
+(`Authorization: Bearer`, `ping` → `pong`, переподключение через 3 с). На экране —
+активные задачи смены, метрики сервера (CPU, память, диск, температуры, uptime,
+нагрузка), разделы со статусами «Норма/Внимание/Ошибка/Нет данных», проблемы и время
+снимка в UTC+7. Есть состояния загрузки, ошибки с «Повторить», баннер ошибки
+обновления и офлайн-плашка «Переподключение» с временем последнего снимка (данные не
+стираются). Debug-сборка разрешает `http` для локального стенда, release — только
+`https` (`usesCleartextTraffic=false` в основном манифесте, `true` в `src/debug`).
+
+Нижняя навигация на телефоне (Дашборд, Сервер, Диспетчер, Ещё) и рельс на планшете
+(ширина от 840dp). Разделы «Сервер»
 (метрики, службы, логи `journalctl`, действия с подтверждением и журнал аудита),
 «Docker» (контейнеры, логи, действия), «Диспетчер» (активные и последний job, ошибки,
 логи запусков, управление службой), «YouTrack» (доски, канбан с горизонтальной
@@ -64,11 +87,7 @@ APK: `android/app/build/outputs/apk/debug/app-debug.apk`. Приложение: 
 отзывом, категории уведомлений, тихие часы, выход) работают через общие API
 `/api/v1/server/*`, `/api/v1/docker/*`, `/api/v1/dispatcher/*`, `/api/v1/youtrack/*`,
 `/api/v1/opencode/*`, `/api/v1/jarvis/*`, `/api/v1/devices` и
-`/api/v1/settings/notifications`. Адрес сервера по умолчанию —
-внешний OpenTunnel `https://whisperrig.example.com`; его можно
-изменить на экране входа или при сборке:
-`./gradlew :app:assembleDebug -Pwhisperrig.serverUrl=http://127.0.0.1:8787`.
-Debug-сборка разрешает `http` для локального стенда, release — только `https`.
+`/api/v1/settings/notifications`.
 
 Уведомления в Android: foreground-сервис (`specialUse`) держит постоянный WebSocket
 `/api/v1/ws` с `Authorization: Bearer`, переподключением с экспоненциальной задержкой,
