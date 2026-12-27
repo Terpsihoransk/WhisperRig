@@ -355,7 +355,12 @@ def test_status_missing_status_script_and_files_report_warnings(tmp_path):
     assert any(call[0][:2] == ["systemctl", "--user"] for call in runner.calls)
 
     logs = service.logs(10)
-    assert logs == {"items": [], "error": "Каталог логов запусков не найден"}
+    assert logs == {
+        "items": [],
+        "total": 0,
+        "limit": 10,
+        "error": "Каталог логов запусков не найден",
+    }
     assert service.list_logs(10) == []
 
 
@@ -489,3 +494,83 @@ def test_inspector_dispatcher_status_reads_extended_fields(tmp_path):
     assert [item["text"] for item in result["recent_network_errors"]] == ["SSL EOF"]
     assert result["last_action"]["text"] == "Старт: WR-5"
     assert len(result["recent_actions"]) == 2
+
+
+def test_status_cache_ttl_fresh_and_invalidate(tmp_path):
+    paths = _write_fixture(tmp_path)
+    runner = FakeRunner(status_payload=_status_payload())
+    now = [1000.0]
+    service = DispatcherService(
+        DispatcherSources(
+            status_file=paths["status"],
+            state_file=paths["state"],
+            runs_dir=paths["runs"],
+            status_script=paths["script"],
+            run_command=runner,
+            clock=lambda: now[0],
+        ),
+        cache_ttl=5.0,
+    )
+
+    first = service.status()
+    calls = len(runner.calls)
+    second = service.status()
+    assert second == first
+    assert len(runner.calls) == calls
+
+    now[0] += 6.0
+    service.status()
+    assert len(runner.calls) > calls
+
+    calls = len(runner.calls)
+    service.status(fresh=True)
+    assert len(runner.calls) == calls + 1
+
+    service.invalidate_cache()
+    calls = len(runner.calls)
+    service.status()
+    assert len(runner.calls) == calls + 1
+
+
+def test_logs_limit_total_and_unreadable_runs_dir(tmp_path, monkeypatch):
+    paths = _write_fixture(tmp_path)
+    for index in range(120):
+        path = paths["runs"] / f"20261227-0300{index:02d}-WR-{index}-developer.log"
+        path.write_text("line\n", encoding="utf-8")
+        os.utime(path, (3000 + index, 3000 + index))
+    runner = FakeRunner(status_payload=_status_payload())
+    service = DispatcherService(
+        DispatcherSources(
+            status_file=paths["status"],
+            state_file=paths["state"],
+            runs_dir=paths["runs"],
+            status_script=paths["script"],
+            run_command=runner,
+        )
+    )
+
+    ten = service.logs(10)
+    assert ten["error"] is None
+    assert len(ten["items"]) == 10
+    assert ten["total"] == 122
+    assert ten["limit"] == 10
+    hundred = service.logs(100)
+    assert len(hundred["items"]) == 100
+    assert hundred["total"] == 122
+    assert len(service.status()["logs"]) == 100
+    assert len(service.list_logs(100)) == 100
+
+    original_iterdir = Path.iterdir
+
+    def broken_iterdir(self: Path):
+        if self == paths["runs"]:
+            raise PermissionError("нет доступа")
+        return original_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", broken_iterdir)
+    failed = service.logs(10)
+    assert failed["error"] == "Не удалось прочитать каталог логов: PermissionError"
+    assert failed["items"] == []
+    assert failed["total"] == 0
+    warnings = " | ".join(service.status(fresh=True)["warnings"])
+    assert "Не удалось прочитать каталог логов: PermissionError" in warnings

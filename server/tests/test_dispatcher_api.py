@@ -136,7 +136,9 @@ def test_dispatcher_status_logs_and_log_read(settings, tmp_path):
         assert log.json()["size_bytes"] == paths["new_log"].stat().st_size
 
         assert client.get("/api/v1/dispatcher/logs?limit=0", headers=headers).status_code == 422
-        assert client.get("/api/v1/dispatcher/logs?limit=501", headers=headers).status_code == 422
+        assert client.get("/api/v1/dispatcher/logs?limit=101", headers=headers).status_code == 422
+        assert listing.json()["total"] == 2
+        assert listing.json()["limit"] == 1
         assert (
             client.get(
                 "/api/v1/dispatcher/log?name=20261227-014807-WR-4-docs.log&lines=0",
@@ -287,9 +289,30 @@ def test_dispatcher_logs_endpoint_missing_runs_dir(settings, tmp_path):
         headers = _bearer(client)
         listing = client.get("/api/v1/dispatcher/logs", headers=headers)
         assert listing.status_code == 200
-        assert listing.json() == {"items": [], "error": "Каталог логов запусков не найден"}
+        assert listing.json() == {
+            "items": [],
+            "total": 0,
+            "limit": 100,
+            "error": "Каталог логов запусков не найден",
+        }
         status = client.get("/api/v1/dispatcher/status", headers=headers).json()
         assert status["logs"] == []
         assert any("Каталог логов запусков не найден" in item for item in status["warnings"])
         serialized = json.dumps(status, ensure_ascii=False)
         assert str(tmp_path) not in serialized
+
+
+def test_dispatcher_status_cache_and_fresh_param(settings, tmp_path):
+    runner = FakeRunner(status_payload=_status_payload())
+    app, _control, _paths, _now = _make_app(settings, tmp_path, runner)
+    with TestClient(app) as client:
+        headers = _bearer(client)
+        first = client.get("/api/v1/dispatcher/status", headers=headers)
+        assert first.status_code == 200
+        calls = len(runner.calls)
+        second = client.get("/api/v1/dispatcher/status", headers=headers)
+        assert second.status_code == 200
+        assert len(runner.calls) == calls
+        fresh = client.get("/api/v1/dispatcher/status?fresh=true", headers=headers)
+        assert fresh.status_code == 200
+        assert len(runner.calls) == calls + 1
