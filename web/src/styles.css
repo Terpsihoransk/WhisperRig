@@ -1290,12 +1290,25 @@ button.small-button.btn {
 }
 
 .svc-row__controls {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(96px, auto) auto minmax(132px, 1fr);
   align-items: center;
   gap: var(--space-8);
   margin-left: auto;
   min-width: 0;
+}
+
+.svc-row__controls .quiet-status {
+  justify-self: end;
+}
+
+.svc-row__controls .btn {
+  justify-self: start;
+}
+
+.svc-row__controls .switch[aria-checked='true'] .switch__track {
+  background: var(--ok);
+  border-color: var(--ok);
 }
 
 .svc-row__controls .btn {
@@ -1323,6 +1336,7 @@ button.small-button.btn {
   }
 
   .svc-row__controls {
+    grid-template-columns: minmax(88px, 1fr) auto minmax(120px, 1fr);
     width: 100%;
     margin-left: 0;
   }

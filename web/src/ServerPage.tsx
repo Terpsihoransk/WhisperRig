@@ -709,11 +709,11 @@ export function ServerPage({
                 return (
                   <li className="svc-row" key={row.unit}>
                     <span className="svc-row__id">
-                      <span className={`lamp lamp--${badge.tone}`} aria-hidden="true" />
                       <span>
                         <span className="svc-name">{row.unit}</span>
                         <span className="svc-desc">
-                          {row.label} · {badge.desc}
+                          {row.label}
+                          {status?.error ? ` · ${status.error}` : ''}
                         </span>
                       </span>
                     </span>
