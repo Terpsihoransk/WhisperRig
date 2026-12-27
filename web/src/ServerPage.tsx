@@ -75,6 +75,10 @@ function actionName(catalog: ServerCatalog | null, action: string | null): strin
   if (!action) {
     return '—'
   }
+  const operation = catalog?.action_labels?.[action]
+  if (operation) {
+    return operation
+  }
   const service = catalog?.service_actions.find((item) => item.action === action)
   if (service) {
     return service.label
@@ -106,8 +110,13 @@ function auditResultText(item: AuditItem): string {
   if (item.event === 'action_requested') {
     return 'ожидает подтверждения'
   }
-  if (item.event === 'logs_refused' && item.action !== 'dispatcher.logs') {
-    return 'сервис вне белого списка'
+  if (item.event === 'logs_refused') {
+    if (item.action === 'logs.read' && item.result === 'unit_not_allowed') {
+      return 'сервис вне белого списка'
+    }
+    if (item.action === 'docker.logs' && item.result === 'container_not_allowed') {
+      return 'контейнер вне белого списка'
+    }
   }
   return RESULT_LABELS[item.result ?? ''] ?? item.result ?? '—'
 }
@@ -115,7 +124,16 @@ function auditResultText(item: AuditItem): string {
 function auditTitle(item: AuditItem, catalog: ServerCatalog | null): string {
   const base = EVENT_LABELS[item.event] ?? item.event
   const logName = typeof item.details.log === 'string' ? item.details.log : null
-  if (item.action === 'logs.read' || item.action === 'dispatcher.logs' || item.event === 'logs_refused') {
+  if (item.event === 'logs_refused') {
+    if (item.container) {
+      return `Отклонён просмотр логов контейнера ${item.container}`
+    }
+    if (logName) {
+      return `Отклонён просмотр логов запуска ${logName}`
+    }
+    return `Отклонён просмотр логов: ${unitName(catalog, item.unit)}`
+  }
+  if (item.action === 'logs.read' || item.action === 'dispatcher.logs') {
     const target = item.container
       ? `контейнера ${item.container}`
       : logName
@@ -427,14 +445,20 @@ export function ServerPage({
   const [logsLoading, setLogsLoading] = useState(false)
   const [audit, setAudit] = useState<AuditItem[]>([])
   const [auditError, setAuditError] = useState('')
+  const [auditLoading, setAuditLoading] = useState(true)
+  const [auditLoaded, setAuditLoaded] = useState(false)
 
   const loadAudit = useCallback(async () => {
+    setAuditLoading(true)
     try {
       const data = await apiFetch<AuditResponse>('/api/v1/server/audit?limit=50')
       setAudit(data.items)
       setAuditError('')
+      setAuditLoaded(true)
     } catch (err) {
       setAuditError(errorMessage(err, 'Не удалось загрузить журнал действий'))
+    } finally {
+      setAuditLoading(false)
     }
   }, [])
 
@@ -899,8 +923,13 @@ export function ServerPage({
           <h2 className="panel__title" id="audit-title">
             Журнал действий
           </h2>
-          <button type="button" className="btn btn--ghost" onClick={() => loadAudit()}>
-            Обновить
+          <button
+            type="button"
+            className="btn btn--ghost"
+            onClick={() => void loadAudit()}
+            disabled={auditLoading}
+          >
+            {auditLoading ? 'Обновляем…' : 'Обновить'}
           </button>
         </div>
         {auditError && (
@@ -908,8 +937,12 @@ export function ServerPage({
             {auditError}
           </p>
         )}
-        {audit.length === 0 ? (
-          <p className="muted">Записей пока нет.</p>
+        {auditLoading && audit.length === 0 ? (
+          <p className="muted" role="status">
+            Загрузка журнала действий…
+          </p>
+        ) : audit.length === 0 ? (
+          !auditError && auditLoaded && <p className="muted">Записей пока нет.</p>
         ) : (
           <ul className="audit-list">
             {audit.map((item) => (

@@ -104,6 +104,7 @@ class ActionRegistry:
                 {"action": f"docker.{name}", "label": ACTION_LABELS[f"docker.{name}"]}
                 for name in DOCKER_ACTIONS
             ],
+            "action_labels": ACTION_LABELS,
             "cleanup": {"action": "cleanup.run", "label": "Убрать мусор"},
             "reboot": {
                 "action": "server.reboot",
