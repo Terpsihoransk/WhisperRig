@@ -390,3 +390,7 @@ cookie-запросов, меняющих состояние (`logout`, `DELETE`
 `whisperrig_csrf`. После `login_max_attempts` неудачных
 попыток входа пользователь временно блокируется (`Retry-After`). Ошибки возвращаются в
 едином формате `{"error": {"code": "...", "message": "..."}}`.
+
+## Лицензия
+
+MIT, текст — в [LICENSE](LICENSE).
