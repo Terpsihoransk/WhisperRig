@@ -86,6 +86,46 @@ def test_migration_moves_legacy_notification_settings(tmp_path):
     assert {"notification_preferences", "notification_quiet_hours"} <= tables
 
 
+def test_migration_backfills_notification_severity(tmp_path):
+    path = tmp_path / "severity-legacy.db"
+    now = "2026-12-27T00:00:00Z"
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+        for version, statements in MIGRATIONS:
+            if version > 3:
+                continue
+            for statement in statements:
+                conn.execute(statement)
+            conn.execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                (version, now),
+            )
+        conn.execute(
+            "INSERT INTO users(id, username, password_hash, created_at, password_changed_at) "
+            "VALUES (1, 'kate', 'hash', ?, ?)",
+            (now, now),
+        )
+        conn.execute(
+            "INSERT INTO notification_events("
+            "id, user_id, category, kind, dedup_key, title, body, data, created_at"
+            ") VALUES "
+            "(1, 1, 'service', 'alert', 'service:jarvis:down:1', "
+            "'Сервис недоступен', '', '{}', ?), "
+            "(2, 1, 'dispatcher', 'alert', 'dispatcher:service:down:1', "
+            "'Диспетчер недоступен', '', '{}', ?), "
+            "(3, 1, 'dispatcher', 'alert', 'dispatcher:error:1:abc', "
+            "'Ошибка диспетчера', '', '{}', ?), "
+            "(4, 1, 'agent_job', 'alert', 'agent_job:WR-1:dev:1:error:abc', "
+            "'Ошибка агента', '', '{}', ?)",
+            (now, now, now, now),
+        )
+
+    Database(path).migrate()
+    with sqlite3.connect(path) as conn:
+        severities = dict(conn.execute("SELECT id, severity FROM notification_events"))
+    assert severities == {1: "critical", 2: "critical", 3: "warning", 4: "warning"}
+
+
 def _publish(service: NotificationService, **overrides: Any) -> list[dict[str, Any]]:
     params: dict[str, Any] = {
         "category": "service",
@@ -213,6 +253,7 @@ def test_dedup_journal_and_delivery_flow(tmp_path):
             "id": event_id,
             "category": "service",
             "kind": "alert",
+            "severity": "critical",
             "title": "Сервис недоступен",
             "body": "Джарвис упал",
             "data": {},
@@ -311,6 +352,32 @@ def test_quiet_hours_suppress_and_allow_after_quiet_period(tmp_path):
     assert by_device[device_b]["status"] == "suppressed"
 
 
+def test_severity_classification_and_override(tmp_path):
+    h = Harness(tmp_path)
+    disabled = _publish(
+        h.service,
+        category="agent_job",
+        title="Запуск агента завершился с ошибкой",
+        dedup_key="agent_job:WR-1:developer:1:error:1",
+    )
+    assert disabled[0]["severity"] == "warning"
+    critical = _publish(
+        h.service,
+        category="dispatcher",
+        title="Диспетчер недоступен",
+        dedup_key="dispatcher:service:down:manual",
+        severity="critical",
+    )
+    assert critical[0]["severity"] == "critical"
+    with pytest.raises(ValueError):
+        _publish(h.service, dedup_key="bad:severity", severity="info")
+    history = {item["title"]: item for item in h.service.history(h.device_a)}
+    assert history["Запуск агента завершился с ошибкой"]["severity"] == "warning"
+    assert history["Диспетчер недоступен"]["severity"] == "critical"
+    pending = {item["id"]: item for item in h.service.pending_deliveries(h.device_a)}
+    assert pending[disabled[0]["event_id"]]["severity"] == "warning"
+
+
 def test_evaluate_snapshot_service_container_transitions_and_recovery(tmp_path):
     h = Harness(tmp_path)
     snapshot = healthy_snapshot()
@@ -324,6 +391,7 @@ def test_evaluate_snapshot_service_container_transitions_and_recovery(tmp_path):
     created = h.service.evaluate_snapshot(broken)
     assert [item["category"] for item in created] == ["service"]
     assert created[0]["kind"] == "alert"
+    assert created[0]["severity"] == "critical"
     assert created[0]["title"] == "Сервис недоступен"
     first_id = created[0]["event_id"]
 
@@ -449,9 +517,11 @@ def test_evaluate_snapshot_backup_subscription_dispatcher_agent_job_jarvis(tmp_p
     assert len(created) == 1
     assert created[0]["category"] == "dispatcher"
     assert created[0]["title"] == "Диспетчер недоступен"
+    assert created[0]["severity"] == "critical"
     created = h.service.evaluate_snapshot(clone_snapshot(snapshot))
     assert created[0]["kind"] == "recovery"
     assert created[0]["category"] == "dispatcher"
+    assert created[0]["severity"] == "critical"
 
     disp_errors = clone_snapshot(snapshot)
     section = disp_errors["sections"]["dispatcher"]
@@ -464,6 +534,7 @@ def test_evaluate_snapshot_backup_subscription_dispatcher_agent_job_jarvis(tmp_p
     titles = {item["title"] for item in created}
     assert titles == {"Ошибка диспетчера", "Сетевой обрыв диспетчера", "Сбои опроса диспетчера"}
     assert all(item["category"] == "dispatcher" for item in created)
+    assert all(item["severity"] == "warning" for item in created)
     assert any("таймаут YouTrack" in item["body"] for item in created)
     assert h.service.evaluate_snapshot(disp_errors) == []
 
@@ -473,6 +544,7 @@ def test_evaluate_snapshot_backup_subscription_dispatcher_agent_job_jarvis(tmp_p
     assert len(created) == 1
     assert created[0]["title"] == "Связь диспетчера восстановлена"
     assert created[0]["kind"] == "recovery"
+    assert created[0]["severity"] == "warning"
 
     # Ошибка источника статуса при активном сервисе и её устранение.
     source_error = clone_snapshot(disp_recovered)
@@ -498,6 +570,7 @@ def test_evaluate_snapshot_backup_subscription_dispatcher_agent_job_jarvis(tmp_p
     assert len(created) == 1
     assert created[0]["category"] == "agent_job"
     assert created[0]["kind"] == "alert"
+    assert created[0]["severity"] == "warning"
     assert "WR-6" in created[0]["body"]
     assert h.service.evaluate_snapshot(failed_job) == []
 

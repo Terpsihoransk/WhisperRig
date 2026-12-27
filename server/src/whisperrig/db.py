@@ -146,6 +146,15 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX session_subscriptions_session_idx ON session_subscriptions(user_id, session_id)",
         ),
     ),
+    (
+        4,
+        (
+            "ALTER TABLE notification_events ADD COLUMN severity TEXT NOT NULL DEFAULT 'warning'",
+            "UPDATE notification_events SET severity = 'critical' WHERE category = 'service'",
+            "UPDATE notification_events SET severity = 'critical' "
+            "WHERE category = 'dispatcher' AND dedup_key LIKE 'dispatcher:service:%'",
+        ),
+    ),
 )
 
 

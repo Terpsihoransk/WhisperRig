@@ -172,14 +172,18 @@ YouTrack: URL и токены пользователей задаются в `co
   контейнер перешёл в неактивное/нездоровое состояние; перезапуск короче интервала опроса
   не фиксируется), `dispatcher` (ошибка/сетевой обрыв диспетчера), `agent_job`
   (упавший запуск агента), `backup` (пропущенный бэкап PostgreSQL), `subscription` (порог
-  лимита подписки OpenCode Go), `jarvis` (проблемы Джарвиса). Категории по умолчанию
+  лимита подписки OpenCode Go), `jarvis` (проблемы Джарвиса). У события есть
+  `severity`: `critical` у падения и восстановления сервисов/контейнеров и службы
+  `youtrack-dispatcher`, `warning` у остальных событий (ошибки и сетевые обрывы
+  диспетчера, сбои опроса и источников, `agent_job`, бэкап, подписка, `jarvis`,
+  `opencode_reply`). Категории по умолчанию
   включены, тихие часы по умолчанию выключены (интервал 23:00–08:00).
 - `PUT /api/v1/settings/notifications` — `{scope: "user"|"device", categories?: {ключ: bool},
   quiet_hours?: {enabled, start: "ЧЧ:ММ", end: "ЧЧ:ММ"}}`; настройки пользователя
   действуют на все его устройства, настройки устройства их переопределяют. Для cookie-сессии
   нужен `X-CSRF-Token`; изменение пишется в аудит событием `notification_settings_changed`.
 - `GET /api/v1/notifications?limit=<1..200>` — журнал событий устройства: `id`, `category`,
-  `kind` (`alert`/`recovery`), `title`, `body`, `data`, `created_at`, `status`
+  `kind` (`alert`/`recovery`), `severity` (`critical`/`warning`), `title`, `body`, `data`, `created_at`, `status`
   (`pending`/`delivered`/`suppressed`), `reason` (`category_disabled`/`quiet_hours`) и
   `delivered`; `last_event_id` — максимальный id доставленного (`delivered`) события
   устройства (курсор для WebSocket), `null` если доставок ещё не было.
@@ -226,7 +230,8 @@ YouTrack: URL и токены пользователей задаются в `co
   некорректном `last_event_id` (не ASCII-цифры, длиннее 19 знаков или больше int64) —
   код `4400`.
   Уведомления приходят сообщениями `{"type": "notification", "id": ..., "category": ...,
-  "kind": "alert"|"recovery", "title": ..., "body": ..., "data": {...}, "created_at": ...}`.
+  "kind": "alert"|"recovery", "severity": "critical"|"warning", "title": ..., "body": ...,
+  "data": {...}, "created_at": ...}`.
   Подключение с `?last_event_id=<id>` досылает пропущенные события устройства с большим id
   (курсор — `last_event_id` из журнала или id последнего полученного уведомления);
   `pending`-события с id не больше курсора помечаются `delivered` и не отправляются,
@@ -237,11 +242,14 @@ YouTrack: URL и токены пользователей задаются в `co
   0 — выключен) сравнивает снимки дашборда и шлёт события о падении/восстановлении сервисов и
   контейнеров, ошибках и сетевых обрывах диспетчера (уменьшение и сброс счётчиков обновляют
   сохранённое состояние без recovery-событий), упавших job агента, устаревшем бэкапе,
-  пороге лимита OpenCode Go и проблемах Джарвиса. События `opencode_reply` создаёт
+  пороге лимита OpenCode Go и проблемах Джарвиса. Критичность проставляется при создании
+  события: `critical` — падение и восстановление сервиса/контейнера и службы
+  `youtrack-dispatcher`; `warning` — ошибки/сбои опроса и источников диспетчера,
+  `agent_job` и остальные категории. События `opencode_reply` создаёт
   наблюдатель подписок на сессии OpenCode (см. ниже). Настройки хранятся в SQLite
-  (`notification_preferences`, `notification_quiet_hours`), журнал и доставки — в
-  `notification_events` и `notification_deliveries`; автоматической очистки журнала пока
-  нет.
+  (`notification_preferences`, `notification_quiet_hours`), журнал (включая колонку
+  `severity`) и доставки — в `notification_events` и `notification_deliveries`;
+  автоматической очистки журнала пока нет.
   Тестовый WS-клиент из `server/`: `uv run python -m whisperrig.ws_client --url
   ws://127.0.0.1:8787/api/v1/ws --token-file <файл-с-токеном>` (или `--token`,
   `WHISPERRIG_TOKEN`); опции `--last-event-id`, `--max-messages`, `--timeout`,

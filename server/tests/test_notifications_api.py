@@ -238,12 +238,14 @@ def test_ws_delivers_notification_dedups_and_respects_disabled_category(settings
             assert message["id"] == created[0]["event_id"]
             assert message["category"] == "service"
             assert message["kind"] == "alert"
+            assert message["severity"] == "critical"
             assert message["title"] == "Сервис недоступен"
             assert message["body"] == "Джарвис упал"
             assert message["data"] == {"unit": "jarvis-voice"}
 
             history = client.get("/api/v1/notifications", headers=headers).json()
             assert history["last_event_id"] == created[0]["event_id"]
+            assert history["items"][0]["severity"] == "critical"
             assert history["items"][0]["delivered"] is True
             assert history["items"][0]["status"] == "delivered"
 
@@ -439,6 +441,7 @@ def test_ws_simulated_service_and_container_failure(settings):
             message = _receive_type(ws, "notification")
             assert message["id"] == created[0]["event_id"]
             assert message["category"] == "service"
+            assert message["severity"] == "critical"
             assert message["title"] == "Сервис недоступен"
             assert message["data"]["unit"] == "jarvis-voice"
 

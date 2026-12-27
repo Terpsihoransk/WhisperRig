@@ -29,6 +29,18 @@ CATEGORIES: tuple[tuple[str, str], ...] = (
 )
 CATEGORY_KEYS = {key for key, _label in CATEGORIES}
 CATEGORY_LABELS = dict(CATEGORIES)
+SEVERITY_KEYS = {"critical", "warning"}
+# critical — остановка/восстановление сервиса или службы диспетчера;
+# warning — остальные события: ошибки job, опроса и источников, бэкапы, лимиты.
+CATEGORY_SEVERITIES = {
+    "opencode_reply": "warning",
+    "service": "critical",
+    "dispatcher": "warning",
+    "agent_job": "warning",
+    "backup": "warning",
+    "subscription": "warning",
+    "jarvis": "warning",
+}
 
 DEFAULT_QUIET_ENABLED = False
 DEFAULT_QUIET_START = 23 * 60
@@ -77,6 +89,7 @@ def notification_message(item: dict[str, Any]) -> dict[str, Any]:
         "id": item["id"],
         "category": item["category"],
         "kind": item["kind"],
+        "severity": item.get("severity") or "warning",
         "title": item["title"],
         "body": item["body"],
         "data": item.get("data") or {},
@@ -298,6 +311,7 @@ class NotificationService:
         dedup_key: str,
         user_id: int | None = None,
         kind: str = "alert",
+        severity: str | None = None,
         data: dict[str, Any] | None = None,
         device_ids: Collection[int] | None = None,
     ) -> list[dict[str, Any]]:
@@ -305,6 +319,10 @@ class NotificationService:
             raise ValueError("Неизвестная категория уведомлений")
         if kind not in {"alert", "recovery"}:
             raise ValueError("Недопустимый тип уведомления")
+        if severity is None:
+            severity = CATEGORY_SEVERITIES[category]
+        if severity not in SEVERITY_KEYS:
+            raise ValueError("Недопустимый уровень уведомления")
         allowed_devices = {int(item) for item in device_ids} if device_ids is not None else None
         if allowed_devices is not None and not allowed_devices:
             return []
@@ -323,9 +341,19 @@ class NotificationService:
                 uid = int(user_row["id"])
                 cursor = conn.execute(
                     "INSERT OR IGNORE INTO notification_events("
-                    "user_id, category, kind, dedup_key, title, body, data, created_at"
-                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (uid, category, kind, dedup_key, title, body, encoded_data, created_at),
+                    "user_id, category, kind, severity, dedup_key, title, body, data, created_at"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        uid,
+                        category,
+                        kind,
+                        severity,
+                        dedup_key,
+                        title,
+                        body,
+                        encoded_data,
+                        created_at,
+                    ),
                 )
                 if cursor.rowcount == 0:
                     continue
@@ -361,6 +389,7 @@ class NotificationService:
                             "device_id": did,
                             "category": category,
                             "kind": kind,
+                            "severity": severity,
                             "title": title,
                             "body": body,
                             "data": data or {},
@@ -406,7 +435,7 @@ class NotificationService:
                     (updated_at, device_id, last_event_id),
                 )
             query = (
-                "SELECT e.id, e.category, e.kind, e.title, e.body, e.data, e.created_at "
+                "SELECT e.id, e.category, e.kind, e.severity, e.title, e.body, e.data, e.created_at "
                 "FROM notification_events e "
                 "JOIN notification_deliveries d ON d.event_id = e.id "
                 "WHERE d.device_id = ? AND d.status = 'pending'"
@@ -447,6 +476,7 @@ class NotificationService:
                         "id": event_id,
                         "category": row["category"],
                         "kind": row["kind"],
+                        "severity": row["severity"],
                         "title": row["title"],
                         "body": row["body"],
                         "data": payload if isinstance(payload, dict) else {},
@@ -458,7 +488,7 @@ class NotificationService:
     def history(self, device_id: int, limit: int = 50) -> list[dict[str, Any]]:
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT e.id, e.category, e.kind, e.title, e.body, e.data, e.created_at, "
+                "SELECT e.id, e.category, e.kind, e.severity, e.title, e.body, e.data, e.created_at, "
                 "d.status, d.reason "
                 "FROM notification_events e "
                 "JOIN notification_deliveries d ON d.event_id = e.id "
@@ -476,6 +506,7 @@ class NotificationService:
                     "id": row["id"],
                     "category": row["category"],
                     "kind": row["kind"],
+                    "severity": row["severity"],
                     "title": row["title"],
                     "body": row["body"],
                     "data": payload if isinstance(payload, dict) else {},
@@ -667,6 +698,7 @@ class NotificationService:
                 dedup_key: str,
                 kind: str,
                 data: dict[str, Any],
+                severity: str | None = None,
             ) -> None:
                 specs.append(
                     {
@@ -675,6 +707,7 @@ class NotificationService:
                         "body": body,
                         "dedup_key": dedup_key,
                         "kind": kind,
+                        "severity": severity,
                         "data": data,
                     }
                 )
@@ -768,6 +801,7 @@ class NotificationService:
                             body="Сервис youtrack-dispatcher не активен",
                             dedup_key=self._transition_key("dispatcher:service:down"),
                             kind="alert",
+                            severity="critical",
                             data={"section": "dispatcher"},
                         )
                     elif not old["service_ok"] and cur["service_ok"]:
@@ -778,6 +812,7 @@ class NotificationService:
                             body="Сервис youtrack-dispatcher снова активен",
                             dedup_key=self._transition_key("dispatcher:service:recovery"),
                             kind="recovery",
+                            severity="critical",
                             data={"section": "dispatcher"},
                         )
                     if cur["service_ok"] and cur["section_error"] != old["section_error"]:
