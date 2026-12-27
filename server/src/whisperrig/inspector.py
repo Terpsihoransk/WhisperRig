@@ -166,6 +166,8 @@ class InspectorSources:
     sys_root: Path = Path("/sys")
     disk_path: Path = Path("/")
     backup_dir: Path = Path("/mnt/router-backup/backup-server/pg")
+    youtrack_backup_dir: Path = Path("/mnt/router-backup/backup-server/youtrack")
+    whisperrig_backup_dir: Path = Path("/mnt/router-backup/backup-server/bd-whisperring")
     dispatcher_status_file: Path = Path("~/.local/state/youtrack-dispatcher/status.json")
     jarvis_state_dir: Path = Path("~/voice-assistant/state")
     opencode_auth_file: Path = Path("~/.local/share/opencode/auth.json")
@@ -187,6 +189,8 @@ class InspectorSources:
             "sys_root",
             "disk_path",
             "backup_dir",
+            "youtrack_backup_dir",
+            "whisperrig_backup_dir",
             "dispatcher_status_file",
             "jarvis_state_dir",
             "opencode_auth_file",
@@ -594,8 +598,7 @@ class SystemInspector:
         )
         return {"error": None, "items": items}
 
-    def backup(self) -> dict[str, Any]:
-        directory = self.sources.backup_dir
+    def _backup_status(self, directory: Path, pattern: str, empty_error: str) -> dict[str, Any]:
         result: dict[str, Any] = {
             "error": None,
             "status": "error",
@@ -608,18 +611,18 @@ class SystemInspector:
             if not directory.is_dir():
                 result["error"] = f"Каталог бэкапов недоступен: {directory}"
                 return result
-            files = [path for path in directory.glob("spending_tracker-*.dump") if path.is_file()]
+            files = [path for path in directory.glob(pattern) if path.is_file()]
         except OSError:
             result["error"] = f"Каталог бэкапов недоступен: {directory}"
             return result
         if not files:
-            result["error"] = "Дампов бэкапа не найдено"
+            result["error"] = empty_error
             return result
         try:
             latest = max(files, key=lambda path: path.stat().st_mtime)
             mtime = latest.stat().st_mtime
         except OSError:
-            result["error"] = "Не удалось прочитать дамп бэкапа"
+            result["error"] = "Не удалось прочитать файл бэкапа"
             return result
         age = max(0, int(self.sources.clock() - mtime))
         detail = format_age_ru(age)
@@ -638,6 +641,34 @@ class SystemInspector:
             }
         )
         return result
+
+    def backup(self) -> dict[str, Any]:
+        return self._backup_status(
+            self.sources.backup_dir,
+            "spending_tracker-*.dump",
+            "Дампов бэкапа не найдено",
+        )
+
+    def youtrack_backup(self) -> dict[str, Any]:
+        return self._backup_status(
+            self.sources.youtrack_backup_dir,
+            "*.tar.gz",
+            "Архивов бэкапа YouTrack не найдено",
+        )
+
+    def whisperrig_backup(self) -> dict[str, Any]:
+        return self._backup_status(
+            self.sources.whisperrig_backup_dir,
+            "whisperrig-*.db",
+            "Копий бэкапа WhisperRig не найдено",
+        )
+
+    def backups(self) -> dict[str, dict[str, Any]]:
+        return {
+            "postgresql": self.backup(),
+            "youtrack": self.youtrack_backup(),
+            "whisperrig": self.whisperrig_backup(),
+        }
 
     def _usage_error(self, message: str) -> dict[str, Any]:
         return {

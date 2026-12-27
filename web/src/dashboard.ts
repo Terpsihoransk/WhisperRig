@@ -1,5 +1,20 @@
 export type SectionStatus = 'ok' | 'warning' | 'error' | 'unknown'
 
+export type BackupInfo = {
+  error: string | null
+  status: SectionStatus
+  latest_file: string | null
+  age_seconds: number | null
+  checked_path: string
+  detail: string | null
+}
+
+export type BackupsInfo = {
+  postgresql: BackupInfo
+  youtrack: BackupInfo
+  whisperrig: BackupInfo
+}
+
 export type MetricTemperature = {
   label: string
   celsius: number | null
@@ -80,14 +95,8 @@ export type DashboardData = {
       stopped: number
     }
   }
-  backup: {
-    error: string | null
-    status: SectionStatus
-    latest_file: string | null
-    age_seconds: number | null
-    checked_path: string
-    detail: string | null
-  }
+  backup: BackupInfo
+  backups?: Partial<BackupsInfo>
   opencode_go: {
     error: string | null
     plan: string | null
@@ -267,11 +276,28 @@ export function problemTileStatus(data: DashboardData): SectionStatus {
   return 'ok'
 }
 
+export function backupItems(data: DashboardData): Array<{ key: string; label: string; backup: BackupInfo }> {
+  const labels: Array<[keyof BackupsInfo, string]> = [
+    ['postgresql', 'PostgreSQL'],
+    ['youtrack', 'YouTrack'],
+    ['whisperrig', 'WhisperRig'],
+  ]
+  const items: Array<{ key: string; label: string; backup: BackupInfo }> = []
+  for (const [key, label] of labels) {
+    const backup = data.backups?.[key] ?? (key === 'postgresql' ? data.backup : undefined)
+    if (backup) {
+      items.push({ key, label, backup })
+    }
+  }
+  return items
+}
+
 export function serverTileStatus(data: DashboardData): SectionStatus {
   const metrics = data.metrics
   const services = data.services
   const checks = data.checks
   const usage = data.opencode_go
+  const backups = backupItems(data).map((item) => item.backup)
   if (
     services.error ||
     services.items.some((item) => !item.active || item.error) ||
@@ -279,10 +305,13 @@ export function serverTileStatus(data: DashboardData): SectionStatus {
   ) {
     return 'error'
   }
-  if (data.backup.error || data.backup.status === 'error' || usage.meters.some((m) => m.exhausted)) {
+  if (
+    backups.some((backup) => backup.error || backup.status === 'error') ||
+    usage.meters.some((m) => m.exhausted)
+  ) {
     return 'error'
   }
-  if (metrics.errors.length > 0 || data.backup.status === 'warning' || usage.error) {
+  if (metrics.errors.length > 0 || backups.some((backup) => backup.status === 'warning') || usage.error) {
     return 'warning'
   }
   return 'ok'

@@ -11,6 +11,7 @@ data class DashboardData(
     val checks: ChecksDto = ChecksDto(),
     val docker: DockerDto = DockerDto(),
     val backup: BackupDto? = null,
+    val backups: BackupsDto? = null,
     @SerialName("opencode_go") val opencodeGo: OpenCodeGoDto? = null,
     val sections: SectionsDto = SectionsDto(),
     val problems: ProblemsDto = ProblemsDto(),
@@ -130,6 +131,13 @@ data class BackupDto(
     @SerialName("age_seconds") val ageSeconds: Long? = null,
     @SerialName("checked_path") val checkedPath: String? = null,
     val detail: String? = null,
+)
+
+@Serializable
+data class BackupsDto(
+    val postgresql: BackupDto? = null,
+    val youtrack: BackupDto? = null,
+    val whisperrig: BackupDto? = null,
 )
 
 @Serializable

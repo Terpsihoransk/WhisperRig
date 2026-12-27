@@ -59,6 +59,7 @@
     <string name="status_warning">Внимание</string>
     <string name="status_error">Ошибка</string>
     <string name="status_unknown">Нет данных</string>
+    <string name="dashboard_backups_title">Бэкапы БД</string>
     <string name="dashboard_problems_title">Проблемы</string>
     <string name="dashboard_problems_empty_title">Проблем нет</string>
     <string name="dashboard_problems_empty_text">Службы, контейнеры, бэкап и подписка без замечаний.</string>
@@ -124,8 +125,8 @@
     <string name="notification_channel_dispatcher_description">Ошибки и сетевой обрыв диспетчера</string>
     <string name="notification_channel_agent_job_name">Запуски агентов</string>
     <string name="notification_channel_agent_job_description">Упавший запуск агента и восстановление</string>
-    <string name="notification_channel_backup_name">Бэкап PostgreSQL</string>
-    <string name="notification_channel_backup_description">Пропущенный бэкап PostgreSQL и восстановление</string>
+    <string name="notification_channel_backup_name">Бэкап БД</string>
+    <string name="notification_channel_backup_description">Пропущенный бэкап PostgreSQL, YouTrack или WhisperRig и восстановление</string>
     <string name="notification_channel_subscription_name">Лимит подписки OpenCode Go</string>
     <string name="notification_channel_subscription_description">Порог 90% и исчерпание лимита</string>
     <string name="notification_channel_jarvis_name">Джарвис</string>

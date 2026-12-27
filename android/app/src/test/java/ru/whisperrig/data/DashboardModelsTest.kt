@@ -55,6 +55,32 @@ class DashboardModelsTest {
             "checked_path": "/mnt/router-backup/backup-server/pg",
             "detail": "1 ч назад"
           },
+          "backups": {
+            "postgresql": {
+              "error": null,
+              "status": "ok",
+              "latest_file": "spending_tracker-20261226.dump",
+              "age_seconds": 3600,
+              "checked_path": "/mnt/router-backup/backup-server/pg",
+              "detail": "1 ч назад"
+            },
+            "youtrack": {
+              "error": null,
+              "status": "warning",
+              "latest_file": "2026-12-26-04-30-00.tar.gz",
+              "age_seconds": 432000,
+              "checked_path": "/mnt/router-backup/backup-server/youtrack",
+              "detail": "5 дн назад"
+            },
+            "whisperrig": {
+              "error": null,
+              "status": "ok",
+              "latest_file": "whisperrig-2026-12-27.db",
+              "age_seconds": 3600,
+              "checked_path": "/mnt/router-backup/backup-server/bd-whisperring",
+              "detail": "1 ч назад"
+            }
+          },
           "opencode_go": {
             "error": null,
             "plan": "OpenCode Go",
@@ -122,6 +148,9 @@ class DashboardModelsTest {
         assertTrue(data.checks.items.single().ok)
         assertEquals(10, data.docker.summary!!.running)
         assertEquals("ok", data.backup!!.status)
+        val backups = data.backups!!
+        assertEquals("warning", backups.youtrack!!.status)
+        assertEquals("whisperrig-2026-12-27.db", backups.whisperrig!!.latestFile)
         assertEquals(40.0, data.opencodeGo!!.meters.single().usedPercent!!, 0.001)
         assertEquals("WR-7", data.sections.dispatcher.activeJobs.single().issue)
         assertEquals("failure", data.sections.dispatcher.lastJob!!.outcome)

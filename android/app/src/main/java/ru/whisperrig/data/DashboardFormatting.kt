@@ -99,16 +99,24 @@ fun parseTileStatus(status: String?): TileStatus = when (status) {
     else -> TileStatus.UNKNOWN
 }
 
+fun DashboardData.allBackups(): List<Pair<String, BackupDto>> {
+    val result = mutableListOf<Pair<String, BackupDto>>()
+    (backups?.postgresql ?: backup)?.let { result.add("PostgreSQL" to it) }
+    backups?.youtrack?.let { result.add("YouTrack" to it) }
+    backups?.whisperrig?.let { result.add("WhisperRig" to it) }
+    return result
+}
+
 fun DashboardData.serverStatus(): TileStatus {
     val servicesBroken = services.error != null ||
         services.items.any { it.active != true || it.error != null }
     val checksBroken = checks.items.any { !it.ok }
     if (servicesBroken || checksBroken) return TileStatus.ERROR
-    val backup = backup
+    val backupList = allBackups().map { it.second }
     val usage = opencodeGo
-    if (backup?.error != null || backup?.status == "error") return TileStatus.ERROR
+    if (backupList.any { it.error != null || it.status == "error" }) return TileStatus.ERROR
     if (usage?.meters?.any { it.exhausted } == true) return TileStatus.ERROR
-    if (metrics.errors.isNotEmpty() || backup?.status == "warning" || usage?.error != null) {
+    if (metrics.errors.isNotEmpty() || backupList.any { it.status == "warning" } || usage?.error != null) {
         return TileStatus.WARNING
     }
     return TileStatus.OK

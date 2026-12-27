@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Device, MeResponse } from './api'
 import {
+  backupItems,
   dockerStateText,
   flagText,
   formatBytes,
@@ -195,22 +196,29 @@ function DashboardTiles({
 
         <div className="subgrid">
           <div>
-            <h3>Бэкап PostgreSQL</h3>
-            {data.backup.error ? (
-              <p className="tile-error" role="alert">
-                {data.backup.error}
-              </p>
-            ) : (
-              <p>
-                <span className={`badge badge-${data.backup.status}`}>
-                  {statusText(data.backup.status)}
-                </span>{' '}
-                {data.backup.detail ?? '—'}
-                {data.backup.latest_file && (
-                  <span className="muted small"> · {data.backup.latest_file}</span>
-                )}
-              </p>
-            )}
+            <h3>Бэкапы БД</h3>
+            <ul className="status-list">
+              {backupItems(data).map(({ key, label, backup }) => (
+                <li key={key}>
+                  <span className="status-name">{label}</span>
+                  {backup.error ? (
+                    <span className="tile-error" role="alert">
+                      {backup.error}
+                    </span>
+                  ) : (
+                    <span>
+                      <span className={`badge badge-${backup.status}`}>
+                        {statusText(backup.status)}
+                      </span>{' '}
+                      {backup.detail ?? '—'}
+                      {backup.latest_file && (
+                        <span className="muted small"> · {backup.latest_file}</span>
+                      )}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
           <div>
             <h3>Подписка OpenCode Go</h3>
