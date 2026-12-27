@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Device, MeResponse } from './api'
 import {
+  dockerStateText,
   flagText,
   formatBytes,
   formatMsTime,
@@ -10,6 +11,7 @@ import {
   formatUptime,
   problemTileStatus,
   serverTileStatus,
+  serviceStateText,
 } from './dashboard'
 import type { DashboardData, DispatcherJob, SectionStatus } from './dashboard'
 import { DispatcherPage } from './DispatcherPage'
@@ -170,7 +172,9 @@ function DashboardTiles({
             {data.services.items.map((item) => (
               <li key={item.unit}>
                 <span className="status-name">{item.label}</span>
-                <span className="muted small">{item.error ?? item.state ?? '—'}</span>
+                <span className="muted small">
+                  {item.error ?? serviceStateText(item.state)}
+                </span>
               </li>
             ))}
           </ul>
@@ -258,13 +262,7 @@ function DashboardTiles({
                     {container.name}
                   </span>
                   <span className="muted small">
-                    {container.health === 'unhealthy'
-                      ? 'unhealthy'
-                      : container.health === 'starting'
-                        ? 'starting'
-                        : container.health === 'healthy'
-                          ? 'healthy'
-                          : container.state}
+                    {dockerStateText(container.health ?? container.state)}
                   </span>
                 </li>
               ))}
@@ -397,7 +395,9 @@ function DashboardTiles({
                 />
                 {instance.user}
               </span>
-              <span className="muted small">{instance.error ?? instance.state ?? '—'}</span>
+              <span className="muted small">
+                {instance.error ?? serviceStateText(instance.state)}
+              </span>
             </li>
           ))}
         </ul>

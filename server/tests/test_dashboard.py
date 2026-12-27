@@ -167,18 +167,22 @@ def test_dashboard_healthy_snapshot():
     dispatcher = data["sections"]["dispatcher"]
     assert dispatcher["status"] == "ok"
     assert dispatcher["error"] is None
+    assert "Сервис: активен" in dispatcher["summary"]
     assert "В работе: нет" in dispatcher["summary"]
     assert "JRV-1 (docs, success)" in dispatcher["summary"]
     jarvis = data["sections"]["jarvis"]
     assert jarvis["status"] == "ok"
+    assert jarvis["summary"] == "Сервис: активен"
     assert jarvis["reminders_count"] == 0
     assert jarvis["alarm_enabled"] is True
     assert jarvis["opencode_enabled"] is True
-    assert data["sections"]["opencode"]["status"] == "ok"
-    assert data["sections"]["opencode"]["instances"][0]["user"] == "alice"
+    opencode = data["sections"]["opencode"]
+    assert opencode["status"] == "ok"
+    assert opencode["instances"][0]["user"] == "alice"
+    assert opencode["summary"] == "Экземпляры OpenCode: alice — активен, bob — активен"
     assert data["sections"]["youtrack"] == {
         "status": "ok",
-        "summary": "Контейнер: running · HTTP: HTTP 200",
+        "summary": "Контейнер: запущен · HTTP: HTTP 200",
         "error": None,
     }
 
@@ -246,7 +250,7 @@ def test_dashboard_sections_and_problems_on_failures():
     assert sections["dispatcher"]["status"] == "error"
     assert "WR-2 (developer)" in sections["dispatcher"]["summary"]
     assert "Ошибок: 3" in sections["dispatcher"]["summary"]
-    assert "Сервис не активен (inactive)" in sections["dispatcher"]["error"]
+    assert "Сервис не активен (остановлен)" in sections["dispatcher"]["error"]
 
     assert sections["jarvis"]["status"] == "error"
     assert "Нет файла settings.json" in sections["jarvis"]["error"]
@@ -262,8 +266,8 @@ def test_dashboard_sections_and_problems_on_failures():
     assert problems["count"] == len(problems["items"])
     texts = [item["text"] for item in problems["items"]]
     assert "Не удалось прочитать /proc/loadavg" in texts
-    assert any("youtrack-dispatcher" in text and "inactive" in text for text in texts)
-    assert any("opencode-server-bob" in text and "failed" in text for text in texts)
+    assert any("youtrack-dispatcher" in text and "остановлен" in text for text in texts)
+    assert any("opencode-server-bob" in text and "ошибка" in text for text in texts)
     assert "Prometheus: таймаут" in texts
     assert "Grafana: HTTP 503" in texts
     assert "Docker недоступен: TimeoutError" in texts
@@ -341,12 +345,17 @@ def test_dashboard_container_problems_and_missing_youtrack():
     }
     result = DashboardService(FakeInspector(**data)).snapshot()
     texts = [item["text"] for item in result["problems"]["items"]]
-    assert "Контейнер youtrack: unhealthy" in texts
-    assert "Контейнер stopped: exited" in texts
-    assert "Контейнер starting: health starting" in texts
+    assert "Контейнер youtrack: нездоров" in texts
+    assert "Контейнер stopped: остановлен" in texts
+    assert "Контейнер starting: проверка" in texts
     assert result["sections"]["docker"]["status"] == "error"
+    assert (
+        result["sections"]["docker"]["summary"]
+        == "Контейнеров: 3, запущено: 2, остановлено: 1, нездоровых: 1"
+    )
     assert result["sections"]["youtrack"]["status"] == "error"
-    assert "Контейнер youtrack: unhealthy" in result["sections"]["youtrack"]["error"]
+    assert "Контейнер youtrack: нездоров" in result["sections"]["youtrack"]["error"]
+    assert result["sections"]["youtrack"]["summary"].startswith("Контейнер: запущен")
 
     data["docker"] = {
         "error": None,

@@ -165,6 +165,41 @@ export type DashboardData = {
   }
 }
 
+const SERVICE_STATES: Record<string, string> = {
+  active: 'активен',
+  inactive: 'остановлен',
+  failed: 'ошибка',
+  activating: 'запускается',
+  deactivating: 'останавливается',
+  unknown: 'неизвестно',
+}
+
+const DOCKER_STATES: Record<string, string> = {
+  running: 'запущен',
+  healthy: 'здоров',
+  unhealthy: 'нездоров',
+  starting: 'проверка',
+  exited: 'остановлен',
+  created: 'создан',
+  paused: 'приостановлен',
+  restarting: 'перезапускается',
+  dead: 'остановлен',
+}
+
+export function serviceStateText(state: string | null | undefined): string {
+  if (!state) {
+    return '—'
+  }
+  return SERVICE_STATES[state] ?? 'неизвестно'
+}
+
+export function dockerStateText(state: string | null | undefined): string {
+  if (!state) {
+    return '—'
+  }
+  return DOCKER_STATES[state] ?? 'неизвестно'
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 3) {
     return `${(bytes / 1024 ** 3).toFixed(2)} ГиБ`
@@ -172,7 +207,8 @@ export function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 2) {
     return `${(bytes / 1024 ** 2).toFixed(1)} МиБ`
   }
-  return `${bytes} Б`
+  const kib = bytes / 1024
+  return `${Number.isInteger(kib) ? kib : kib.toFixed(1)} КиБ`
 }
 
 export function formatPercent(value: number | null): string {
