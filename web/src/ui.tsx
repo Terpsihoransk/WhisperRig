@@ -1,17 +1,20 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { THEME_LABELS } from './theme'
 import type { Theme } from './theme'
 
 export type StatusTone = 'ok' | 'warn' | 'error' | 'off'
 
-export function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
+export function ThemeToggle({
+  theme,
+  onChange,
+}: {
+  theme: Theme
+  onChange: (theme: Theme) => void
+}) {
   return (
-    <button
-      type="button"
-      className="btn btn--ghost theme-btn"
-      onClick={onToggle}
-      aria-label={theme === 'light' ? 'Переключить на тёмную тему' : 'Переключить на светлую тему'}
-    >
+    <label className="theme-picker" title="Тема оформления">
+      <span className="visually-hidden">Тема оформления</span>
       <svg
         width="16"
         height="16"
@@ -24,8 +27,18 @@ export function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () =>
         <circle cx="12" cy="12" r="4" />
         <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
       </svg>
-      <span>{theme === 'light' ? 'Тёмная тема' : 'Светлая тема'}</span>
-    </button>
+      <select
+        value={theme}
+        onChange={(event) => onChange(event.target.value as Theme)}
+        aria-label="Тема оформления"
+      >
+        {(Object.keys(THEME_LABELS) as Theme[]).map((value) => (
+          <option key={value} value={value}>
+            {THEME_LABELS[value]}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
 

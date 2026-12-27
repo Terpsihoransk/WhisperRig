@@ -78,9 +78,9 @@
   gap: 24px;
   align-content: start;
   width: 100%;
-  max-width: 1320px;
+  max-width: var(--content-max);
   margin-inline: auto;
-  padding: 24px 24px 40px;
+  padding: 24px var(--content-pad) 40px;
 }
 
 .oc-page-head {

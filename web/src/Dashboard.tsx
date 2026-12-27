@@ -64,7 +64,7 @@ export function Dashboard({
   page,
   theme,
   toast,
-  onToggleTheme,
+  onThemeChange,
   onPageChange,
   onLogout,
   onRevoke,
@@ -83,7 +83,7 @@ export function Dashboard({
   page: PageId
   theme: Theme
   toast: ToastMessage | null
-  onToggleTheme: () => void
+  onThemeChange: (theme: Theme) => void
   onPageChange: (page: PageId) => void
   onLogout: () => void
   onRevoke: (id: number) => void
@@ -213,7 +213,7 @@ export function Dashboard({
             <span>{clock.date}</span>
             <span className="topbar__time">{clock.time}</span>
             <span>UTC+7</span>
-            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            <ThemeToggle theme={theme} onChange={onThemeChange} />
             <button
               type="button"
               className="btn btn--ghost theme-btn"
