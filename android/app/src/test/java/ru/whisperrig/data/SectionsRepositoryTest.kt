@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class RepoFakeAuth(
+internal class RepoFakeAuth(
     var token: String? = "tok-1",
     var url: String = "https://example.test",
 ) : AuthRepository {
@@ -37,7 +37,7 @@ private class RepoFakeAuth(
     }
 }
 
-private class FakeWhisperRigApi : WhisperRigApi {
+internal class FakeWhisperRigApi : WhisperRigApi {
     var catalogError: Exception? = null
     var requestError: Exception? = null
     var containersError: Exception? = null
@@ -59,6 +59,15 @@ private class FakeWhisperRigApi : WhisperRigApi {
     var lastYtSearchQuery: String? = null
     var lastYtBoardId: String? = null
     var lastYtIssueId: String? = null
+    var ocError: Exception? = null
+    var lastOcProjectId: String? = null
+    var lastOcSessionId: String? = null
+    var lastOcCreateBody: OcSessionCreateBody? = null
+    var lastOcPrompt: Pair<String, OcPromptBody>? = null
+    var lastOcSettings: Pair<String, OcSessionSettingsBody>? = null
+    var lastOcPermissionReply: Triple<String, String, OcPermissionReplyBody>? = null
+    var lastOcSubscribe: String? = null
+    var lastOcUnsubscribe: String? = null
 
     override suspend fun fetchServerCatalog(serverUrl: String, token: String): ServerCatalogDto {
         catalogError?.let { throw it }
@@ -301,6 +310,165 @@ private class FakeWhisperRigApi : WhisperRigApi {
 
     override suspend fun fetchYouTrackMe(serverUrl: String, token: String): YtMeResponseDto =
         YtMeResponseDto(user = YtUserDto(id = "2-1", login = "Alice", fullName = "Alice"))
+
+    override suspend fun fetchOpenCodeProjects(serverUrl: String, token: String): OcProjectsResponseDto {
+        ocError?.let { throw it }
+        lastUrl = serverUrl
+        lastToken = token
+        return OcProjectsResponseDto(
+            username = "alice",
+            port = 49374,
+            projects = listOf(
+                OcProjectDto(id = "prj-1", name = "WhisperRig", canonical = "/home/user/WhisperRig"),
+            ),
+        )
+    }
+
+    override suspend fun fetchOpenCodeSessions(
+        serverUrl: String,
+        token: String,
+        projectId: String,
+    ): OcSessionsResponseDto {
+        ocError?.let { throw it }
+        lastOcProjectId = projectId
+        return OcSessionsResponseDto(
+            sessions = listOf(
+                OcSessionDto(
+                    id = "ses_abc",
+                    projectId = projectId,
+                    title = "Тестовая сессия",
+                    agent = "alice-developer",
+                    busy = false,
+                    subscribed = true,
+                ),
+            ),
+        )
+    }
+
+    override suspend fun createOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        body: OcSessionCreateBody,
+    ): OcSessionResponseDto {
+        ocError?.let { throw it }
+        lastOcCreateBody = body
+        return OcSessionResponseDto(
+            session = OcSessionDto(
+                id = "ses_created",
+                projectId = body.projectId,
+                agent = body.agent,
+                model = body.model,
+            ),
+        )
+    }
+
+    override suspend fun fetchOpenCodeMessages(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcMessagesResponseDto {
+        ocError?.let { throw it }
+        lastOcSessionId = sessionId
+        return OcMessagesResponseDto(
+            messages = listOf(
+                OcMessageDto(id = "msg_1", role = "user", text = "Привет", created = 100),
+                OcMessageDto(id = "msg_2", role = "assistant", text = "Готово", created = 200),
+            ),
+        )
+    }
+
+    override suspend fun sendOpenCodePrompt(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+        body: OcPromptBody,
+    ): OcPromptResponseDto {
+        ocError?.let { throw it }
+        lastOcPrompt = sessionId to body
+        return OcPromptResponseDto(sent = true)
+    }
+
+    override suspend fun interruptOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcInterruptResponseDto {
+        ocError?.let { throw it }
+        lastOcSessionId = sessionId
+        return OcInterruptResponseDto(interrupted = true)
+    }
+
+    override suspend fun updateOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+        body: OcSessionSettingsBody,
+    ): OcSettingsResponseDto {
+        ocError?.let { throw it }
+        lastOcSettings = sessionId to body
+        return OcSettingsResponseDto(ok = true, agent = body.agent, model = body.model)
+    }
+
+    override suspend fun fetchOpenCodeAgents(serverUrl: String, token: String): OcAgentsResponseDto =
+        OcAgentsResponseDto(
+            agents = listOf(OcAgentDto(id = "alice-developer", name = "Developer", mode = "primary")),
+        )
+
+    override suspend fun fetchOpenCodeModels(serverUrl: String, token: String): OcModelsResponseDto =
+        OcModelsResponseDto(
+            models = listOf(OcModelDto(id = "model-1", providerId = "provider-1", name = "Model One")),
+        )
+
+    override suspend fun fetchOpenCodePermissions(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcPermissionsResponseDto {
+        ocError?.let { throw it }
+        lastOcSessionId = sessionId
+        return OcPermissionsResponseDto(
+            permissions = listOf(
+                OcPermissionDto(
+                    id = "per_1",
+                    sessionId = sessionId,
+                    action = "shell",
+                    resources = listOf("systemctl --user status jarvis-voice.service"),
+                ),
+            ),
+        )
+    }
+
+    override suspend fun replyOpenCodePermission(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+        requestId: String,
+        body: OcPermissionReplyBody,
+    ): OcPermissionReplyResponseDto {
+        ocError?.let { throw it }
+        lastOcPermissionReply = Triple(sessionId, requestId, body)
+        return OcPermissionReplyResponseDto(ok = true, decision = body.decision)
+    }
+
+    override suspend fun subscribeOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcSubscriptionResponseDto {
+        ocError?.let { throw it }
+        lastOcSubscribe = sessionId
+        return OcSubscriptionResponseDto(sessionId = sessionId, subscribed = true)
+    }
+
+    override suspend fun unsubscribeOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcSubscriptionResponseDto {
+        ocError?.let { throw it }
+        lastOcUnsubscribe = sessionId
+        return OcSubscriptionResponseDto(sessionId = sessionId, subscribed = false)
+    }
 }
 
 internal fun sampleYtBoard(

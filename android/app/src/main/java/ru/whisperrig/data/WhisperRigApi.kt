@@ -96,6 +96,73 @@ interface WhisperRigApi {
 
     suspend fun fetchYouTrackUsers(serverUrl: String, token: String): YtUsersResponseDto
     suspend fun fetchYouTrackMe(serverUrl: String, token: String): YtMeResponseDto
+
+    suspend fun fetchOpenCodeProjects(serverUrl: String, token: String): OcProjectsResponseDto
+    suspend fun fetchOpenCodeSessions(
+        serverUrl: String,
+        token: String,
+        projectId: String,
+    ): OcSessionsResponseDto
+
+    suspend fun createOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        body: OcSessionCreateBody,
+    ): OcSessionResponseDto
+
+    suspend fun fetchOpenCodeMessages(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcMessagesResponseDto
+
+    suspend fun sendOpenCodePrompt(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+        body: OcPromptBody,
+    ): OcPromptResponseDto
+
+    suspend fun interruptOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcInterruptResponseDto
+
+    suspend fun updateOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+        body: OcSessionSettingsBody,
+    ): OcSettingsResponseDto
+
+    suspend fun fetchOpenCodeAgents(serverUrl: String, token: String): OcAgentsResponseDto
+    suspend fun fetchOpenCodeModels(serverUrl: String, token: String): OcModelsResponseDto
+    suspend fun fetchOpenCodePermissions(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcPermissionsResponseDto
+
+    suspend fun replyOpenCodePermission(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+        requestId: String,
+        body: OcPermissionReplyBody,
+    ): OcPermissionReplyResponseDto
+
+    suspend fun subscribeOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcSubscriptionResponseDto
+
+    suspend fun unsubscribeOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcSubscriptionResponseDto
 }
 
 class KtorWhisperRigApi(
@@ -320,6 +387,156 @@ class KtorWhisperRigApi(
 
     override suspend fun fetchYouTrackMe(serverUrl: String, token: String): YtMeResponseDto =
         get(serverUrl, token, "/api/v1/youtrack/me", YtMeResponseDto.serializer())
+
+    override suspend fun fetchOpenCodeProjects(serverUrl: String, token: String): OcProjectsResponseDto =
+        get(serverUrl, token, "/api/v1/opencode/projects", OcProjectsResponseDto.serializer())
+
+    override suspend fun fetchOpenCodeSessions(
+        serverUrl: String,
+        token: String,
+        projectId: String,
+    ): OcSessionsResponseDto = get(
+        serverUrl,
+        token,
+        "/api/v1/opencode/sessions",
+        OcSessionsResponseDto.serializer(),
+        params = mapOf("project_id" to projectId),
+    )
+
+    override suspend fun createOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        body: OcSessionCreateBody,
+    ): OcSessionResponseDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/opencode/sessions",
+        body,
+        OcSessionCreateBody.serializer(),
+        OcSessionResponseDto.serializer(),
+    )
+
+    override suspend fun fetchOpenCodeMessages(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcMessagesResponseDto = get(
+        serverUrl,
+        token,
+        "/api/v1/opencode/sessions/${encodeSegment(sessionId)}/messages",
+        OcMessagesResponseDto.serializer(),
+    )
+
+    override suspend fun sendOpenCodePrompt(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+        body: OcPromptBody,
+    ): OcPromptResponseDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/opencode/sessions/${encodeSegment(sessionId)}/prompt",
+        body,
+        OcPromptBody.serializer(),
+        OcPromptResponseDto.serializer(),
+    )
+
+    override suspend fun interruptOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcInterruptResponseDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/opencode/sessions/${encodeSegment(sessionId)}/interrupt",
+        JsonObject(emptyMap()),
+        JsonObject.serializer(),
+        OcInterruptResponseDto.serializer(),
+    )
+
+    override suspend fun updateOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+        body: OcSessionSettingsBody,
+    ): OcSettingsResponseDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/opencode/sessions/${encodeSegment(sessionId)}/settings",
+        body,
+        OcSessionSettingsBody.serializer(),
+        OcSettingsResponseDto.serializer(),
+    )
+
+    override suspend fun fetchOpenCodeAgents(serverUrl: String, token: String): OcAgentsResponseDto =
+        get(serverUrl, token, "/api/v1/opencode/agents", OcAgentsResponseDto.serializer())
+
+    override suspend fun fetchOpenCodeModels(serverUrl: String, token: String): OcModelsResponseDto =
+        get(serverUrl, token, "/api/v1/opencode/models", OcModelsResponseDto.serializer())
+
+    override suspend fun fetchOpenCodePermissions(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcPermissionsResponseDto = get(
+        serverUrl,
+        token,
+        "/api/v1/opencode/sessions/${encodeSegment(sessionId)}/permissions",
+        OcPermissionsResponseDto.serializer(),
+    )
+
+    override suspend fun replyOpenCodePermission(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+        requestId: String,
+        body: OcPermissionReplyBody,
+    ): OcPermissionReplyResponseDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/opencode/sessions/${encodeSegment(sessionId)}/permissions/${encodeSegment(requestId)}/reply",
+        body,
+        OcPermissionReplyBody.serializer(),
+        OcPermissionReplyResponseDto.serializer(),
+    )
+
+    override suspend fun subscribeOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcSubscriptionResponseDto = putJson(
+        serverUrl,
+        token,
+        "/api/v1/opencode/sessions/${encodeSegment(sessionId)}/subscription",
+        JsonObject(emptyMap()),
+        JsonObject.serializer(),
+        OcSubscriptionResponseDto.serializer(),
+    )
+
+    override suspend fun unsubscribeOpenCodeSession(
+        serverUrl: String,
+        token: String,
+        sessionId: String,
+    ): OcSubscriptionResponseDto = deleteJson(
+        serverUrl,
+        token,
+        "/api/v1/opencode/sessions/${encodeSegment(sessionId)}/subscription",
+        OcSubscriptionResponseDto.serializer(),
+    )
+
+    private suspend fun <T> deleteJson(
+        serverUrl: String,
+        token: String,
+        path: String,
+        deserializer: DeserializationStrategy<T>,
+    ): T {
+        val response = networkCall {
+            client.delete("${serverUrl.trimEnd('/')}$path") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+            }
+        }
+        return decode(response, deserializer)
+    }
 
     private suspend fun <T> get(
         serverUrl: String,

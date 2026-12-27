@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -56,12 +57,13 @@ private object Routes {
     const val DOCKER = "docker"
     const val DISPATCHER = "dispatcher"
     const val YOUTRACK = "youtrack"
+    const val OPENCODE = "opencode"
     const val MORE = "more"
     const val SETTINGS = "settings"
     const val NOTIFICATIONS = "notifications"
 
     val shellRoutes = setOf(
-        DASHBOARD, SERVER, DOCKER, DISPATCHER, YOUTRACK, MORE, SETTINGS, NOTIFICATIONS,
+        DASHBOARD, SERVER, DOCKER, DISPATCHER, YOUTRACK, OPENCODE, MORE, SETTINGS, NOTIFICATIONS,
     )
     val mainTabs = setOf(DASHBOARD, SERVER, DISPATCHER, MORE)
 }
@@ -81,6 +83,7 @@ private val railItems = listOf(
     NavItem(Routes.DOCKER, R.string.nav_docker, Icons.Filled.Menu),
     NavItem(Routes.DISPATCHER, R.string.nav_dispatcher, Icons.AutoMirrored.Filled.List),
     NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.Filled.Check),
+    NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.Filled.Edit),
     NavItem(Routes.NOTIFICATIONS, R.string.nav_notifications, Icons.Filled.Notifications),
     NavItem(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings),
 )
@@ -146,6 +149,10 @@ fun WhisperRigRoot(container: AppContainer) {
                 NotificationSection.YOUTRACK -> {
                     container.deepLinks.consume()
                     navigateTo(Routes.YOUTRACK)
+                }
+                NotificationSection.OPENCODE -> {
+                    container.deepLinks.consume()
+                    navigateTo(Routes.OPENCODE)
                 }
                 else -> {
                     if (currentRoute != Routes.DASHBOARD) {
@@ -448,9 +455,46 @@ private fun AppNavHost(
                 onSubmitCreate = youTrackViewModel::submitCreate,
             )
         }
+        composable(Routes.OPENCODE) {
+            val openCodeViewModel: OpenCodeViewModel = viewModel(
+                factory = SimpleViewModelFactory {
+                    OpenCodeViewModel(container.openCodeRepository, container.authRepository)
+                },
+            )
+            val state by openCodeViewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.sessionEnded) {
+                if (state.sessionEnded) {
+                    openCodeViewModel.consumeSessionEnded()
+                    onSessionEnded()
+                }
+            }
+            OpenCodeScreen(
+                state = state,
+                onStart = openCodeViewModel::start,
+                onRefresh = openCodeViewModel::refresh,
+                onSelectProject = openCodeViewModel::selectProject,
+                onSelectSession = openCodeViewModel::selectSession,
+                onRetrySessions = openCodeViewModel::retrySessions,
+                onRetryMessages = openCodeViewModel::retryMessages,
+                onSelectCreateAgent = openCodeViewModel::selectCreateAgent,
+                onSelectCreateModel = openCodeViewModel::selectCreateModel,
+                onCreateSession = openCodeViewModel::createSession,
+                onSelectAgent = openCodeViewModel::selectAgent,
+                onSelectModel = openCodeViewModel::selectModel,
+                onInputChange = openCodeViewModel::updateInput,
+                onAddAttachment = openCodeViewModel::addAttachment,
+                onAttachmentError = openCodeViewModel::reportAttachmentError,
+                onRemoveAttachment = openCodeViewModel::removeAttachment,
+                onSend = openCodeViewModel::sendMessage,
+                onInterrupt = openCodeViewModel::interrupt,
+                onReplyPermission = openCodeViewModel::replyPermission,
+                onToggleSubscription = openCodeViewModel::toggleSubscription,
+            )
+        }
         composable(Routes.MORE) {
             MoreScreen(
                 onOpenYouTrack = { navController.navigate(Routes.YOUTRACK) { launchSingleTop = true } },
+                onOpenOpenCode = { navController.navigate(Routes.OPENCODE) { launchSingleTop = true } },
                 onOpenDocker = { navController.navigate(Routes.DOCKER) { launchSingleTop = true } },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },

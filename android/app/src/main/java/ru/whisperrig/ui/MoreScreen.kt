@@ -24,6 +24,7 @@ import ru.whisperrig.R
 @Composable
 fun MoreScreen(
     onOpenYouTrack: () -> Unit,
+    onOpenOpenCode: () -> Unit,
     onOpenDocker: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -46,6 +47,11 @@ fun MoreScreen(
                         title = stringResource(R.string.nav_youtrack),
                         subtitle = stringResource(R.string.more_youtrack_subtitle),
                         onClick = onOpenYouTrack,
+                    )
+                    MoreRow(
+                        title = stringResource(R.string.nav_opencode),
+                        subtitle = stringResource(R.string.more_opencode_subtitle),
+                        onClick = onOpenOpenCode,
                     )
                     MoreRow(
                         title = stringResource(R.string.nav_docker),
