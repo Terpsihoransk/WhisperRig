@@ -664,6 +664,9 @@ def test_dispatcher_status_read_and_missing(tmp_path):
                         "user": "Kate",
                         "agent": "kate-developer",
                         "started_at": 1798305367717,
+                        "elapsed_seconds": 123,
+                        "log_name": "20261227-015039-WR-2-developer.log",
+                        "log_size_kb": 42,
                         "secret": "не-передавать",
                     }
                 ],
@@ -694,6 +697,9 @@ def test_dispatcher_status_read_and_missing(tmp_path):
             "agent": "kate-developer",
             "user": "Kate",
             "started_at": 1798305367717,
+            "elapsed_seconds": 123,
+            "log_name": "20261227-015039-WR-2-developer.log",
+            "log_size_kb": 42,
         }
     ]
     assert result["last_job"]["issue"] == "JRV-1"
