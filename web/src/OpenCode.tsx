@@ -9,6 +9,7 @@ import {
   fetchOpenCodeModels,
   fetchOpenCodePermissions,
   fetchOpenCodeProjects,
+  fetchOpenCodeSession,
   fetchOpenCodeSessions,
   interruptOpenCode,
   replyOpenCodePermission,
@@ -170,7 +171,13 @@ function isUnauthorized(err: unknown): boolean {
   return err instanceof ApiError && err.status === 401
 }
 
-export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void }) {
+export function OpenCodePage({
+  onUnauthorized,
+  initialSessionId,
+}: {
+  onUnauthorized: () => void
+  initialSessionId?: string
+}) {
   const [username, setUsername] = useState('')
   const [port, setPort] = useState<number | null>(null)
   const [projects, setProjects] = useState<OcProject[]>([])
@@ -423,10 +430,54 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
         setAgents(agentsData)
         setModels(modelsData)
         setError('')
-        const first = projectsData.projects[0]?.id ?? ''
-        projectIdRef.current = first
-        setProjectId(first)
-        if (first) await loadProjectSessions(first, true)
+        let targetProjectId = projectsData.projects[0]?.id ?? ''
+        let targetSession: OcSession | null = null
+        let targetError = ''
+        if (initialSessionId) {
+          try {
+            // Сессия могла быть старше 50 последних, поэтому запрашиваем её по id.
+            const fetched = await fetchOpenCodeSession(initialSessionId)
+            targetSession = fetched
+            if (projectsData.projects.some((project) => project.id === fetched.project_id)) {
+              targetProjectId = fetched.project_id
+            }
+            if (!projectsData.projects.some((project) => project.id === targetProjectId)) {
+              targetProjectId = ''
+            }
+          } catch (err) {
+            if (cancelled) return
+            if (isUnauthorized(err)) {
+              onUnauthorized()
+              return
+            }
+            targetError =
+              err instanceof Error && err.message ? err.message : 'Сессия OpenCode не найдена'
+          }
+        }
+        projectIdRef.current = targetProjectId
+        setProjectId(targetProjectId)
+        if (targetError) {
+          setError(`Не удалось открыть сессию ${initialSessionId}: ${targetError}`)
+          return
+        }
+        if (initialSessionId && !targetProjectId) {
+          setError(`Сессия ${initialSessionId} не найдена в проектах пользователя`)
+          return
+        }
+        if (!targetProjectId) {
+          return
+        }
+        const openedSession = targetSession
+        await loadProjectSessions(targetProjectId, !openedSession)
+        if (openedSession) {
+          sessionIdRef.current = openedSession.id
+          setSessionId(openedSession.id)
+          setSessions((current) =>
+            current.some((item) => item.id === openedSession.id)
+              ? current
+              : [openedSession, ...current],
+          )
+        }
       } catch (err) {
         if (cancelled) return
         if (isUnauthorized(err)) {
@@ -442,7 +493,7 @@ export function OpenCodePage({ onUnauthorized }: { onUnauthorized: () => void })
     return () => {
       cancelled = true
     }
-  }, [onUnauthorized, loadProjectSessions])
+  }, [onUnauthorized, loadProjectSessions, initialSessionId])
 
   useEffect(() => {
     if (!sessionId) return

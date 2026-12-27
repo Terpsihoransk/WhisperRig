@@ -95,6 +95,44 @@ def test_projects_and_sessions_normalization():
     assert all(request.headers["authorization"] == _auth_header() for request in seen)
 
 
+def test_get_session_normalizes_and_surfaces_not_found():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/session/ses_old":
+            return httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "id": "ses_old",
+                        "projectID": "p1",
+                        "title": "Старая сессия",
+                        "agent": "kate-developer",
+                        "model": {"id": "m1", "providerID": "prov"},
+                        "time": {"created": 100, "updated": 200, "busy": 150, "idle": 180},
+                    }
+                },
+            )
+        if request.url.path == "/api/session/ses_missing":
+            return httpx.Response(404, json={"error": "not_found"})
+        raise AssertionError(f"Неожиданный запрос: {request.url}")
+
+    client = _client(handler)
+    session = client.get_session("ses_old")
+    assert session == {
+        "id": "ses_old",
+        "project_id": "p1",
+        "title": "Старая сессия",
+        "agent": "kate-developer",
+        "model": {"id": "m1", "provider_id": "prov"},
+        "created": 100,
+        "updated": 200,
+        "busy": False,
+        "outcome": None,
+    }
+    with pytest.raises(OpenCodeError) as exc_info:
+        client.get_session("ses_missing")
+    assert exc_info.value.code == "not_found"
+
+
 def test_get_messages_normalizes_and_reverses_order():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/api/session/ses_abc/message"

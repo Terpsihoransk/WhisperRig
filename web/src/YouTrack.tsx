@@ -85,7 +85,13 @@ function stateClass(state: string): string {
   return 'yt-badge'
 }
 
-export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void }) {
+export function YouTrackPage({
+  onUnauthorized,
+  initialIssueId,
+}: {
+  onUnauthorized: () => void
+  initialIssueId?: string
+}) {
   const [boards, setBoards] = useState<YtBoard[]>([])
   const [boardId, setBoardId] = useState('')
   const [board, setBoard] = useState<YtBoard | null>(null)
@@ -105,7 +111,7 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
   const [actionError, setActionError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const [selectedId, setSelectedId] = useState('')
+  const [selectedId, setSelectedId] = useState(initialIssueId ?? '')
   const [detail, setDetail] = useState<YtIssue | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')

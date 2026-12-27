@@ -103,7 +103,15 @@ function JobLogButton({
   )
 }
 
-export function DispatcherPage({ lede = DISPATCHER_LEDE }: { lede?: string }) {
+export function DispatcherPage({
+  lede = DISPATCHER_LEDE,
+  initialLog = null,
+  onOpenProject,
+}: {
+  lede?: string
+  initialLog?: string | null
+  onOpenProject?: (project: string) => void
+} = {}) {
   const [status, setStatus] = useState<DispatcherStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -200,6 +208,16 @@ export function DispatcherPage({ lede = DISPATCHER_LEDE }: { lede?: string }) {
       setLogLoading(false)
     }
   }, [])
+
+  useEffect(() => {
+    if (!initialLog) {
+      return
+    }
+    // Переход со страницы проекта сразу открывает нужный лог запуска.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadLog(initialLog, logLineCount)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialLog])
 
   function openAction(action: string, label: string) {
     setActionError('')
@@ -412,7 +430,17 @@ export function DispatcherPage({ lede = DISPATCHER_LEDE }: { lede?: string }) {
                       <QuietStatus tone="ok">
                         {textOr(job.issue)} · {textOr(job.role)}
                       </QuietStatus>
-                      <span className="muted small">{textOr(job.project)}</span>
+                      {onOpenProject && job.project ? (
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() => onOpenProject(job.project ?? '')}
+                        >
+                          {job.project}
+                        </button>
+                      ) : (
+                        <span className="muted small">{textOr(job.project)}</span>
+                      )}
                     </div>
                     <div className="muted small">
                       Агент: {textOr(job.agent)} · пользователь: {textOr(job.user)}
@@ -555,7 +583,17 @@ export function DispatcherPage({ lede = DISPATCHER_LEDE }: { lede?: string }) {
                 {status.projects.map((project) => (
                   <li key={project.name}>
                     <div className="service-action-head">
-                      <span className="status-name">{project.name}</span>
+                      {onOpenProject ? (
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() => onOpenProject(project.name)}
+                        >
+                          {project.name}
+                        </button>
+                      ) : (
+                        <span className="status-name">{project.name}</span>
+                      )}
                       <span className="muted small">задач: {project.total}</span>
                     </div>
                     {Object.keys(project.counts).length > 0 && (

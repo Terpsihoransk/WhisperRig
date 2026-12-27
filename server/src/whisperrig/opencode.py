@@ -271,6 +271,14 @@ class OpenCodeClient:
             raise OpenCodeError("bad_response", "Некорректный ответ OpenCode")
         return [_normalize_session(item) for item in items if isinstance(item, dict)]
 
+    def get_session(self, session_id: str) -> dict[str, Any]:
+        path = f"/api/session/{quote(session_id, safe='')}"
+        data = self._request("GET", path)
+        session = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(session, dict) or not session.get("id"):
+            raise OpenCodeError("bad_response", "Некорректный ответ OpenCode")
+        return _normalize_session(session)
+
     def get_messages(self, session_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
         path = f"/api/session/{quote(session_id, safe='')}/message"
         data = self._request("GET", path, params={"order": "desc", "limit": str(limit)})

@@ -468,7 +468,38 @@ function EntityStrip({
   )
 }
 
-function RunRow({ job }: { job: DispatcherJob }) {
+function JobProjectLink({
+  project,
+  onOpenProject,
+}: {
+  project: string | null
+  onOpenProject?: (project: string) => void
+}) {
+  if (!project) {
+    return null
+  }
+  if (!onOpenProject) {
+    return <span>{project}</span>
+  }
+  return (
+    <button type="button" className="link-button" onClick={() => onOpenProject(project)}>
+      {project}
+    </button>
+  )
+}
+
+function jobProject(job: DispatcherJob, fallback?: string | null): string | null {
+  const value = jobText(job, 'project') ?? fallback?.trim()
+  return value ? value : null
+}
+
+function RunRow({
+  job,
+  onOpenProject,
+}: {
+  job: DispatcherJob
+  onOpenProject?: (project: string) => void
+}) {
   const issue = jobText(job, 'issue') ?? '—'
   const role = jobText(job, 'role') ?? '—'
   const started = jobTimeValue(job, 'started_at')
@@ -477,6 +508,7 @@ function RunRow({ job }: { job: DispatcherJob }) {
       <span className="run-row__main">
         <span className="run-row__id">{issue}</span>
         <span className="run-row__role">{role}</span>
+        <JobProjectLink project={jobProject(job)} onOpenProject={onOpenProject} />
         <span className={`badge badge--accent`}>в работе</span>
       </span>
       <span className="run-row__time">{started ? formatMsTime(started).slice(0, 5) : '—'}</span>
@@ -506,6 +538,7 @@ export function DashboardScreen({
   dashboardError,
   busy,
   onPageChange,
+  onOpenProject,
   onRetry,
 }: {
   dashboard: DashboardData | null
@@ -513,6 +546,7 @@ export function DashboardScreen({
   dashboardError: string
   busy: boolean
   onPageChange: (page: PageId) => void
+  onOpenProject?: (project: string) => void
   onRetry: () => void
 }) {
   const extras = useDashboardExtras()
@@ -575,6 +609,7 @@ export function DashboardScreen({
   const dispatcher = dashboard.sections.dispatcher
   const activeJobs = dispatcher.active_jobs
   const lastJob = dispatcher.last_job
+  const lastProject = lastJob ? jobProject(lastJob, dispatcher.last_project) : null
   const recentActions = [...dispatcher.recent_actions].reverse().slice(0, 6)
   const catalog = extras.catalog
   const canStart = (unit: string) =>
@@ -829,7 +864,11 @@ export function DashboardScreen({
           ) : (
             <ul className="data-list">
               {activeJobs.map((job, index) => (
-                <RunRow key={`${jobText(job, 'issue') ?? 'job'}-${index}`} job={job} />
+                <RunRow
+                  key={`${jobText(job, 'issue') ?? 'job'}-${index}`}
+                  job={job}
+                  onOpenProject={onOpenProject}
+                />
               ))}
             </ul>
           )}
@@ -837,7 +876,14 @@ export function DashboardScreen({
             <p className="small muted">
               Последний запуск: {jobText(lastJob, 'issue') ?? '—'} ·{' '}
               {jobText(lastJob, 'role') ?? '—'} · {jobText(lastJob, 'agent') ?? '—'} ·{' '}
-              {jobText(lastJob, 'user') ?? '—'} · {formatOutcome(jobText(lastJob, 'outcome'))}
+              {jobText(lastJob, 'user') ?? '—'}
+              {lastProject && (
+                <>
+                  {' · '}
+                  <JobProjectLink project={lastProject} onOpenProject={onOpenProject} />
+                </>
+              )}{' '}
+              · {formatOutcome(jobText(lastJob, 'outcome'))}
               {jobTimeValue(lastJob, 'finished_at')
                 ? ` · ${formatMsTime(jobTimeValue(lastJob, 'finished_at'))}`
                 : ''}
