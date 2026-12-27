@@ -38,7 +38,7 @@ class DockerViewModelTest {
     }
 
     @Test
-    fun `docker error response is shown with empty list and retry recovers`() {
+    fun `docker error response on initial load keeps list null and retry recovers`() {
         docker.containersHandler = {
             DockerContainersResponseDto(error = "Docker недоступен", containers = emptyList())
         }
@@ -47,13 +47,14 @@ class DockerViewModelTest {
         vm.start()
 
         assertEquals(DashboardError.Server("Docker недоступен"), vm.state.value.error)
-        assertTrue(vm.state.value.containers == emptyList<Any>())
+        assertNull(vm.state.value.containers)
         assertNull(vm.state.value.selectedName)
 
         docker.containersHandler = { DockerContainersResponseDto(containers = sampleContainers()) }
         vm.refresh()
 
         assertNull(vm.state.value.error)
+        assertEquals(2, vm.state.value.containers?.size)
         assertEquals("youtrack", vm.state.value.selectedName)
     }
 
@@ -65,8 +66,33 @@ class DockerViewModelTest {
         vm.start()
 
         assertEquals(DashboardError.Network, vm.state.value.error)
-        assertEquals(emptyList<Any>(), vm.state.value.containers)
+        assertNull(vm.state.value.containers)
         assertFalse(vm.state.value.containersLoading)
+    }
+
+    @Test
+    fun `refresh error keeps previously loaded containers and selection`() {
+        val vm = viewModel()
+        vm.start()
+        vm.selectContainer("redis")
+
+        docker.containersHandler = {
+            DockerContainersResponseDto(error = "Docker недоступен", containers = emptyList())
+        }
+        vm.refresh()
+
+        assertEquals(DashboardError.Server("Docker недоступен"), vm.state.value.error)
+        assertEquals(2, vm.state.value.containers?.size)
+        assertEquals("redis", vm.state.value.selectedName)
+        assertFalse(vm.state.value.refreshing)
+
+        docker.containersHandler = { throw NetworkException("offline") }
+        vm.refresh()
+
+        assertEquals(DashboardError.Network, vm.state.value.error)
+        assertEquals(2, vm.state.value.containers?.size)
+        assertEquals("redis", vm.state.value.selectedName)
+        assertFalse(vm.state.value.refreshing)
     }
 
     @Test
