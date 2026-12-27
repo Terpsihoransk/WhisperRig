@@ -34,6 +34,19 @@ type CreateForm = {
 }
 
 const POLL_INTERVAL_MS = 12000
+const COLUMN_PREVIEW_LIMIT = 6
+
+function tasksLabel(count: number): string {
+  const mod10 = count % 10
+  const mod100 = count % 100
+  if (mod10 === 1 && mod100 !== 11) {
+    return `${count} задача`
+  }
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) {
+    return `${count} задачи`
+  }
+  return `${count} задач`
+}
 
 function formFromIssue(issue: YtIssue): IssueForm {
   return {
@@ -113,8 +126,12 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
 
   const [draggingId, setDraggingId] = useState('')
   const [dropColumn, setDropColumn] = useState('')
+  const [expandedColumns, setExpandedColumns] = useState<Set<string>>(() => new Set())
 
   const dirtyRef = useRef(false)
+  const taskPanelRef = useRef<HTMLElement>(null)
+  const taskCloseRef = useRef<HTMLButtonElement>(null)
+  const lastFocusRef = useRef<HTMLElement | null>(null)
   const boardRequest = useRef(0)
   const myRequest = useRef(0)
   const searchRequest = useRef(0)
@@ -130,6 +147,22 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
     },
     [onUnauthorized],
   )
+
+  const closeDetail = useCallback(() => {
+    detailRequest.current += 1
+    dirtyRef.current = false
+    setSelectedId('')
+    setDetail(null)
+    setDetailError('')
+    setDetailLoading(false)
+    setCommentText('')
+    setActionError('')
+    const target = lastFocusRef.current
+    lastFocusRef.current = null
+    if (target && document.contains(target)) {
+      window.requestAnimationFrame(() => target.focus())
+    }
+  }, [])
 
   const loadBoard = useCallback(
     async (id: string, silent = false) => {
@@ -301,6 +334,70 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadDetail(selectedId)
   }, [selectedId, loadDetail])
+
+  useEffect(() => {
+    if (!selectedId) {
+      return
+    }
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
+  }, [selectedId])
+
+  useEffect(() => {
+    if (!selectedId) {
+      return
+    }
+    lastFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const frame = window.requestAnimationFrame(() => taskCloseRef.current?.focus())
+    return () => window.cancelAnimationFrame(frame)
+  }, [selectedId])
+
+  useEffect(() => {
+    if (!selectedId) {
+      return
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        if (!busy) {
+          event.preventDefault()
+          closeDetail()
+        }
+        return
+      }
+      if (event.key !== 'Tab') {
+        return
+      }
+      const panel = taskPanelRef.current
+      if (!panel) {
+        return
+      }
+      const focusable = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.getAttribute('aria-hidden') !== 'true')
+      if (focusable.length === 0) {
+        event.preventDefault()
+        panel.focus()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedId, busy, closeDetail])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -551,7 +648,20 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
   function handleBoardChange(nextBoardId: string) {
     setBoardId(nextBoardId)
     setMode('board')
+    setExpandedColumns(new Set())
     setActionError('')
+  }
+
+  function toggleColumn(columnName: string) {
+    setExpandedColumns((prev) => {
+      const next = new Set(prev)
+      if (next.has(columnName)) {
+        next.delete(columnName)
+      } else {
+        next.add(columnName)
+      }
+      return next
+    })
   }
 
   const currentBoard = board ?? boards.find((item) => item.id === boardId) ?? null
@@ -738,6 +848,11 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
                   {columns.map((column) => {
                     const columnIssues = issues.filter((issue) => issue.state === column.name)
                     const isDrop = dropColumn === column.name && column.name
+                    const isExpanded = expandedColumns.has(column.name)
+                    const visibleIssues = isExpanded
+                      ? columnIssues
+                      : columnIssues.slice(0, COLUMN_PREVIEW_LIMIT)
+                    const hiddenCount = columnIssues.length - visibleIssues.length
                     return (
                       <section
                         key={column.id}
@@ -765,33 +880,47 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
                         {columnIssues.length === 0 ? (
                           <p className="yt-kcol__count">Пусто</p>
                         ) : (
-                          columnIssues.map((issue) => (
-                            <button
-                              key={issue.id}
-                              type="button"
-                              className={`yt-kcard${selectedId === issue.id_readable ? ' yt-kcard--active' : ''}${draggingId === issue.id_readable ? ' yt-kcard--dragging' : ''}`}
-                              draggable={!busy}
-                              onDragStart={(event) => {
-                                event.dataTransfer.setData('text/plain', issue.id_readable)
-                                event.dataTransfer.effectAllowed = 'move'
-                                setDraggingId(issue.id_readable)
-                              }}
-                              onDragEnd={() => {
-                                setDraggingId('')
-                                setDropColumn('')
-                              }}
-                              onClick={() => {
-                                dirtyRef.current = false
-                                selectIssue(issue.id_readable)
-                              }}
-                            >
-                              <span className="yt-card-id">{issue.id_readable}</span>
-                              <span className="yt-kcard__title">{issue.summary}</span>
-                              <span className="yt-kcard__meta">
-                                {issue.assignee?.login || 'Не назначен'}
-                              </span>
-                            </button>
-                          ))
+                          <>
+                            {visibleIssues.map((issue) => (
+                              <button
+                                key={issue.id}
+                                type="button"
+                                className={`yt-kcard${selectedId === issue.id_readable ? ' yt-kcard--active' : ''}${draggingId === issue.id_readable ? ' yt-kcard--dragging' : ''}`}
+                                draggable={!busy}
+                                onDragStart={(event) => {
+                                  event.dataTransfer.setData('text/plain', issue.id_readable)
+                                  event.dataTransfer.effectAllowed = 'move'
+                                  setDraggingId(issue.id_readable)
+                                }}
+                                onDragEnd={() => {
+                                  setDraggingId('')
+                                  setDropColumn('')
+                                }}
+                                onClick={() => {
+                                  dirtyRef.current = false
+                                  selectIssue(issue.id_readable)
+                                }}
+                              >
+                                <span className="yt-card-id">{issue.id_readable}</span>
+                                <span className="yt-kcard__title">{issue.summary}</span>
+                                <span className="yt-kcard__meta">
+                                  {issue.assignee?.login || 'Не назначен'}
+                                </span>
+                              </button>
+                            ))}
+                            {columnIssues.length > COLUMN_PREVIEW_LIMIT && (
+                              <button
+                                type="button"
+                                className="yt-kcol__more"
+                                aria-expanded={isExpanded}
+                                onClick={() => toggleColumn(column.name)}
+                              >
+                                {isExpanded
+                                  ? 'Свернуть'
+                                  : `Ещё ${tasksLabel(hiddenCount)}`}
+                              </button>
+                            )}
+                          </>
                         )}
                       </section>
                     )
@@ -837,7 +966,46 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
         )}
 
         {selectedId && (
-          <section className="yt-panel yt-task-panel" aria-labelledby="yt-detail-title">
+          <>
+            <div
+              className="yt-task-backdrop"
+              role="presentation"
+              onClick={() => {
+                if (!busy) {
+                  closeDetail()
+                }
+              }}
+            />
+            <section
+              className="yt-panel yt-task-panel"
+              aria-labelledby="yt-detail-title"
+              aria-modal="true"
+              role="dialog"
+              ref={taskPanelRef}
+              tabIndex={-1}
+            >
+              <div className="yt-drawer-bar">
+                <span className="yt-panel__meta">Задача YouTrack</span>
+                <button
+                  type="button"
+                  className="yt-drawer-close"
+                  onClick={closeDetail}
+                  disabled={busy}
+                  ref={taskCloseRef}
+                  aria-label="Закрыть панель задачи"
+                >
+                  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
+                    <path
+                      d="M5 5l10 10M15 5L5 15"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  Закрыть
+                </button>
+              </div>
             {detailError && (
               <p className="yt-error" role="alert">
                 {detailError}
@@ -976,7 +1144,8 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
                 </form>
               </>
             )}
-          </section>
+            </section>
+          </>
         )}
       </main>
 
