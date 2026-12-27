@@ -626,7 +626,7 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
 
   return (
     <div className="yt-root">
-      <main className="yt-page">
+      <main className="yt-page" id="main">
         <header className="yt-page-head">
           <div className="yt-page-head__text">
             <h1>{mode === 'board' ? `Доска ${currentBoard?.name ?? 'YouTrack'}` : mode === 'my' ? 'Мои задачи' : 'Поиск задач'}</h1>

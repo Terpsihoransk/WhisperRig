@@ -4,6 +4,10 @@ import { ApiError, apiFetch } from './api'
 import type { Device, MeResponse } from './api'
 import { Dashboard } from './Dashboard'
 import type { DashboardData } from './dashboard'
+import type { PageId } from './nav'
+import { useTheme } from './theme'
+import { LoadingState, ThemeToggle } from './ui'
+import type { ToastMessage } from './ui'
 
 function deviceName(): string {
   const platform = navigator.platform?.trim()
@@ -14,10 +18,14 @@ function LoginForm({
   busy,
   error,
   onLogin,
+  theme,
+  onToggleTheme,
 }: {
   busy: boolean
   error: string
   onLogin: (username: string, password: string) => void
+  theme: 'dark' | 'light'
+  onToggleTheme: () => void
 }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -28,41 +36,91 @@ function LoginForm({
   }
 
   return (
-    <main className="page">
-      <form className="card" onSubmit={handleSubmit}>
-        <h1>WhisperRig</h1>
-        <p className="muted">Вход в панель управления сервером</p>
-        {error && (
-          <p className="error" role="alert">
-            {error}
+    <main className="login-page">
+      <section className="login-brand" aria-labelledby="login-h1">
+        <div className="login-brand__top">
+          <span className="brand">WhisperRig</span>
+          <h1 id="login-h1">Пульт смены домашнего сервера</h1>
+          <p>
+            Вход в панель управления сервером whisperrig-server: дашборд служб, контейнеров и
+            диспетчера, а также разделы YouTrack, OpenCode и Джарвиса.
           </p>
-        )}
-        <label>
-          Логин
-          <input
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            autoComplete="username"
-            autoCapitalize="none"
-            required
-            disabled={busy}
-          />
-        </label>
-        <label>
-          Пароль
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-            required
-            disabled={busy}
-          />
-        </label>
-        <button type="submit" disabled={busy}>
-          {busy ? 'Входим…' : 'Войти'}
-        </button>
-      </form>
+        </div>
+        <div className="login-art">
+          <svg width="180" height="48" viewBox="0 0 180 48" aria-hidden="true">
+            <ellipse
+              cx="90"
+              cy="24"
+              rx="82"
+              ry="18"
+              fill="none"
+              stroke="var(--line-strong)"
+              strokeWidth="1"
+            />
+            <ellipse
+              cx="90"
+              cy="24"
+              rx="56"
+              ry="12"
+              fill="none"
+              stroke="var(--line)"
+              strokeWidth="1"
+              transform="rotate(-12 90 24)"
+            />
+            <circle cx="90" cy="24" r="9" fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1.5" />
+            <circle cx="150" cy="18" r="3" fill="var(--cyan)" />
+            <circle cx="34" cy="30" r="3" fill="var(--accent)" />
+          </svg>
+          <span>whisperrig-server, время сервера UTC+7 (Asia/Novosibirsk)</span>
+        </div>
+      </section>
+
+      <section className="login-form-wrap" aria-labelledby="form-title">
+        <form className="login-form" onSubmit={handleSubmit}>
+          <div className="between">
+            <h2 id="form-title">Вход в панель</h2>
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          </div>
+          {error && (
+            <p className="banner banner--error" role="alert">
+              <span className="banner__text">{error}</span>
+            </p>
+          )}
+          <label className="field" htmlFor="login-user">
+            <span className="field__label">Логин</span>
+            <input
+              id="login-user"
+              name="username"
+              type="text"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              autoComplete="username"
+              autoCapitalize="none"
+              required
+              disabled={busy}
+            />
+          </label>
+          <label className="field" htmlFor="login-pass">
+            <span className="field__label">Пароль</span>
+            <input
+              id="login-pass"
+              name="password"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              required
+              disabled={busy}
+            />
+          </label>
+          <button className="btn btn--primary btn--block" type="submit" disabled={busy}>
+            {busy ? 'Входим…' : 'Войти'}
+          </button>
+          <p className="field__hint">
+            Сессия браузера привязана к устройству и отзывается в списке устройств на дашборде.
+          </p>
+        </form>
+      </section>
     </main>
   )
 }
@@ -77,9 +135,17 @@ export default function App() {
   const [dashboardLoading, setDashboardLoading] = useState(true)
   const [dashboardError, setDashboardError] = useState('')
   const [wsState, setWsState] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
-  const [page, setPage] = useState<
-    'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis' | 'youtrack'
-  >('dashboard')
+  const [page, setPage] = useState<PageId>('dashboard')
+  const [toast, setToast] = useState<ToastMessage | null>(null)
+  const { theme, toggleTheme } = useTheme()
+
+  useEffect(() => {
+    if (!toast) {
+      return
+    }
+    const timer = window.setTimeout(() => setToast(null), 4500)
+    return () => window.clearTimeout(timer)
+  }, [toast])
 
   const loadDevices = useCallback(async () => {
     const data = await apiFetch<{ devices: Device[] }>('/api/v1/devices')
@@ -216,6 +282,7 @@ export default function App() {
     setDashboardError('')
     setWsState('connecting')
     setPage('dashboard')
+    setToast(null)
     setStage('unauth')
   }, [])
 
@@ -257,6 +324,7 @@ export default function App() {
       setDashboardError('')
       setWsState('connecting')
       setPage('dashboard')
+      setToast(null)
       setStage('unauth')
       setBusy(false)
     }
@@ -274,17 +342,24 @@ export default function App() {
         setDashboardLoading(true)
         setDashboardError('')
         setWsState('connecting')
+        setToast(null)
         setStage('unauth')
       } else {
         await loadDevices()
+        setToast({ id: Date.now(), tone: 'ok', text: 'Устройство отозвано.' })
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setMe(null)
         setDevices([])
+        setToast(null)
         setStage('unauth')
       } else {
-        setError(err instanceof Error ? err.message : 'Не удалось отозвать устройство')
+        setToast({
+          id: Date.now(),
+          tone: 'error',
+          text: err instanceof Error ? err.message : 'Не удалось отозвать устройство',
+        })
       }
     } finally {
       setBusy(false)
@@ -293,14 +368,22 @@ export default function App() {
 
   if (stage === 'loading') {
     return (
-      <main className="page">
-        <p className="muted">Загрузка…</p>
+      <main className="login-page login-page--loading">
+        <LoadingState label="Проверка сессии…" />
       </main>
     )
   }
 
   if (stage === 'unauth' || !me) {
-    return <LoginForm busy={busy} error={error} onLogin={handleLogin} />
+    return (
+      <LoginForm
+        busy={busy}
+        error={error}
+        onLogin={handleLogin}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+    )
   }
 
   return (
@@ -314,11 +397,15 @@ export default function App() {
       dashboardError={dashboardError}
       wsState={wsState}
       page={page}
+      theme={theme}
+      toast={toast}
+      onToggleTheme={toggleTheme}
       onPageChange={setPage}
       onLogout={handleLogout}
       onRevoke={handleRevoke}
       onRetry={handleRetry}
       onUnauthorized={handleUnauthorized}
+      onDismissToast={() => setToast(null)}
     />
   )
 }

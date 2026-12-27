@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiFetch } from './api'
+import { ConfirmDialog } from './ui'
 import {
   formatBytes,
   formatNumber,
@@ -211,7 +212,6 @@ export function ServerPage({
   const [catalogError, setCatalogError] = useState('')
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [pending, setPending] = useState<Confirmation | null>(null)
-  const [word, setWord] = useState('')
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [actionResult, setActionResult] = useState<{ ok: boolean; message: string } | null>(null)
@@ -290,7 +290,6 @@ export function ServerPage({
         body: JSON.stringify(body),
       })
       setPending(data)
-      setWord('')
       setDialog(null)
       void loadAudit()
     } catch (err) {
@@ -302,7 +301,7 @@ export function ServerPage({
     }
   }
 
-  async function confirmAction() {
+  async function confirmAction(word: string) {
     if (!pending) {
       return
     }
@@ -321,13 +320,11 @@ export function ServerPage({
       })
       setActionResult({ ok: result.status === 'ok', message: result.message })
       setPending(null)
-      setWord('')
       onRefresh()
       void loadAudit()
     } catch (err) {
       setActionError(errorMessage(err, 'Не удалось выполнить действие'))
       setPending(null)
-      setWord('')
       void loadAudit()
     } finally {
       setBusy(false)
@@ -338,8 +335,6 @@ export function ServerPage({
     dashboard?.services.items.map((item) => [item.unit, item]) ?? [],
   )
   const auditByUnit = catalog?.log_units ?? []
-  const canSubmitWord = !pending?.requires_word || word.trim().length > 0
-
   return (
     <div className="server-page">
       {actionError && (
@@ -545,65 +540,34 @@ export function ServerPage({
       </section>
 
       {dialog && (
-        <div className="modal-backdrop" role="presentation">
-          <div className="modal card" role="dialog" aria-modal="true" aria-labelledby="action-dialog-title">
-            <h2 id="action-dialog-title">{dialog.label}</h2>
-            <p>{dialog.description}</p>
-            <div className="modal-actions">
-              <button type="button" className="secondary" onClick={() => setDialog(null)} disabled={busy}>
-                Отмена
-              </button>
-              <button type="button" onClick={() => requestConfirmation()} disabled={busy}>
-                {busy ? 'Запрос…' : 'Продолжить'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={dialog.label}
+          text={dialog.description}
+          confirmLabel={busy ? 'Запрос…' : 'Продолжить'}
+          busy={busy}
+          onCancel={() => setDialog(null)}
+          onConfirm={() => {
+            void requestConfirmation()
+          }}
+        />
       )}
 
       {pending && (
-        <div className="modal-backdrop" role="presentation">
-          <div className="modal card" role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title">
-            <h2 id="confirm-dialog-title">Подтверждение: {pending.label}</h2>
-            <p className="muted small">
-              Одноразовое подтверждение действует до {formatTime(pending.expires_at)}
-              {pending.unit ? ` · ${pending.unit}` : ''}
-            </p>
-            {pending.requires_word && (
-              <label>
-                Введите слово «{catalog?.reboot.word ?? 'ПЕРЕЗАГРУЗИТЬ'}»
-                <input
-                  value={word}
-                  onChange={(event) => setWord(event.target.value)}
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  disabled={busy}
-                />
-              </label>
-            )}
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setPending(null)
-                  setWord('')
-                }}
-                disabled={busy}
-              >
-                Отмена
-              </button>
-              <button
-                type="button"
-                className={pending.action === 'server.reboot' ? 'danger' : undefined}
-                onClick={() => confirmAction()}
-                disabled={busy || !canSubmitWord}
-              >
-                {busy ? 'Выполняем…' : 'Подтвердить'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={`Подтверждение: ${pending.label}`}
+          text={`Одноразовое подтверждение действует до ${formatTime(pending.expires_at)}${pending.unit ? ` · ${pending.unit}` : ''}`}
+          context={<span>Действие входит в белый список и записывается в журнал.</span>}
+          confirmLabel={busy ? 'Выполняем…' : 'Подтвердить'}
+          danger={pending.action === 'server.reboot'}
+          requireWord={
+            pending.requires_word ? (catalog?.reboot.word ?? 'ПЕРЕЗАГРУЗИТЬ') : undefined
+          }
+          busy={busy}
+          onCancel={() => setPending(null)}
+          onConfirm={(confirmWord) => {
+            void confirmAction(confirmWord)
+          }}
+        />
       )}
     </div>
   )

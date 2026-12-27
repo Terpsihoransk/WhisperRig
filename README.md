@@ -7,7 +7,8 @@
 ## Структура
 
 - `server/` — FastAPI-приложение, SQLite (WAL, миграции), CLI `whisperrig`, тесты и ruff.
-- `web/` — React + TypeScript + Vite, ESLint, сборка в `web/dist`.
+- `web/` — React + TypeScript + Vite, ESLint, сборка в `web/dist`; дизайн-система «Нейроконтур смены»
+  (тёмная и светлая тема, самохостинг шрифтов Unbounded / Golos Text / JetBrains Mono в `web/public/fonts`).
 - `android/` — Gradle-проект Kotlin + Jetpack Compose.
 - `deploy/` — `whisperrig.service`, пример конфига, `install.sh`, инструкция OpenTunnel.
 

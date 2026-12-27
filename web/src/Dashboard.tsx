@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Device, MeResponse } from './api'
 import {
@@ -8,7 +9,6 @@ import {
   formatMsTime,
   formatNumber,
   formatPercent,
-  formatTime,
   formatUptime,
   problemTileStatus,
   serverTileStatus,
@@ -17,12 +17,72 @@ import {
 import type { DashboardData, DispatcherJob, SectionStatus } from './dashboard'
 import { DispatcherPage } from './DispatcherPage'
 import { JarvisPage } from './JarvisPage'
+import { NAV_ITEMS } from './nav'
+import type { PageId } from './nav'
 import { OpenCodePage } from './OpenCode'
 import { DockerPage } from './DockerPage'
 import { ServerPage } from './ServerPage'
+import type { Theme } from './theme'
+import {
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  OfflineBanner,
+  ThemeToggle,
+  Toast,
+} from './ui'
+import type { StatusTone, ToastMessage } from './ui'
 import { YouTrackPage } from './YouTrack'
 
 const TEMPERATURE_KEYS = ['cpu', 'gpu', 'nvme'] as const
+
+const DATE_FORMAT = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Asia/Novosibirsk',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
+
+const TIME_FORMAT = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Asia/Novosibirsk',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+const SNAPSHOT_TIME_FORMAT = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Asia/Novosibirsk',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+})
+
+function formatSnapshotTime(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : SNAPSHOT_TIME_FORMAT.format(date)
+}
+
+const SECTION_LEDES: Record<'server' | 'docker' | 'dispatcher' | 'settings', string> = {
+  server: 'Метрики сервера, службы и действия из белого списка. Опасные операции требуют подтверждения и пишутся в журнал.',
+  docker: 'Контейнеры, их состояние, логи и остановка через подтверждение. Удаление и exec запрещены.',
+  dispatcher: 'Служба диспетчера YouTrack, активные и последний запуски, ошибки и логи.',
+  settings: 'Раздел находится в разработке: профиль, настройки уведомлений и тихие часы появятся в следующих задачах.',
+}
+
+function usePageClock(): { date: string; time: string } {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 15000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return {
+    date: DATE_FORMAT.format(now).replace(/\s*г\.$/, ''),
+    time: TIME_FORMAT.format(now),
+  }
+}
 
 function statusText(status: SectionStatus): string {
   switch (status) {
@@ -35,6 +95,23 @@ function statusText(status: SectionStatus): string {
     default:
       return 'Нет данных'
   }
+}
+
+function statusTone(status: SectionStatus): StatusTone {
+  switch (status) {
+    case 'ok':
+      return 'ok'
+    case 'warning':
+      return 'warn'
+    case 'error':
+      return 'error'
+    default:
+      return 'off'
+  }
+}
+
+function StatusBadge({ status }: { status: SectionStatus }) {
+  return <span className={`badge badge--${statusTone(status)}`}>{statusText(status)}</span>
 }
 
 function jobValue(job: DispatcherJob, key: string): string {
@@ -64,10 +141,10 @@ function Tile({
   children: ReactNode
 }) {
   return (
-    <section className={`tile${className ? ` ${className}` : ''}`}>
+    <section className={`panel tile${className ? ` ${className}` : ''}`}>
       <header className="tile-header">
         <h2>{title}</h2>
-        <span className={`badge badge-${status}`}>{statusText(status)}</span>
+        <StatusBadge status={status} />
       </header>
       {error && (
         <p className="tile-error" role="alert">
@@ -93,7 +170,7 @@ function DashboardTiles({
   onPageChange,
 }: {
   data: DashboardData
-  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'jarvis') => void
+  onPageChange: (page: PageId) => void
 }) {
   const metrics = data.metrics
   const temperatures = TEMPERATURE_KEYS.map((key) => ({ key, ...metrics.temperatures[key] }))
@@ -207,9 +284,7 @@ function DashboardTiles({
                     </span>
                   ) : (
                     <span>
-                      <span className={`badge badge-${backup.status}`}>
-                        {statusText(backup.status)}
-                      </span>{' '}
+                      <StatusBadge status={backup.status} />{' '}
                       {backup.detail ?? '—'}
                       {backup.latest_file && (
                         <span className="muted small"> · {backup.latest_file}</span>
@@ -358,7 +433,7 @@ function DashboardTiles({
         )}
         <button
           type="button"
-          className="secondary small-button"
+          className="btn small-button"
           onClick={() => onPageChange('dispatcher')}
         >
           Открыть раздел
@@ -383,7 +458,7 @@ function DashboardTiles({
         </ul>
         <button
           type="button"
-          className="secondary small-button"
+          className="btn small-button"
           onClick={() => onPageChange('jarvis')}
         >
           Открыть раздел
@@ -415,11 +490,7 @@ function DashboardTiles({
         <p className="summary">{data.sections.youtrack.summary}</p>
       </Tile>
 
-      <Tile
-        title="Проблемы"
-        status={problemTileStatus(data)}
-        error={null}
-      >
+      <Tile title="Проблемы" status={problemTileStatus(data)} error={null}>
         {data.problems.items.length === 0 ? (
           <p className="muted">Проблем нет.</p>
         ) : (
@@ -440,6 +511,68 @@ function deviceName(device: Device): string {
   return device.current ? `${device.name} · это устройство` : device.name
 }
 
+function DevicesPanel({
+  devices,
+  busy,
+  onRequestRevoke,
+}: {
+  devices: Device[]
+  busy: boolean
+  onRequestRevoke: (device: Device) => void
+}) {
+  return (
+    <section className="panel" aria-labelledby="devices-title">
+      <div className="panel__head">
+        <h2 className="panel__title" id="devices-title">
+          Устройства
+        </h2>
+        <span className="panel__meta">
+          {devices.length > 0 ? `активных: ${devices.length}` : 'активных нет'}
+        </span>
+      </div>
+      {devices.length === 0 ? (
+        <EmptyState
+          title="Активных устройств нет"
+          text="Вход в панель не привязан ни к одному устройству."
+        />
+      ) : (
+        <ul className="data-list">
+          {devices.map((device) => (
+            <li key={device.id} className="data-row device-row">
+              <div className="data-row__main device-row__main">
+                <div className="device-row__text">
+                  <span className="device-name">{device.name}</span>
+                  <div className="data-row__meta device-meta">
+                    <span className="badge badge--off">
+                      {device.kind === 'web' ? 'Веб' : 'Android'}
+                    </span>
+                    {device.current && <span className="badge badge--accent">это устройство</span>}
+                    <span>
+                      Вход: {formatDeviceDate(device.created_at)} · Активность:{' '}
+                      {formatDeviceDate(device.last_seen_at)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="data-row__end">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => onRequestRevoke(device)}
+                  disabled={busy}
+                  aria-label={`Отозвать ${deviceName(device)}`}
+                >
+                  Отозвать
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 export function Dashboard({
   me,
   devices,
@@ -450,11 +583,15 @@ export function Dashboard({
   dashboardError,
   wsState,
   page,
+  theme,
+  toast,
+  onToggleTheme,
   onPageChange,
   onLogout,
   onRevoke,
   onRetry,
   onUnauthorized,
+  onDismissToast,
 }: {
   me: MeResponse
   devices: Device[]
@@ -464,182 +601,292 @@ export function Dashboard({
   dashboardLoading: boolean
   dashboardError: string
   wsState: 'connecting' | 'connected' | 'disconnected'
-  page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis' | 'youtrack'
-  onPageChange: (
-    page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis' | 'youtrack',
-  ) => void
+  page: PageId
+  theme: Theme
+  toast: ToastMessage | null
+  onToggleTheme: () => void
+  onPageChange: (page: PageId) => void
   onLogout: () => void
   onRevoke: (id: number) => void
   onRetry: () => void
   onUnauthorized: () => void
+  onDismissToast: () => void
 }) {
+  const [revokeDevice, setRevokeDevice] = useState<Device | null>(null)
+  const clock = usePageClock()
+  const currentSection = NAV_ITEMS.find((item) => item.id === page) ?? NAV_ITEMS[0]
+  const snapshotTime = dashboard ? formatSnapshotTime(dashboard.generated_at) : null
+  const activeJobs = dashboard?.sections.dispatcher.active_jobs.length
+  const userInitial = (me.user.username.trim()[0] ?? '?').toUpperCase()
+  const deviceKind = me.device.kind === 'android' ? 'Android' : 'Веб'
+  const liveText =
+    wsState === 'connected'
+      ? 'поток жив'
+      : wsState === 'connecting'
+        ? 'подключение…'
+        : 'поток прерван'
+  const liveClass =
+    wsState === 'connected'
+      ? 'live'
+      : wsState === 'connecting'
+        ? 'live live--warn'
+        : 'live live--error'
+
   return (
-    <main className="dashboard-page">
-      <header className="card topbar">
-        <div>
-          <h1>WhisperRig</h1>
-          <p className="muted">Пользователь: {me.user.username}</p>
-        </div>
-        <div className="topbar-actions">
-          <span className={`connection connection-${wsState}`}>
-            {wsState === 'connected'
-              ? 'Онлайн'
-              : wsState === 'connecting'
-                ? 'Подключение…'
-                : 'Нет соединения'}
-          </span>
-          {dashboard && <span className="muted small">Данные: {formatTime(dashboard.generated_at)}</span>}
-          <button type="button" className="secondary" onClick={onLogout} disabled={busy}>
-            Выйти
-          </button>
-        </div>
-      </header>
-
-      <nav className="nav-tabs" aria-label="Разделы">
-        <button
-          type="button"
-          className={page === 'dashboard' ? 'tab tab-active' : 'tab'}
-          onClick={() => onPageChange('dashboard')}
-          aria-current={page === 'dashboard' ? 'page' : undefined}
-        >
-          Дашборд
-        </button>
-        <button
-          type="button"
-          className={page === 'server' ? 'tab tab-active' : 'tab'}
-          onClick={() => onPageChange('server')}
-          aria-current={page === 'server' ? 'page' : undefined}
-        >
-          Сервер
-        </button>
-        <button
-          type="button"
-          className={page === 'docker' ? 'tab tab-active' : 'tab'}
-          onClick={() => onPageChange('docker')}
-          aria-current={page === 'docker' ? 'page' : undefined}
-        >
-          Docker
-        </button>
-        <button
-          type="button"
-          className={page === 'dispatcher' ? 'tab tab-active' : 'tab'}
-          onClick={() => onPageChange('dispatcher')}
-          aria-current={page === 'dispatcher' ? 'page' : undefined}
-        >
-          Диспетчер
-        </button>
-        <button
-          type="button"
-          className={page === 'opencode' ? 'tab tab-active' : 'tab'}
-          onClick={() => onPageChange('opencode')}
-          aria-current={page === 'opencode' ? 'page' : undefined}
-        >
-          OpenCode
-        </button>
-        <button
-          type="button"
-          className={page === 'jarvis' ? 'tab tab-active' : 'tab'}
-          onClick={() => onPageChange('jarvis')}
-          aria-current={page === 'jarvis' ? 'page' : undefined}
-        >
-          Джарвис
-        </button>
-        <button
-          type="button"
-          className={page === 'youtrack' ? 'tab tab-active' : 'tab'}
-          onClick={() => onPageChange('youtrack')}
-          aria-current={page === 'youtrack' ? 'page' : undefined}
-        >
-          YouTrack
-        </button>
-      </nav>
-
-      {wsState === 'disconnected' && (
-        <p className="banner banner-warning" role="status">
-          Соединение потеряно — данные могли устареть. Идёт переподключение…
-        </p>
-      )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-
-      {page === 'opencode' ? (
-        <OpenCodePage onUnauthorized={onUnauthorized} />
-      ) : page === 'jarvis' ? (
-        <JarvisPage onUnauthorized={onUnauthorized} />
-      ) : page === 'youtrack' ? (
-        <YouTrackPage onUnauthorized={onUnauthorized} />
-      ) : page === 'server' ? (
-        <ServerPage
-          dashboard={dashboard}
-          dashboardLoading={dashboardLoading}
-          dashboardError={dashboardError}
-          onRefresh={onRetry}
-        />
-      ) : page === 'docker' ? (
-        <DockerPage />
-      ) : page === 'dispatcher' ? (
-        <DispatcherPage />
-      ) : dashboardLoading && !dashboard ? (
-        <p className="muted">Загрузка данных дашборда…</p>
-      ) : dashboard ? (
-        <>
-          {dashboardError && (
-            <p className="banner banner-error" role="alert">
-              {dashboardError}
-            </p>
-          )}
-          <DashboardTiles data={dashboard} onPageChange={onPageChange} />
-        </>
-      ) : (
-        <section className="card">
-          <p className="error" role="alert">
-            {dashboardError || 'Не удалось загрузить данные дашборда'}
-          </p>
-          <button type="button" onClick={onRetry} disabled={busy}>
-            Повторить
-          </button>
-        </section>
-      )}
-
-      {page === 'dashboard' && (
-      <section className="card">
-        <h2>Устройства</h2>
-        {devices.length === 0 ? (
-          <p className="muted">Активных устройств нет.</p>
-        ) : (
-          <ul className="devices">
-            {devices.map((device) => (
-              <li key={device.id}>
-                <div>
-                  <strong>{device.name}</strong>{' '}
-                  <span className="muted">
-                    {device.kind === 'web' ? 'Веб' : 'Android'}
-                    {device.current ? ' · это устройство' : ''}
-                  </span>
-                  <div className="muted small">
-                    Вход: {formatDeviceDate(device.created_at)} · Активность:{' '}
-                    {formatDeviceDate(device.last_seen_at)}
-                  </div>
-                </div>
+    <div className="app">
+      <a className="skip-link" href="#main">
+        К содержанию
+      </a>
+      <aside className="rail">
+        <span className="brand">WhisperRig</span>
+        <p className="brand-sub">whisperrig-server</p>
+        <nav className="rail-nav" aria-label="Разделы">
+          <ul>
+            {NAV_ITEMS.map((item) => (
+              <li key={item.id}>
                 <button
                   type="button"
-                  className="secondary"
-                  onClick={() => onRevoke(device.id)}
-                  disabled={busy}
-                  aria-label={`Отозвать ${deviceName(device)}`}
+                  className="rail-link"
+                  aria-current={page === item.id ? 'page' : undefined}
+                  onClick={() => onPageChange(item.id)}
                 >
-                  Отозвать
+                  <span className="nav-idx">{item.index}</span>
+                  {item.label}
                 </button>
               </li>
             ))}
           </ul>
+        </nav>
+        <div className="me">
+          <span className="avatar" aria-hidden="true">
+            {userInitial}
+          </span>
+          <div className="me-text">
+            <p className="me-name">{me.user.username}</p>
+            <p className="me-role">{deviceKind} · сессия</p>
+          </div>
+        </div>
+      </aside>
+
+      <div className="frame">
+        <header className="topbar">
+          <p className="crumb">{currentSection.label.toLowerCase()} / нейроконтур смены</p>
+          <div className="topbar__end">
+            <span className={liveClass} role="status">
+              <svg width="72" height="16" viewBox="0 0 72 16" aria-hidden="true">
+                <path
+                  d="M0 8 H18 L22 3 L26 13 L30 6 L34 10 H72"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {liveText}
+            </span>
+            <span>{clock.date}</span>
+            <span className="topbar__time">{clock.time}</span>
+            <span>UTC+7</span>
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            <button
+              type="button"
+              className="btn btn--ghost theme-btn"
+              onClick={onLogout}
+              disabled={busy}
+            >
+              Выйти
+            </button>
+          </div>
+        </header>
+
+        {wsState === 'disconnected' && (
+          <div className="shell-banner">
+            <OfflineBanner
+              staleText={
+                snapshotTime
+                  ? `Последний снимок получен в ${snapshotTime}; данные могли устареть.`
+                  : undefined
+              }
+            />
+          </div>
         )}
-      </section>
+        {error && (
+          <div className="shell-banner">
+            <p className="banner banner--error" role="alert">
+              <span className="banner__text">{error}</span>
+            </p>
+          </div>
+        )}
+
+        {page === 'opencode' ? (
+          <div className="shell-embed">
+            <OpenCodePage onUnauthorized={onUnauthorized} />
+          </div>
+        ) : page === 'jarvis' ? (
+          <div className="shell-embed">
+            <JarvisPage onUnauthorized={onUnauthorized} />
+          </div>
+        ) : page === 'youtrack' ? (
+          <div className="shell-embed">
+            <YouTrackPage onUnauthorized={onUnauthorized} />
+          </div>
+        ) : (
+          <main className="page" id="main">
+            {page === 'dashboard' ? (
+              <>
+                <header className="page-head">
+                  <div className="page-head__text">
+                    <h1>Дашборд смены</h1>
+                    <p className="page-lede">
+                      {snapshotTime
+                        ? `Сводка whisperrig-server на ${snapshotTime} UTC+7: метрики, службы, контейнеры, диспетчер, OpenCode, Джарвис и YouTrack.`
+                        : 'Снимок whisperrig-server ещё не получен: метрики, службы, контейнеры, диспетчер, OpenCode, Джарвис и YouTrack появятся после ответа сервера.'}{' '}
+                      Данные обновляются по WebSocket.
+                    </p>
+                  </div>
+                  {dashboard && activeJobs !== undefined && (
+                    <div className="page-head__metric">
+                      <p className="head-metric" aria-label={`Агентов в работе: ${activeJobs}`}>
+                        {activeJobs}
+                      </p>
+                      <p className="head-metric__cap">агентов в работе</p>
+                    </div>
+                  )}
+                </header>
+                {dashboardLoading && !dashboard ? (
+                  <section className="panel">
+                    <LoadingState label="Загрузка снимка сервера и статусов служб…" />
+                  </section>
+                ) : dashboard ? (
+                  <>
+                    {dashboardError && (
+                      <p className="banner banner--error" role="alert">
+                        <span className="banner__text">{dashboardError}</span>
+                      </p>
+                    )}
+                    <DashboardTiles data={dashboard} onPageChange={onPageChange} />
+                  </>
+                ) : (
+                  <section className="panel">
+                    <ErrorState
+                      title="Не удалось получить снимок"
+                      text={
+                        dashboardError ||
+                        'Сервер не ответил на запрос дашборда. Прежние значения не выдаются за свежие.'
+                      }
+                      actionLabel="Повторить"
+                      onAction={onRetry}
+                      busy={busy}
+                    />
+                  </section>
+                )}
+                <DevicesPanel
+                  devices={devices}
+                  busy={busy}
+                  onRequestRevoke={setRevokeDevice}
+                />
+              </>
+            ) : page === 'server' ? (
+              <>
+                <header className="page-head">
+                  <div className="page-head__text">
+                    <h1>Сервер</h1>
+                    <p className="page-lede">{SECTION_LEDES.server}</p>
+                  </div>
+                </header>
+                <ServerPage
+                  dashboard={dashboard}
+                  dashboardLoading={dashboardLoading}
+                  dashboardError={dashboardError}
+                  onRefresh={onRetry}
+                />
+              </>
+            ) : page === 'docker' ? (
+              <>
+                <header className="page-head">
+                  <div className="page-head__text">
+                    <h1>Docker</h1>
+                    <p className="page-lede">{SECTION_LEDES.docker}</p>
+                  </div>
+                </header>
+                <DockerPage />
+              </>
+            ) : page === 'dispatcher' ? (
+              <>
+                <header className="page-head">
+                  <div className="page-head__text">
+                    <h1>Диспетчер</h1>
+                    <p className="page-lede">{SECTION_LEDES.dispatcher}</p>
+                  </div>
+                </header>
+                <DispatcherPage />
+              </>
+            ) : (
+              <>
+                <header className="page-head">
+                  <div className="page-head__text">
+                    <h1>Настройки</h1>
+                    <p className="page-lede">{SECTION_LEDES.settings}</p>
+                  </div>
+                </header>
+                <section className="panel">
+                  <EmptyState
+                    title="Раздел в разработке"
+                    text="Профиль, категории уведомлений и тихие часы появятся в следующих задачах. Список устройств с отзывом уже доступен на дашборде."
+                  />
+                </section>
+              </>
+            )}
+          </main>
+        )}
+
+        <footer className="foot">
+          <span>Источник: API WhisperRig и WebSocket /api/v1/ws</span>
+          <span>Время сервера: Asia/Novosibirsk (UTC+7)</span>
+        </footer>
+      </div>
+
+      <nav className="bottom-nav" aria-label="Разделы на телефоне">
+        {NAV_ITEMS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="bottom-nav__link"
+            aria-current={page === item.id ? 'page' : undefined}
+            onClick={() => onPageChange(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      {revokeDevice && (
+        <ConfirmDialog
+          title="Отозвать устройство?"
+          text={
+            revokeDevice.current
+              ? `Сессия «${revokeDevice.name}» — текущая. После отзыва браузер выйдет из панели и потребуется войти снова.`
+              : `Сессия «${revokeDevice.name}» завершится, и на устройстве потребуется войти заново.`
+          }
+          context={
+            <span>
+              {revokeDevice.kind === 'web' ? 'Веб' : 'Android'} · Вход:{' '}
+              {formatDeviceDate(revokeDevice.created_at)}
+            </span>
+          }
+          confirmLabel="Отозвать"
+          danger
+          busy={busy}
+          onCancel={() => setRevokeDevice(null)}
+          onConfirm={() => {
+            const target = revokeDevice
+            setRevokeDevice(null)
+            onRevoke(target.id)
+          }}
+        />
       )}
-    </main>
+      {toast && <Toast toast={toast} onDismiss={onDismissToast} />}
+    </div>
   )
 }
 
