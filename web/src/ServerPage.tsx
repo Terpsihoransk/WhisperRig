@@ -932,6 +932,7 @@ export function ServerPage({
         <ConfirmDialog
           title={dialog.label}
           text={dialog.description}
+          className="dialog--compact"
           confirmLabel={busy ? 'Запрос…' : 'Продолжить'}
           busy={busy}
           onCancel={() => setDialog(null)}
@@ -945,6 +946,7 @@ export function ServerPage({
         <ConfirmDialog
           title={`Подтверждение: ${pending.label}`}
           text={`Одноразовое подтверждение действует до ${formatTime(pending.expires_at)}${pending.unit ? ` · ${pending.unit}` : ''}`}
+          className="dialog--compact"
           context={<span>Действие входит в белый список и записывается в журнал.</span>}
           confirmLabel={busy ? 'Выполняем…' : 'Подтвердить'}
           danger={pending.action === 'server.reboot'}
