@@ -772,11 +772,11 @@ label {
     color var(--dur-fast) var(--ease-out);
 }
 
-:where(button:not(.btn):not(.rail-link):not(.bottom-nav__link)):hover {
+:where(button:not(.btn):not(.rail-link):not(.bottom-nav__link):hover) {
   background: var(--panel-2);
 }
 
-:where(button:not(.btn):not(.rail-link):not(.bottom-nav__link)):disabled,
+:where(button:not(.btn):not(.rail-link):not(.bottom-nav__link):disabled),
 button.btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;

@@ -18,6 +18,13 @@ export function readStoredTheme(): Theme {
 
 export function applyTheme(theme: Theme): void {
   document.documentElement.dataset.mode = theme
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (meta) {
+    const background = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+    if (background) {
+      meta.content = background
+    }
+  }
 }
 
 export function useTheme(): { theme: Theme; toggleTheme: () => void } {
@@ -25,19 +32,15 @@ export function useTheme(): { theme: Theme; toggleTheme: () => void } {
 
   useEffect(() => {
     applyTheme(theme)
+    try {
+      window.localStorage.setItem(STORAGE_KEY, theme)
+    } catch {
+      // Без сохранения тема всё равно переключится до перезагрузки страницы.
+    }
   }, [theme])
 
   const toggleTheme = useCallback(() => {
-    setTheme((current) => {
-      const next: Theme = current === 'dark' ? 'light' : 'dark'
-      try {
-        window.localStorage.setItem(STORAGE_KEY, next)
-      } catch {
-        // Без сохранения тема всё равно переключится до перезагрузки страницы.
-      }
-      applyTheme(next)
-      return next
-    })
+    setTheme((current) => (current === 'dark' ? 'light' : 'dark'))
   }, [])
 
   return { theme, toggleTheme }

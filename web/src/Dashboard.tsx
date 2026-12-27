@@ -738,9 +738,10 @@ export function Dashboard({
                   <div className="page-head__text">
                     <h1>Дашборд смены</h1>
                     <p className="page-lede">
-                      Сводка whisperrig-server на {snapshotTime ?? '—'} UTC+7: метрики, службы,
-                      контейнеры, диспетчер, OpenCode, Джарвис и YouTrack. Данные обновляются по
-                      WebSocket.
+                      {snapshotTime
+                        ? `Сводка whisperrig-server на ${snapshotTime} UTC+7: метрики, службы, контейнеры, диспетчер, OpenCode, Джарвис и YouTrack.`
+                        : 'Снимок whisperrig-server ещё не получен: метрики, службы, контейнеры, диспетчер, OpenCode, Джарвис и YouTrack появятся после ответа сервера.'}{' '}
+                      Данные обновляются по WebSocket.
                     </p>
                   </div>
                   {dashboard && activeJobs !== undefined && (
