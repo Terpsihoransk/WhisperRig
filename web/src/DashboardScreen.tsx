@@ -469,13 +469,12 @@ function EntityStrip({
 }
 
 function JobProjectLink({
-  job,
+  project,
   onOpenProject,
 }: {
-  job: DispatcherJob
+  project: string | null
   onOpenProject?: (project: string) => void
 }) {
-  const project = jobText(job, 'project')
   if (!project) {
     return null
   }
@@ -487,6 +486,11 @@ function JobProjectLink({
       {project}
     </button>
   )
+}
+
+function jobProject(job: DispatcherJob, fallback?: string | null): string | null {
+  const value = jobText(job, 'project') ?? fallback?.trim()
+  return value ? value : null
 }
 
 function RunRow({
@@ -504,7 +508,7 @@ function RunRow({
       <span className="run-row__main">
         <span className="run-row__id">{issue}</span>
         <span className="run-row__role">{role}</span>
-        <JobProjectLink job={job} onOpenProject={onOpenProject} />
+        <JobProjectLink project={jobProject(job)} onOpenProject={onOpenProject} />
         <span className={`badge badge--accent`}>в работе</span>
       </span>
       <span className="run-row__time">{started ? formatMsTime(started).slice(0, 5) : '—'}</span>
@@ -605,6 +609,7 @@ export function DashboardScreen({
   const dispatcher = dashboard.sections.dispatcher
   const activeJobs = dispatcher.active_jobs
   const lastJob = dispatcher.last_job
+  const lastProject = lastJob ? jobProject(lastJob, dispatcher.last_project) : null
   const recentActions = [...dispatcher.recent_actions].reverse().slice(0, 6)
   const catalog = extras.catalog
   const canStart = (unit: string) =>
@@ -871,9 +876,14 @@ export function DashboardScreen({
             <p className="small muted">
               Последний запуск: {jobText(lastJob, 'issue') ?? '—'} ·{' '}
               {jobText(lastJob, 'role') ?? '—'} · {jobText(lastJob, 'agent') ?? '—'} ·{' '}
-              {jobText(lastJob, 'user') ?? '—'} ·{' '}
-              <JobProjectLink job={lastJob} onOpenProject={onOpenProject} /> ·{' '}
-              {formatOutcome(jobText(lastJob, 'outcome'))}
+              {jobText(lastJob, 'user') ?? '—'}
+              {lastProject && (
+                <>
+                  {' · '}
+                  <JobProjectLink project={lastProject} onOpenProject={onOpenProject} />
+                </>
+              )}{' '}
+              · {formatOutcome(jobText(lastJob, 'outcome'))}
               {jobTimeValue(lastJob, 'finished_at')
                 ? ` · ${formatMsTime(jobTimeValue(lastJob, 'finished_at'))}`
                 : ''}

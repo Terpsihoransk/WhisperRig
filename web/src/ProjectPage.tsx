@@ -1091,7 +1091,12 @@ export function ProjectPage({
                 </div>
                 {flowerRuns.some((run) => run.truncated) && (
                   <p className="field__hint">
-                    У части запусков в таблице показаны первые {flowerRuns.find((run) => run.truncated)?.steps.length} шагов; полные итоги — в сводке и таблице запусков.
+                    У части запусков в таблице показаны первые{' '}
+                    {flowerRuns.reduce(
+                      (max, run) => (run.truncated ? Math.max(max, run.steps.length) : max),
+                      0,
+                    )}{' '}
+                    шагов; полные итоги — в сводке и таблице запусков.
                   </p>
                 )}
               </section>

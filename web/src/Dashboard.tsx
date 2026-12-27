@@ -181,9 +181,15 @@ export function Dashboard({
         : 'live live--error'
 
   function changePage(next: PageId) {
-    setDispatcherLog(null)
-    setOpenCodeSession(null)
-    setYouTrackIssue(null)
+    if (next !== 'dispatcher') {
+      setDispatcherLog(null)
+    }
+    if (next !== 'opencode') {
+      setOpenCodeSession(null)
+    }
+    if (next !== 'youtrack') {
+      setYouTrackIssue(null)
+    }
     onPageChange(next)
   }
 
