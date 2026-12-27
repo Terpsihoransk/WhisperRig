@@ -753,9 +753,8 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                 <li className="jr-row">
                   <span className="jr-row-main">
                     <span className={`jr-lamp ${jarvis.alarm.enabled ? 'jr-lamp--ok' : 'jr-lamp--off'}`} />
-                    <span>
+                    <span className="jr-row-text">
                       <strong>Будильник {jarvis.alarm.time}</strong>
-                      <br />
                       <span className="jr-row-meta">
                         рабочие дни по производственному календарю; последнее срабатывание{' '}
                         {jarvis.alarm.last_fired_date ?? '—'}
@@ -773,8 +772,10 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                 </li>
                 <li className="jr-row">
                   <span className="jr-row-main">
-                    <span>Тест будильника</span>
-                    <span className="jr-row-meta">запускает сценарий из четырёх циклов</span>
+                    <span className="jr-row-text">
+                      <strong>Тест будильника</strong>
+                      <span className="jr-row-meta">запускает сценарий из четырёх циклов</span>
+                    </span>
                   </span>
                   <span className="jr-row-end">
                     <button
@@ -789,9 +790,11 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                 </li>
                 <li className="jr-row">
                   <span className="jr-row-main">
-                    <span>Ходить в OpenCode</span>
-                    <span className="jr-row-meta">
-                      вопросы сверх локальных команд уходят в OpenCode
+                    <span className="jr-row-text">
+                      <strong>Ходить в OpenCode</strong>
+                      <span className="jr-row-meta">
+                        вопросы сверх локальных команд уходят в OpenCode
+                      </span>
                     </span>
                   </span>
                   <span className="jr-row-end">
@@ -1095,7 +1098,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       {reminderDialog && (
         <div className="modal-backdrop" role="presentation">
           <form
-            className="modal card jr-modal"
+            className="modal jr-modal"
             onSubmit={submitReminder}
             role="dialog"
             aria-modal="true"
@@ -1157,13 +1160,13 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
             <div className="modal-actions">
               <button
                 type="button"
-                className="secondary"
+                className="jr-btn jr-btn--ghost"
                 onClick={() => setReminderDialog(null)}
                 disabled={busy}
               >
                 Отмена
               </button>
-              <button type="submit" disabled={busy}>
+              <button type="submit" className="jr-btn jr-btn--primary" disabled={busy}>
                 {busy
                   ? 'Сохраняем…'
                   : reminderDialog.mode === 'create'
@@ -1178,7 +1181,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       {deleteTarget && (
         <div className="modal-backdrop" role="presentation">
           <div
-            className="modal card jr-modal"
+            className="modal jr-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="jr-delete-title"
@@ -1191,13 +1194,18 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
             <div className="modal-actions">
               <button
                 type="button"
-                className="secondary"
+                className="jr-btn jr-btn--ghost"
                 onClick={() => setDeleteTarget(null)}
                 disabled={busy}
               >
                 Отмена
               </button>
-              <button type="button" onClick={confirmDeleteReminder} disabled={busy}>
+              <button
+                type="button"
+                className="jr-btn jr-btn--danger"
+                onClick={confirmDeleteReminder}
+                disabled={busy}
+              >
                 {busy ? 'Удаляем…' : 'Удалить'}
               </button>
             </div>
@@ -1208,7 +1216,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       {serviceDialog && (
         <div className="modal-backdrop" role="presentation">
           <div
-            className="modal card jr-modal"
+            className="modal jr-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="jr-service-dialog-title"
@@ -1218,13 +1226,18 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
             <div className="modal-actions">
               <button
                 type="button"
-                className="secondary"
+                className="jr-btn jr-btn--ghost"
                 onClick={() => setServiceDialog(null)}
                 disabled={busy}
               >
                 Отмена
               </button>
-              <button type="button" onClick={requestServiceAction} disabled={busy}>
+              <button
+                type="button"
+                className="jr-btn jr-btn--primary"
+                onClick={requestServiceAction}
+                disabled={busy}
+              >
                 {busy ? 'Запрос…' : 'Продолжить'}
               </button>
             </div>
@@ -1235,7 +1248,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       {pending && (
         <div className="modal-backdrop" role="presentation">
           <div
-            className="modal card jr-modal"
+            className="modal jr-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="jr-confirm-title"
@@ -1247,13 +1260,18 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
             <div className="modal-actions">
               <button
                 type="button"
-                className="secondary"
+                className="jr-btn jr-btn--ghost"
                 onClick={() => setPending(null)}
                 disabled={busy}
               >
                 Отмена
               </button>
-              <button type="button" onClick={confirmServiceAction} disabled={busy}>
+              <button
+                type="button"
+                className="jr-btn jr-btn--primary"
+                onClick={confirmServiceAction}
+                disabled={busy}
+              >
                 {busy ? 'Выполняем…' : 'Подтвердить'}
               </button>
             </div>
