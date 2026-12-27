@@ -293,7 +293,7 @@
     <string name="dispatcher_field_outcome">Итог</string>
     <string name="dispatcher_field_finished">Финиш</string>
     <string name="dispatcher_field_log">Лог</string>
-    <string name="dispatcher_log_value">%1$s (%2$d КБ)</string>
+    <string name="dispatcher_log_value">%1$s (%2$s КБ)</string>
     <string name="dispatcher_errors_title">Ошибки и сетевые сбои</string>
     <string name="dispatcher_errors_hint">status.json</string>
     <string name="dispatcher_errors_count">Ошибок диспетчера</string>
@@ -312,7 +312,7 @@
     <string name="dispatcher_log_issue">Задача: %1$s</string>
     <string name="dispatcher_log_no_issue">Задача не определена</string>
     <string name="dispatcher_log_role"> · роль: %1$s</string>
-    <string name="dispatcher_log_meta">%1$s · %2$d КБ</string>
+    <string name="dispatcher_log_meta">%1$s · %2$s КБ</string>
     <string name="dispatcher_log_open">Открыть</string>
     <string name="dispatcher_log_viewer_title">Лог запуска</string>
     <string name="dispatcher_log_loading">Загрузка лога…</string>
@@ -329,6 +329,11 @@
     <string name="settings_device_kind_android">Android</string>
     <string name="settings_device_meta">Создано %1$s · активность %2$s</string>
     <string name="settings_revoke">Отозвать</string>
+    <string name="a11y_revoke_device">Отозвать устройство «%1$s»</string>
+    <string name="a11y_service_switch">Служба %1$s</string>
+    <string name="a11y_container_switch">Контейнер %1$s</string>
+    <string name="a11y_category_switch">Уведомления: %1$s</string>
+    <string name="a11y_quiet_hours_switch">Тихие часы</string>
     <string name="settings_revoke_title">Отозвать устройство?</string>
     <string name="settings_revoke_current">Это устройство: после отзыва текущая сессия завершится, приложение вернётся на экран входа.</string>
     <string name="settings_revoke_other">Устройство «%1$s» потеряет доступ: его токен перестанет работать.</string>

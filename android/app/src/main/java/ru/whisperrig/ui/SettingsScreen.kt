@@ -32,6 +32,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.whisperrig.R
@@ -249,6 +251,8 @@ private fun DeviceRow(
             formatServerDateTime(device.lastSeenAt),
         ),
     ).joinToString(" · ")
+    val deviceLabel = device.name.ifBlank { device.kind.ifBlank { "—" } }
+    val revokeDescription = stringResource(R.string.a11y_revoke_device, deviceLabel)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -259,7 +263,7 @@ private fun DeviceRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = device.name.ifBlank { device.kind.ifBlank { "—" } },
+                text = deviceLabel,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -278,7 +282,9 @@ private fun DeviceRow(
         TextButton(
             onClick = { onRequestRevoke(device) },
             enabled = enabled,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .semantics { contentDescription = revokeDescription },
         ) {
             Text(stringResource(R.string.settings_revoke))
         }
@@ -347,6 +353,8 @@ private fun CategoriesContent(
     Column {
         items.forEach { item ->
             val checked = settings.categories[item.key] ?: item.enabled
+            val label = item.label.ifBlank { item.key }
+            val switchDescription = stringResource(R.string.a11y_category_switch, label)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -355,7 +363,7 @@ private fun CategoriesContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = item.label.ifBlank { item.key },
+                    text = label,
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f),
                 )
@@ -363,6 +371,7 @@ private fun CategoriesContent(
                     checked = checked,
                     onCheckedChange = { enabled -> onCategoryChange(item.key, enabled) },
                     enabled = !state.updating,
+                    modifier = Modifier.semantics { contentDescription = switchDescription },
                 )
             }
         }
@@ -377,6 +386,7 @@ private fun QuietHoursCard(
     onQuietEndChange: (String) -> Unit,
     onSaveQuietHours: () -> Unit,
 ) {
+    val quietSwitchDescription = stringResource(R.string.a11y_quiet_hours_switch)
     SectionCard {
         Column {
             Row(
@@ -401,6 +411,7 @@ private fun QuietHoursCard(
                     checked = state.quietEnabled,
                     onCheckedChange = onQuietEnabledChange,
                     enabled = state.settings != null && !state.updating,
+                    modifier = Modifier.semantics { contentDescription = quietSwitchDescription },
                 )
             }
             Spacer(Modifier.height(8.dp))

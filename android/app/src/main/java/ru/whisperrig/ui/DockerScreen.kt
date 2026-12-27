@@ -31,6 +31,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.whisperrig.R
@@ -108,7 +110,7 @@ fun DockerScreen(
 
             SectionCard {
                 Column {
-                    if (state.error != null && containers == null) {
+                    if (state.error != null && containers.isNullOrEmpty()) {
                         ErrorBanner(state.error)
                         Spacer(Modifier.height(8.dp))
                         Button(
@@ -205,6 +207,7 @@ private fun ContainerRow(
     val stopLabel = stringResource(R.string.docker_action_stop)
     val startDescription = stringResource(R.string.docker_action_description, startLabel, container.name)
     val stopDescription = stringResource(R.string.docker_action_description, stopLabel, container.name)
+    val switchDescription = stringResource(R.string.a11y_container_switch, container.name)
     val running = container.isRunning()
     Row(
         modifier = Modifier
@@ -256,6 +259,7 @@ private fun ContainerRow(
                 }
             },
             enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = switchDescription },
         )
     }
 }

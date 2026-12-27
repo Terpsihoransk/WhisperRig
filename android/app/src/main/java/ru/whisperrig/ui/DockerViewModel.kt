@@ -187,11 +187,7 @@ class DockerViewModel(
                     it.copy(
                         containersLoading = false,
                         refreshing = false,
-                        containers = emptyList(),
                         error = DashboardError.Server(response.error),
-                        selectedName = null,
-                        logs = null,
-                        logsError = null,
                     )
                 }
                 return
@@ -220,11 +216,7 @@ class DockerViewModel(
                 it.copy(
                     containersLoading = false,
                     refreshing = false,
-                    containers = emptyList(),
                     error = exceptionToError(e),
-                    selectedName = null,
-                    logs = null,
-                    logsError = null,
                 )
             }
         }

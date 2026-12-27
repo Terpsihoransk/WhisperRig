@@ -81,8 +81,7 @@ class SettingsViewModel(
     }
 
     fun setQuietEnabled(enabled: Boolean) {
-        _state.update { it.copy(quietEnabled = enabled, quietError = null) }
-        saveQuietHours()
+        saveQuietHours(enabled)
     }
 
     fun setQuietStart(value: String) {
@@ -94,6 +93,10 @@ class SettingsViewModel(
     }
 
     fun saveQuietHours() {
+        saveQuietHours(_state.value.quietEnabled)
+    }
+
+    private fun saveQuietHours(enabled: Boolean) {
         val current = _state.value
         if (current.updating) return
         val start = current.quietStart.trim()
@@ -116,7 +119,7 @@ class SettingsViewModel(
                     NotificationSettingsUpdateBody(
                         scope = "device",
                         quietHours = QuietHoursUpdateBody(
-                            enabled = current.quietEnabled,
+                            enabled = enabled,
                             start = start,
                             end = end,
                         ),

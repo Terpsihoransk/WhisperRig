@@ -105,6 +105,11 @@ class SettingsViewModelTest {
         assertEquals(QuietHoursValidation.Format, vm.state.value.quietError)
         assertEquals(0, repository.updateCalls)
 
+        vm.setQuietEnabled(true)
+        assertEquals(QuietHoursValidation.Format, vm.state.value.quietError)
+        assertFalse(vm.state.value.quietEnabled)
+        assertEquals(0, repository.updateCalls)
+
         vm.setQuietStart("08:00")
         vm.setQuietEnd("08:00")
         vm.saveQuietHours()
@@ -144,6 +149,7 @@ class SettingsViewModelTest {
 
         assertEquals(DashboardError.Server("Некорректные тихие часы"), vm.state.value.actionError)
         assertFalse(vm.state.value.updating)
+        assertFalse(vm.state.value.quietEnabled)
     }
 
     @Test

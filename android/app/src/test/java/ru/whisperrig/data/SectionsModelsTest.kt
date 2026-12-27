@@ -188,7 +188,7 @@ class SectionsModelsTest {
                   "pid": 12345,
                   "elapsed_seconds": 280,
                   "log_name": "run-WR-3-developer.log",
-                  "log_size_kb": 12
+                  "log_size_kb": 12.5
                 }
               ],
               "last_job": {
@@ -203,7 +203,7 @@ class SectionsModelsTest {
                 "pid": null,
                 "elapsed_seconds": null,
                 "log_name": "run-WR-2-reviewer.log",
-                "log_size_kb": 8
+                "log_size_kb": 4.6
               },
               "dispatcher_errors": {
                 "error_count": 1,
@@ -221,8 +221,8 @@ class SectionsModelsTest {
               "logs": [
                 {
                   "name": "run-WR-2-reviewer.log",
-                  "size_bytes": 8192,
-                  "size_kb": 8,
+                  "size_bytes": 4710,
+                  "size_kb": 4.6,
                   "modified_at": "2026-12-27T01:01:00+07:00",
                   "issue": "WR-2",
                   "role": "reviewer"
@@ -237,13 +237,19 @@ class SectionsModelsTest {
         assertTrue(status.service.active)
         assertEquals(1, status.activeJobs.size)
         assertEquals("WR-3", status.activeJobs.single().issue)
+        assertEquals(12.5, status.activeJobs.single().logSizeKb)
         assertEquals("success", status.lastJob?.outcome)
+        assertEquals(4.6, status.lastJob?.logSizeKb)
         assertEquals(1, status.dispatcherErrors.errorCount)
         assertEquals("timeout", status.dispatcherErrors.lastError?.text)
         assertEquals(1, status.logs.size)
         assertEquals("WR-2", status.logs.single().issue)
+        assertEquals(4.6, status.logs.single().sizeKb)
         assertEquals(listOf("Файл состояния не найден"), status.warnings)
 
+        assertEquals("—", formatKilobytes(null))
+        assertEquals("12", formatKilobytes(12.0))
+        assertEquals("4.6", formatKilobytes(4.6))
         assertEquals("—", formatElapsed(null))
         assertEquals("45 с", formatElapsed(45))
         assertEquals("4 мин 40 с", formatElapsed(280))

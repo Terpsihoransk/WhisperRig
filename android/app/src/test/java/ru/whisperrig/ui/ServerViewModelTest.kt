@@ -187,6 +187,8 @@ class ServerViewModelTest {
         vm.start()
 
         vm.selectLogUnit("jarvis-voice")
+        assertNull(vm.state.value.logs)
+        assertNull(vm.state.value.logsError)
         vm.selectLogLines(500)
         server.logsHandler = { unit, _ ->
             ServerLogsDto(unit = unit, label = "Джарвис", lines = listOf("jarvis-line"))

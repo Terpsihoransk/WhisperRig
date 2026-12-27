@@ -73,7 +73,10 @@ class ServerViewModel(
     }
 
     fun selectLogUnit(unit: String) {
-        _state.update { it.copy(logUnit = unit) }
+        _state.update {
+            if (it.logUnit == unit) it
+            else it.copy(logUnit = unit, logs = null, logsError = null)
+        }
     }
 
     fun selectLogLines(lines: Int) {
