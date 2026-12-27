@@ -2147,3 +2147,124 @@ button.small-button.btn {
     margin-left: auto;
   }
 }
+
+/* --- WR-78: раздел «Настройки» --- */
+.dashboard-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.settings-page {
+  gap: var(--space-16);
+}
+
+.settings-list {
+  display: grid;
+  margin: 0 0 var(--space-12);
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+  min-height: 44px;
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: var(--text-14);
+}
+
+.settings-row:last-child {
+  border-bottom: 0;
+}
+
+.settings-row dt {
+  color: var(--ink-3);
+  font-size: var(--text-12);
+}
+
+.settings-row dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.settings-toggle-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+  min-height: 52px;
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.settings-toggle-row:last-child {
+  border-bottom: 0;
+}
+
+.settings-toggle-row__text {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.settings-toggle-row__label {
+  font-size: var(--text-14);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.settings-toggle-row .switch {
+  flex: none;
+}
+
+.settings-quiet-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-12);
+  margin-top: var(--space-12);
+}
+
+.settings-time-field {
+  flex: 0 1 130px;
+  min-width: 110px;
+}
+
+.settings-quiet-row .btn {
+  margin-bottom: 0;
+}
+
+@media (max-width: 700px) {
+  .dashboard-shortcuts {
+    justify-content: flex-start;
+  }
+
+  .settings-quiet-row {
+    align-items: stretch;
+  }
+
+  .settings-quiet-row .switch {
+    width: 100%;
+  }
+
+  .settings-time-field {
+    flex: 1 1 120px;
+  }
+
+  .settings-quiet-row .btn {
+    flex: 1 1 100%;
+  }
+}
