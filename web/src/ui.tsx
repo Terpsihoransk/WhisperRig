@@ -147,6 +147,7 @@ export function ConfirmDialog({
   danger = false,
   requireWord,
   busy = false,
+  className,
   onConfirm,
   onCancel,
 }: {
@@ -158,6 +159,7 @@ export function ConfirmDialog({
   danger?: boolean
   requireWord?: string
   busy?: boolean
+  className?: string
   onConfirm: (word: string) => void
   onCancel: () => void
 }) {
@@ -230,7 +232,7 @@ export function ConfirmDialog({
     >
       <div
         ref={dialogRef}
-        className="dialog"
+        className={className ? `dialog ${className}` : 'dialog'}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

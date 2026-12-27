@@ -363,13 +363,13 @@ function DashboardTiles({
         {data.sections.dispatcher.active_jobs.length === 0 ? (
           <p className="muted small">Агентов в работе нет.</p>
         ) : (
-          <ul className="status-list">
+          <ul className="status-list dispatcher-jobs">
             {data.sections.dispatcher.active_jobs.map((job, index) => (
-              <li key={`${jobValue(job, 'issue')}-${index}`}>
-                <span className="status-name">
+              <li className="dispatcher-job" key={`${jobValue(job, 'issue')}-${index}`}>
+                <span className="status-name dispatcher-job__main">
                   {jobValue(job, 'issue')} · {jobValue(job, 'role')}
                 </span>
-                <span className="muted small">
+                <span className="muted small dispatcher-job__meta">
                   {jobValue(job, 'agent')} · {jobValue(job, 'user')} · {jobValue(job, 'project')} · с{' '}
                   {jobTime(job, 'started_at')}
                 </span>
