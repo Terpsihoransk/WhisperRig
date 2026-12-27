@@ -42,6 +42,7 @@ ISSUE_SUMMARY = {
 ISSUE_DETAIL = {
     **ISSUE_SUMMARY,
     "description": "Описание задачи",
+    "tags": [{"id": "10-1", "name": "Важно"}],
     "comments": [
         {
             "id": "4-1",
@@ -86,6 +87,32 @@ class FakeYouTrack:
         self._maybe_error()
         self.calls.append(("update_issue", (issue_id,), changes))
         return {**self.issue, **{k: v for k, v in changes.items() if k != "assignee_id"}}
+
+    def list_tags(self):
+        self._maybe_error()
+        self.calls.append(("list_tags", (), {}))
+        return [
+            {"id": "10-1", "name": "Важно"},
+            {"id": "10-2", "name": "Проверка"},
+        ]
+
+    def add_issue_tag(self, issue_id, tag_id):
+        self._maybe_error()
+        self.calls.append(("add_issue_tag", (issue_id, tag_id), {}))
+        tags = list(self.issue.get("tags", []))
+        if tag_id == "10-2":
+            tags.append({"id": "10-2", "name": "Проверка"})
+        self.issue = {**self.issue, "tags": tags}
+        return self.issue
+
+    def remove_issue_tag(self, issue_id, tag_id):
+        self._maybe_error()
+        self.calls.append(("remove_issue_tag", (issue_id, tag_id), {}))
+        self.issue = {
+            **self.issue,
+            "tags": [tag for tag in self.issue.get("tags", []) if tag["id"] != tag_id],
+        }
+        return self.issue
 
     def add_comment(self, issue_id, text):
         self._maybe_error()
@@ -152,6 +179,9 @@ def _login(client: TestClient, username: str = "kate", password: str = "correct-
 def test_youtrack_endpoints_require_auth(settings, client):
     for method, path in [
         ("get", "/api/v1/youtrack/boards"),
+        ("get", "/api/v1/youtrack/tags"),
+        ("post", "/api/v1/youtrack/issues/WR-1/tags"),
+        ("delete", "/api/v1/youtrack/issues/WR-1/tags/10-1"),
         ("get", "/api/v1/youtrack/my"),
         ("get", "/api/v1/youtrack/users"),
         ("get", "/api/v1/youtrack/projects/0-11/users"),
@@ -315,6 +345,48 @@ def test_comment_create_my_search_users_and_me(settings):
         assert fake.calls[-1] == ("project_team_users", ("0-11",), {})
         me = client.get("/api/v1/youtrack/me")
         assert me.json()["user"]["id"] == "2-1"
+
+
+def test_tags_list_add_and_remove_with_csrf(settings):
+    fake = FakeYouTrack([BOARD_WR])
+    app = _app(settings, {"kate": fake, "stepan": FakeYouTrack([])})
+    with TestClient(app) as client:
+        csrf = _login(client)
+        tags = client.get("/api/v1/youtrack/tags")
+        assert tags.status_code == 200
+        assert [tag["name"] for tag in tags.json()["tags"]] == ["Важно", "Проверка"]
+        assert fake.calls[-1] == ("list_tags", (), {})
+
+        without = client.post("/api/v1/youtrack/issues/WR-1/tags", json={"tag_id": "10-2"})
+        assert without.status_code == 403
+        assert without.json()["error"]["code"] == "csrf_failed"
+
+        added = client.post(
+            "/api/v1/youtrack/issues/WR-1/tags",
+            json={"tag_id": "10-2"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert added.status_code == 200
+        assert [tag["name"] for tag in added.json()["issue"]["tags"]] == ["Важно", "Проверка"]
+        assert fake.calls[-1] == ("add_issue_tag", ("WR-1", "10-2"), {})
+
+        removed_without = client.delete("/api/v1/youtrack/issues/WR-1/tags/10-2")
+        assert removed_without.status_code == 403
+
+        removed = client.delete(
+            "/api/v1/youtrack/issues/WR-1/tags/10-2",
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert removed.status_code == 200
+        assert [tag["name"] for tag in removed.json()["issue"]["tags"]] == ["Важно"]
+        assert fake.calls[-1] == ("remove_issue_tag", ("WR-1", "10-2"), {})
+
+        empty = client.post(
+            "/api/v1/youtrack/issues/WR-1/tags",
+            json={"tag_id": "   "},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert empty.status_code == 422
 
 
 def test_bearer_auth_can_update_without_csrf(settings):

@@ -26,6 +26,11 @@ export type YtBoard = {
   columns: YtColumn[]
 }
 
+export type YtTag = {
+  id: string
+  name: string
+}
+
 export type YtComment = {
   id: string
   text: string
@@ -46,6 +51,7 @@ export type YtIssue = {
   updated: number | null
   description?: string
   comments?: YtComment[]
+  tags?: YtTag[]
 }
 
 export type YtIssueUpdate = {
@@ -99,6 +105,27 @@ export async function addIssueComment(issueId: string, text: string): Promise<Yt
     { method: 'POST', body: JSON.stringify({ text }) },
   )
   return data.comment
+}
+
+export async function fetchYtTags(): Promise<YtTag[]> {
+  const data = await request<{ tags: YtTag[] }>('/api/v1/youtrack/tags')
+  return data.tags
+}
+
+export async function addIssueTag(issueId: string, tagId: string): Promise<YtIssue> {
+  const data = await request<{ issue: YtIssue }>(
+    `/api/v1/youtrack/issues/${encodeURIComponent(issueId)}/tags`,
+    { method: 'POST', body: JSON.stringify({ tag_id: tagId }) },
+  )
+  return data.issue
+}
+
+export async function removeIssueTag(issueId: string, tagId: string): Promise<YtIssue> {
+  const data = await request<{ issue: YtIssue }>(
+    `/api/v1/youtrack/issues/${encodeURIComponent(issueId)}/tags/${encodeURIComponent(tagId)}`,
+    { method: 'DELETE' },
+  )
+  return data.issue
 }
 
 export async function createIssue(payload: YtIssueCreate): Promise<YtIssue> {

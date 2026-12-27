@@ -39,6 +39,10 @@ ISSUE = {
         {"id": "4-2", "text": "Второй", "created": 200, "author": {"id": "2-1", "login": "Kate"}},
         {"id": "4-1", "text": "Первый", "created": 100, "author": {"id": "2-1", "login": "Kate"}},
     ],
+    "tags": [
+        {"id": "10-2", "name": "Проверка"},
+        {"id": "10-1", "name": "Важно"},
+    ],
 }
 
 ISSUE_LIST = {
@@ -111,6 +115,10 @@ def test_issue_list_detail_and_comments():
     assert issue["project"]["short_name"] == "WR"
     assert [comment["text"] for comment in issue["comments"]] == ["Первый", "Второй"]
     assert issue["comments"][0]["author"]["full_name"] == "Kate"
+    assert issue["tags"] == [
+        {"id": "10-1", "name": "Важно"},
+        {"id": "10-2", "name": "Проверка"},
+    ]
 
 
 def test_update_issue_sends_only_requested_fields_and_refetches():
@@ -152,6 +160,42 @@ def test_update_issue_sends_only_requested_fields_and_refetches():
     assert updated["state"] == "Выполнено"
     assert updated["assignee"] is None
     assert requests[1].url.path == "/api/issues/WR-1"
+
+
+def test_tags_list_add_remove():
+    state = {"tags": [{"id": "10-1", "name": "Важно"}]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/api/tags":
+            assert request.url.params["fields"] == "id,name"
+            return httpx.Response(
+                200,
+                json=[
+                    {"id": "10-2", "name": "Проверка"},
+                    {"id": "10-1", "name": "Важно"},
+                ],
+            )
+        if request.method == "POST" and request.url.path == "/api/issues/WR-1/tags":
+            body = json.loads(request.content)
+            assert body == {"id": "10-2"}
+            state["tags"].append({"id": "10-2", "name": "Проверка"})
+            return httpx.Response(200, json={"id": "10-2", "name": "Проверка"})
+        if request.method == "DELETE" and request.url.path == "/api/issues/WR-1/tags/10-2":
+            state["tags"] = [tag for tag in state["tags"] if tag["id"] != "10-2"]
+            return httpx.Response(200)
+        if request.method == "GET" and request.url.path == "/api/issues/WR-1":
+            return httpx.Response(200, json={**ISSUE, "tags": state["tags"]})
+        raise AssertionError(f"{request.method} {request.url}")
+
+    client, _ = make_client(handler)
+    assert client.list_tags() == [
+        {"id": "10-1", "name": "Важно"},
+        {"id": "10-2", "name": "Проверка"},
+    ]
+    added = client.add_issue_tag("WR-1", "10-2")
+    assert [tag["id"] for tag in added["tags"]] == ["10-1", "10-2"]
+    removed = client.remove_issue_tag("WR-1", "10-2")
+    assert [tag["id"] for tag in removed["tags"]] == ["10-1"]
 
 
 def test_create_issue_comment_my_search_users():

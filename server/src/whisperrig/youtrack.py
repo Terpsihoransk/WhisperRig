@@ -18,16 +18,17 @@ BOARD_FIELDS = (
 ISSUE_LIST_FIELDS = (
     "id,idReadable,summary,project(id,shortName,name),"
     "customFields(id,name,value(id,name,login,fullName)),"
-    "reporter(id,login,fullName),resolved,created,updated"
+    "reporter(id,login,fullName),resolved,created,updated,tags(id,name)"
 )
 ISSUE_DETAIL_FIELDS = (
     "id,idReadable,summary,description,project(id,shortName,name),"
     "customFields(id,name,value(id,name,login,fullName)),"
-    "reporter(id,login,fullName),resolved,created,updated,"
+    "reporter(id,login,fullName),resolved,created,updated,tags(id,name),"
     "comments(id,text,created,author(id,login,fullName))"
 )
 USER_FIELDS = "id,login,fullName"
 COMMENT_FIELDS = "id,text,created,author(id,login,fullName)"
+TAG_FIELDS = "id,name"
 
 
 class YouTrackError(Exception):
@@ -70,6 +71,25 @@ def _state(raw: dict[str, Any]) -> str:
     return str(value or "")
 
 
+def _tags(raw: Any) -> list[dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    result: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        tag_id = str(item.get("id") or "")
+        name = str(item.get("name") or "")
+        key = tag_id or name
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        result.append({"id": tag_id, "name": name})
+    result.sort(key=lambda tag: tag["name"].lower())
+    return result
+
+
 def _normalize_comment(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return {"id": "", "text": "", "created": None, "author": None}
@@ -102,6 +122,7 @@ def _normalize_issue(raw: dict[str, Any], *, include_comments: bool) -> dict[str
         "resolved": raw.get("resolved"),
         "created": raw.get("created"),
         "updated": raw.get("updated"),
+        "tags": _tags(raw.get("tags")),
     }
     if include_comments:
         result["description"] = str(raw.get("description") or "")
@@ -274,6 +295,30 @@ class YouTrackClient:
         if not isinstance(data, dict):
             raise YouTrackError("bad_response", "Некорректный ответ YouTrack")
         return _normalize_issue(data, include_comments=True)
+
+    def list_tags(self) -> list[dict[str, str]]:
+        data = self._request("GET", "/api/tags", params={"fields": TAG_FIELDS, "$top": 100})
+        if not isinstance(data, list):
+            raise YouTrackError("bad_response", "Некорректный ответ YouTrack")
+        return _tags(data)
+
+    def add_issue_tag(self, issue_id: str, tag_id: str) -> dict[str, Any]:
+        data = self._request(
+            "POST",
+            f"/api/issues/{quote(issue_id, safe='')}/tags",
+            params={"fields": TAG_FIELDS},
+            json={"id": tag_id},
+        )
+        if not isinstance(data, dict):
+            raise YouTrackError("bad_response", "Некорректный ответ YouTrack")
+        return self.get_issue(issue_id)
+
+    def remove_issue_tag(self, issue_id: str, tag_id: str) -> dict[str, Any]:
+        self._request(
+            "DELETE",
+            f"/api/issues/{quote(issue_id, safe='')}/tags/{quote(tag_id, safe='')}",
+        )
+        return self.get_issue(issue_id)
 
     def update_issue(
         self,
