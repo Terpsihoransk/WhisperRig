@@ -220,17 +220,22 @@ YouTrack: URL и токены пользователей задаются в `co
   auth `opencode:<пароль из service.json>`): проекты с каноническими путями и порт экземпляра
   (`GET /projects`), сессии проекта с признаком занятости и подписки устройства
   (`GET /sessions?project_id=...`), создание сессии в выбранном проекте с агентом и моделью
-  (`POST /sessions`), история сообщений (`GET /sessions/{id}/messages`), отправка сообщения с
-  вложениями (`POST /sessions/{id}/prompt`, вложения — base64 в JSON, до 5 файлов, 10 МБ на
-  файл и 20 МБ всего; разрешены PNG/JPEG/WebP/GIF, PDF, TXT/MD/CSV/JSON), прерывание ответа
-  (`POST /sessions/{id}/interrupt`), смена агента/модели (`POST /sessions/{id}/settings`),
-  список ожидающих разрешений (`GET /sessions/{id}/permissions`) и ответ «Разрешить/Отклонить»
-  (`POST /sessions/{id}/permissions/{requestID}/reply`, `decision: allow|reject`), списки агентов
+  (`POST /sessions`), история сообщений (`GET /sessions/{id}/messages`; у сообщений
+  пользователя вложения отдаются метаданными `attachments: [{name, mime, size}]` без
+  base64-данных), отправка сообщения с вложениями (`POST /sessions/{id}/prompt`, вложения —
+  base64 в JSON, до 5 файлов, 10 МБ на файл и 20 МБ всего; разрешены PNG/JPEG/WebP/GIF,
+  PDF, TXT/MD/CSV/JSON; пустой текст допустим только с вложением, нарушения — `422
+  validation_error`), прерывание ответа (`POST /sessions/{id}/interrupt`), смена
+  агента/модели (`POST /sessions/{id}/settings`), список ожидающих разрешений
+  (`GET /sessions/{id}/permissions`) и ответ «Разрешить/Отклонить»
+  (`POST /sessions/{id}/permissions/{requestID}/reply`, `decision: allow|reject`; `allow`
+  уходит в OpenCode как `once`, неизвестный или обработанный запрос — `404`), списки агентов
   и моделей (`GET /agents`, `GET /models`) и поток событий SSE (`GET /events`, включая
   `permission.asked` и `permission.replied`). Веб-раздел показывает проекты и сессии,
   создаёт сессию, ведёт чат с потоковым ответом, выбором агента/модели, индикацией занятости и
   переключателем «Следить за сессией», прикрепляет файлы и фото, показывает вложения в
-  переписке и подтверждает запросы разрешений в чате; при обрыве SSE переподключается и
+  переписке и подтверждает запросы разрешений в чате кнопками «Разрешить» (разово, `once`) и
+  «Отклонить» (постоянное `always` в UI не выведено); при обрыве SSE переподключается и
   догружает историю; чужой экземпляр недоступен, пароль не логируется.
 
 Авторизация: cookie для веба или `Authorization: Bearer <token>` для Android. Для
