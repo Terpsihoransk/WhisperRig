@@ -118,6 +118,11 @@ class FakeYouTrack:
         self.calls.append(("list_users", (), {}))
         return [{"id": "2-1", "login": "Kate", "full_name": "Kate"}]
 
+    def project_team_users(self, project_id):
+        self._maybe_error()
+        self.calls.append(("project_team_users", (project_id,), {}))
+        return [{"id": "2-1", "login": "Kate", "full_name": "Kate"}]
+
     def current_user(self):
         self._maybe_error()
         self.calls.append(("current_user", (), {}))
@@ -149,6 +154,7 @@ def test_youtrack_endpoints_require_auth(settings, client):
         ("get", "/api/v1/youtrack/boards"),
         ("get", "/api/v1/youtrack/my"),
         ("get", "/api/v1/youtrack/users"),
+        ("get", "/api/v1/youtrack/projects/0-11/users"),
         ("get", "/api/v1/youtrack/search?q=WR"),
         ("post", "/api/v1/youtrack/issues"),
     ]:
@@ -303,6 +309,10 @@ def test_comment_create_my_search_users_and_me(settings):
         users = client.get("/api/v1/youtrack/users")
         assert users.status_code == 200
         assert users.json()["users"][0]["login"] == "Kate"
+        team = client.get("/api/v1/youtrack/projects/0-11/users")
+        assert team.status_code == 200
+        assert team.json()["users"][0]["login"] == "Kate"
+        assert fake.calls[-1] == ("project_team_users", ("0-11",), {})
         me = client.get("/api/v1/youtrack/me")
         assert me.json()["user"]["id"] == "2-1"
 

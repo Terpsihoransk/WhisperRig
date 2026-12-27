@@ -1411,6 +1411,11 @@ def create_app(
         client = _youtrack_client(ctx)
         return {"users": _yt(client.list_users)}
 
+    @app.get("/api/v1/youtrack/projects/{project_id}/users")
+    def youtrack_project_users(project_id: str, ctx: AuthDep) -> dict[str, Any]:
+        client = _youtrack_client(ctx)
+        return {"users": _yt(lambda: client.project_team_users(project_id))}
+
     @app.get("/api/v1/youtrack/me")
     def youtrack_me(ctx: AuthDep) -> dict[str, Any]:
         client = _youtrack_client(ctx)

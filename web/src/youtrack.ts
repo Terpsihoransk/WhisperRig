@@ -125,6 +125,13 @@ export async function fetchYtUsers(): Promise<YtUser[]> {
   return data.users
 }
 
+export async function fetchProjectUsers(projectId: string): Promise<YtUser[]> {
+  const data = await request<{ users: YtUser[] }>(
+    `/api/v1/youtrack/projects/${encodeURIComponent(projectId)}/users`,
+  )
+  return data.users
+}
+
 export async function fetchYtMe(): Promise<YtUser> {
   const data = await request<{ user: YtUser }>('/api/v1/youtrack/me')
   return data.user

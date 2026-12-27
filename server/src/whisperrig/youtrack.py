@@ -226,6 +226,16 @@ class YouTrackClient:
             raise YouTrackError("bad_response", "Некорректный ответ YouTrack")
         return [user for item in data if (user := _user(item)) is not None]
 
+    def project_team_users(self, project_id: str) -> list[dict[str, str]]:
+        data = self._request(
+            "GET",
+            f"/api/admin/projects/{quote(project_id, safe='')}/team/users",
+            params={"fields": USER_FIELDS, "$top": 100},
+        )
+        if not isinstance(data, list):
+            raise YouTrackError("bad_response", "Некорректный ответ YouTrack")
+        return [user for item in data if (user := _user(item)) is not None]
+
     def list_boards(self) -> list[dict[str, Any]]:
         data = self._request("GET", "/api/agiles", params={"fields": BOARD_FIELDS})
         if not isinstance(data, list):

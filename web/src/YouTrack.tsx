@@ -8,8 +8,8 @@ import {
   fetchBoards,
   fetchIssue,
   fetchMyIssues,
+  fetchProjectUsers,
   fetchYtMe,
-  fetchYtUsers,
   searchIssues,
   updateIssue,
 } from './youtrack'
@@ -90,7 +90,10 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
   const [boardId, setBoardId] = useState('')
   const [board, setBoard] = useState<YtBoard | null>(null)
   const [issues, setIssues] = useState<YtIssue[]>([])
-  const [users, setUsers] = useState<YtUser[]>([])
+  const [detailTeamUsers, setDetailTeamUsers] = useState<YtUser[]>([])
+  const [detailTeamLoading, setDetailTeamLoading] = useState(false)
+  const [createTeamUsers, setCreateTeamUsers] = useState<YtUser[]>([])
+  const [createTeamLoading, setCreateTeamLoading] = useState(false)
   const [ytMe, setYtMe] = useState<YtUser | null>(null)
   const [mode, setMode] = useState<Mode>('board')
   const [myIssues, setMyIssues] = useState<YtIssue[]>([])
@@ -291,13 +294,8 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
 
   const loadInitial = useCallback(async () => {
     try {
-      const [boardsData, usersData, meData] = await Promise.all([
-        fetchBoards(),
-        fetchYtUsers(),
-        fetchYtMe(),
-      ])
+      const [boardsData, meData] = await Promise.all([fetchBoards(), fetchYtMe()])
       setBoards(boardsData)
-      setUsers(usersData)
       setYtMe(meData)
       setBoardId((current) => current || boardsData[0]?.id || '')
       setError('')
@@ -309,7 +307,7 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
   }, [fail])
 
   useEffect(() => {
-    // Начальная загрузка досок, пользователей и текущей учётной записи YouTrack.
+    // Начальная загрузка досок и текущей учётной записи YouTrack.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadInitial()
   }, [loadInitial])
@@ -345,6 +343,78 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadDetail(selectedId)
   }, [selectedId, loadDetail])
+
+  useEffect(() => {
+    const projectId = detail?.project.id ?? ''
+    if (!projectId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDetailTeamUsers([])
+      setDetailTeamLoading(false)
+      return
+    }
+    let cancelled = false
+    setDetailTeamUsers([])
+    setDetailTeamLoading(true)
+    void fetchProjectUsers(projectId)
+      .then((list) => {
+        if (!cancelled) {
+          setDetailTeamUsers(list)
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setDetailTeamUsers([])
+          fail(err, 'Не удалось загрузить участников проекта', setDetailError)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setDetailTeamLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [detail?.project.id, fail])
+
+  useEffect(() => {
+    if (!createOpen || !createForm.project_id) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCreateTeamUsers([])
+      setCreateTeamLoading(false)
+      return
+    }
+    let cancelled = false
+    setCreateTeamUsers([])
+    setCreateTeamLoading(true)
+    void fetchProjectUsers(createForm.project_id)
+      .then((list) => {
+        if (cancelled) {
+          return
+        }
+        setCreateTeamUsers(list)
+        setCreateForm((prev) => {
+          if (prev.assignee_id && !list.some((user) => user.id === prev.assignee_id)) {
+            return { ...prev, assignee_id: '' }
+          }
+          return prev
+        })
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setCreateTeamUsers([])
+          fail(err, 'Не удалось загрузить участников проекта', setCreateError)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setCreateTeamLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [createOpen, createForm.project_id, fail])
 
   useEffect(() => {
     if (!selectedId && !createOpen) {
@@ -753,7 +823,8 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
   if (form.state && !stateOptions.includes(form.state)) {
     stateOptions.push(form.state)
   }
-  const assigneeOptions = [...users]
+  const detailTeamIds = new Set(detailTeamUsers.map((user) => user.id))
+  const assigneeOptions = [...detailTeamUsers]
   if (detail?.assignee && !assigneeOptions.some((user) => user.id === detail.assignee?.id)) {
     assigneeOptions.push(detail.assignee)
   }
@@ -1131,15 +1202,22 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
                     <select
                       value={form.assignee_id}
                       onChange={(event) => updateForm({ assignee_id: event.target.value })}
-                      disabled={busy}
+                      disabled={busy || detailTeamLoading}
                     >
                       <option value="">Не назначен</option>
-                      {assigneeOptions.map((user) => (
-                        <option key={user.id} value={user.id}>
-                          {user.full_name || user.login}
-                        </option>
-                      ))}
+                      {assigneeOptions.map((user) => {
+                        const inTeam = detailTeamIds.has(user.id)
+                        return (
+                          <option key={user.id} value={user.id} disabled={!inTeam}>
+                            {user.full_name || user.login}
+                            {inTeam ? '' : ' (не в команде проекта)'}
+                          </option>
+                        )
+                      })}
                     </select>
+                    {detailTeamLoading && (
+                      <span className="yt-field__hint">Загрузка участников проекта…</span>
+                    )}
                   </label>
                   <label className="yt-field yt-field--wide">
                     <span className="yt-field__label">Описание</span>
@@ -1312,15 +1390,18 @@ export function YouTrackPage({ onUnauthorized }: { onUnauthorized: () => void })
                     onChange={(event) =>
                       setCreateForm((prev) => ({ ...prev, assignee_id: event.target.value }))
                     }
-                    disabled={busy}
+                    disabled={busy || createTeamLoading}
                   >
                     <option value="">Не назначен</option>
-                    {users.map((user) => (
+                    {createTeamUsers.map((user) => (
                       <option key={user.id} value={user.id}>
                         {user.full_name || user.login}
                       </option>
                     ))}
                   </select>
+                  {createTeamLoading && (
+                    <span className="yt-field__hint">Загрузка участников проекта…</span>
+                  )}
                 </label>
               </div>
               <div className="yt-dialog-actions">

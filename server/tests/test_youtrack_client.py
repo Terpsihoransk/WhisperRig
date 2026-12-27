@@ -223,6 +223,28 @@ def test_create_issue_comment_my_search_users():
     assert client.current_user()["id"] == "2-1"
 
 
+def test_project_team_users_requests_project_team():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/admin/projects/0-11/team/users"
+        assert request.url.params["fields"] == "id,login,fullName"
+        assert request.url.params["$top"] == "100"
+        return httpx.Response(
+            200,
+            json=[
+                {"id": "2-1", "login": "kate", "fullName": "kate"},
+                {"id": "2-2", "login": "stepan", "fullName": "Степан Юрьевич"},
+            ],
+        )
+
+    client, requests = make_client(handler)
+    users = client.project_team_users("0-11")
+    assert len(requests) == 1
+    assert users == [
+        {"id": "2-1", "login": "kate", "full_name": "kate"},
+        {"id": "2-2", "login": "stepan", "full_name": "Степан Юрьевич"},
+    ]
+
+
 def test_errors_map_without_leaking_token(caplog: pytest.LogCaptureFixture):
     token = "super-secret-token"
 
