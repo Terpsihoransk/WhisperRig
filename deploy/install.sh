@@ -54,7 +54,7 @@ rm -rf "$DATA_DIR/web"
 mv "$DATA_DIR/web.next" "$DATA_DIR/web"
 
 log "ставлю Python-окружение по uv.lock"
-UV_PROJECT_ENVIRONMENT="$DATA_DIR/venv" "$UV" sync --project "$ROOT/server" --python 3.14 --frozen --no-dev --no-editable
+UV_PROJECT_ENVIRONMENT="$DATA_DIR/venv" "$UV" sync --project "$ROOT/server" --python 3.14 --frozen --no-dev --no-editable --reinstall-package whisperrig
 
 log "устанавливаю whisperrig.service"
 install -d -m 755 "$UNIT_DIR"
