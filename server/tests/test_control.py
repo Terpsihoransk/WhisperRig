@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from whisperrig.control import ALLOWED_UNITS, ServiceControl
+from whisperrig.control import ALLOWED_UNITS, RESTART_ONLY_UNITS, ServiceControl
 from whisperrig.inspector import CommandResult
 
 
@@ -48,8 +48,6 @@ def test_service_runs_exact_systemctl_args_and_errors():
     assert runner.calls[1][0] == ["systemctl", "--user", "start", "youtrack-dispatcher.service"]
 
     with pytest.raises(ValueError):
-        control.service("restart", "whisperrig")
-    with pytest.raises(ValueError):
         control.service("restart", "../jarvis-voice")
     with pytest.raises(ValueError):
         control.service("disable", "jarvis-voice")
@@ -58,6 +56,34 @@ def test_service_runs_exact_systemctl_args_and_errors():
     timed_out = ServiceControl(run=timeout_runner).service("stop", "opencode-server")
     assert timed_out.ok is False
     assert timed_out.details["unit"] == "opencode-server"
+
+
+def test_whisperrig_restart_only_uses_no_block():
+    assert list(ALLOWED_UNITS) == [
+        "youtrack-dispatcher",
+        "jarvis-voice",
+        "opencode-server",
+        "opencode-server-stepan",
+        "opentunnel-default",
+    ]
+    assert RESTART_ONLY_UNITS == {"whisperrig": "WhisperRig"}
+    runner = Recorder([CommandResult(0, "", "")])
+    control = ServiceControl(run=runner)
+    ok = control.service("restart", "whisperrig")
+    assert ok.ok is True
+    assert "Сервис перезапущен" in ok.message
+    assert runner.calls[0][0] == [
+        "systemctl",
+        "--user",
+        "--no-block",
+        "restart",
+        "whisperrig.service",
+    ]
+    for action in ("start", "stop"):
+        with pytest.raises(ValueError):
+            control.service(action, "whisperrig")
+    with pytest.raises(ValueError):
+        control.logs("whisperrig", 10)
 
 
 def test_logs_uses_journalctl_and_reports_failure():

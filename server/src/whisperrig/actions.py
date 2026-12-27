@@ -17,6 +17,7 @@ from .control import (
     ALLOWED_UNITS,
     MAX_LOG_LINES,
     REBOOT_DELAY_SECONDS,
+    RESTART_ONLY_UNITS,
     SERVICE_ACTION_LABELS,
     SERVICE_ACTIONS,
     ControlResult,
@@ -96,6 +97,9 @@ class ActionRegistry:
     def catalog(self) -> dict[str, Any]:
         return {
             "units": [{"unit": unit, "label": label} for unit, label in ALLOWED_UNITS.items()],
+            "restart_only_units": [
+                {"unit": unit, "label": label} for unit, label in RESTART_ONLY_UNITS.items()
+            ],
             "service_actions": [
                 {"action": f"service.{name}", "label": SERVICE_ACTION_LABELS[name]}
                 for name in SERVICE_ACTIONS
@@ -200,7 +204,7 @@ class ActionRegistry:
                     message="Не указан сервис",
                     remote_addr=remote_addr,
                 )
-            if unit not in ALLOWED_UNITS:
+            if unit not in ALLOWED_UNITS and unit not in RESTART_ONLY_UNITS:
                 raise self._refuse(
                     ctx,
                     action=action,
@@ -209,6 +213,17 @@ class ActionRegistry:
                     status_code=403,
                     code="action_not_allowed",
                     message="Сервис не входит в белый список",
+                    remote_addr=remote_addr,
+                )
+            if unit in RESTART_ONLY_UNITS and service_action != "restart":
+                raise self._refuse(
+                    ctx,
+                    action=action,
+                    unit=unit,
+                    reason="unit_not_allowed",
+                    status_code=403,
+                    code="action_not_allowed",
+                    message="Для этого сервиса разрешён только перезапуск",
                     remote_addr=remote_addr,
                 )
             assert service_action is not None
