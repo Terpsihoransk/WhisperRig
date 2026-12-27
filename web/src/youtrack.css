@@ -1,31 +1,31 @@
 /* Стили раздела YouTrack по дизайн-пакету docs/design/web/whisperrig/youtrack.html */
 .yt-root {
-  --yt-bg: oklch(11.5% 0.02 170);
-  --yt-bg-2: oklch(14.5% 0.024 170);
-  --yt-panel: oklch(16.5% 0.026 170);
-  --yt-panel-2: oklch(20% 0.028 168);
-  --yt-panel-3: oklch(24% 0.03 166);
-  --yt-line: oklch(30% 0.03 165);
-  --yt-line-soft: oklch(25% 0.026 167);
-  --yt-line-strong: oklch(60% 0.035 160);
-  --yt-ink: oklch(96% 0.015 110);
-  --yt-ink-2: oklch(85% 0.02 150);
-  --yt-ink-3: oklch(73% 0.025 160);
-  --yt-accent: oklch(87% 0.2 130);
-  --yt-accent-hover: oklch(90% 0.19 130);
-  --yt-accent-ink: oklch(18% 0.05 135);
-  --yt-accent-soft: oklch(24% 0.075 132);
-  --yt-cyan: oklch(82% 0.11 195);
-  --yt-cyan-soft: oklch(24% 0.045 198);
-  --yt-ok: oklch(85% 0.18 142);
-  --yt-ok-soft: oklch(24% 0.06 142);
-  --yt-warn: oklch(85% 0.14 85);
-  --yt-warn-soft: oklch(25% 0.05 80);
-  --yt-error: oklch(72% 0.18 28);
-  --yt-error-soft: oklch(24% 0.06 28);
-  --yt-font-display: 'Unbounded', 'Golos Text', system-ui, sans-serif;
-  --yt-font-body: 'Golos Text', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --yt-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --yt-bg: var(--bg);
+  --yt-bg-2: var(--bg-2);
+  --yt-panel: var(--panel);
+  --yt-panel-2: var(--panel-2);
+  --yt-panel-3: var(--panel-3);
+  --yt-line: var(--line);
+  --yt-line-soft: var(--line-soft);
+  --yt-line-strong: var(--line-strong);
+  --yt-ink: var(--ink);
+  --yt-ink-2: var(--ink-2);
+  --yt-ink-3: var(--ink-3);
+  --yt-accent: var(--accent);
+  --yt-accent-hover: var(--accent-hover);
+  --yt-accent-ink: var(--accent-ink);
+  --yt-accent-soft: var(--accent-soft);
+  --yt-cyan: var(--cyan);
+  --yt-cyan-soft: var(--cyan-soft);
+  --yt-ok: var(--ok);
+  --yt-ok-soft: var(--ok-soft);
+  --yt-warn: var(--warn);
+  --yt-warn-soft: var(--warn-soft);
+  --yt-error: var(--error);
+  --yt-error-soft: var(--error-soft);
+  --yt-font-display: var(--font-display);
+  --yt-font-body: var(--font-body);
+  --yt-font-mono: var(--font-mono);
 
   min-height: 100vh;
   background: var(--yt-bg);
@@ -580,7 +580,7 @@
   display: grid;
   place-items: center;
   padding: 16px;
-  background: oklch(8% 0.014 170 / 0.78);
+  background: var(--backdrop);
 }
 
 .yt-modal {

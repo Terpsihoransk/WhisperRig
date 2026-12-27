@@ -1,0 +1,173 @@
+/* Designer · shape: app screen · genre: atmospheric · theme: custom "Нейроконтур смены" · modes: dark+light
+ * idea: "Единая дизайн-система WhisperRig для веба и Android: тёмный лес с лаймовым сигналом, вторая тема — светлая бумага того же контура"
+ * vibe: "тихий инженерный пульт смены, глубокий зелёно-графитовый ground и один акцент"
+ * paper: oklch(11.5% 0.02 170) · accent: oklch(87% 0.2 130) · display: Unbounded · body: Golos Text
+ * nav: левый рельс 208px на десктопе, нижняя навигация 5 разделов на телефоне · signature: хайрлайн-контур и семантические статусы ok/warn/error/off · states: dark + light, focus 2px, disabled, active
+ * axes: dark/grotesk-wide/chromatic-lime · posture: Restrained · contrast: pass · v2.0.0 */
+
+:root,
+[data-mode="dark"] {
+  color-scheme: dark;
+
+  /* --- поверхность --- */
+  --bg: oklch(11.5% 0.02 170);
+  --bg-2: oklch(14.5% 0.024 170);
+  --panel: oklch(16.5% 0.026 170);
+  --panel-2: oklch(20% 0.028 168);
+  --panel-3: oklch(24% 0.03 166);
+  --line: oklch(30% 0.03 165);
+  --line-soft: oklch(25% 0.026 167);
+  --line-strong: oklch(60% 0.035 160);
+  --backdrop: oklch(8% 0.014 170 / 0.78);
+
+  /* --- текст --- */
+  --ink: oklch(96% 0.015 110);
+  --ink-2: oklch(85% 0.02 150);
+  --ink-3: oklch(73% 0.025 160);
+  --ink-inverse: oklch(18% 0.05 135);
+
+  /* --- акцент и семантика --- */
+  --accent: oklch(87% 0.2 130);
+  --accent-hover: oklch(90% 0.19 130);
+  --accent-ink: oklch(18% 0.05 135);
+  --accent-soft: oklch(24% 0.075 132);
+  --focus: oklch(88% 0.2 130);
+
+  --cyan: oklch(82% 0.11 195);
+  --cyan-soft: oklch(24% 0.045 198);
+  --cyan-ink: oklch(16% 0.03 198);
+
+  --ok: oklch(85% 0.18 142);
+  --ok-soft: oklch(24% 0.06 142);
+  --ok-ink: oklch(17% 0.04 142);
+
+  --warn: oklch(85% 0.14 85);
+  --warn-soft: oklch(25% 0.05 80);
+  --warn-ink: oklch(20% 0.05 80);
+
+  --error: oklch(72% 0.18 28);
+  --error-soft: oklch(24% 0.06 28);
+  --error-ink: oklch(16% 0.04 28);
+
+  --off: oklch(68% 0.02 165);
+  --off-soft: oklch(22% 0.02 165);
+  --off-ink: oklch(92% 0.01 165);
+
+  --amber: oklch(84% 0.15 80);
+  --amber-soft: oklch(24% 0.05 78);
+
+  /* --- контурный рисунок --- */
+  --glow-lime: 0 0 18px oklch(87% 0.2 130 / 0.4), 0 0 48px oklch(87% 0.2 130 / 0.16);
+  --glow-cyan: 0 0 14px oklch(82% 0.11 195 / 0.35);
+  --wash-lime: radial-gradient(60% 80% at 50% 45%, oklch(87% 0.2 130 / 0.14), transparent 70%);
+  --wash-cyan: radial-gradient(60% 80% at 50% 45%, oklch(82% 0.11 195 / 0.14), transparent 70%);
+}
+
+[data-mode="light"] {
+  color-scheme: light;
+
+  --bg: oklch(95.5% 0.014 152);
+  --bg-2: oklch(93% 0.017 154);
+  --panel: oklch(98.5% 0.008 150);
+  --panel-2: oklch(91.5% 0.02 155);
+  --panel-3: oklch(87% 0.022 157);
+  --line: oklch(80% 0.025 158);
+  --line-soft: oklch(86% 0.02 157);
+  --line-strong: oklch(52% 0.03 162);
+  --backdrop: oklch(24% 0.02 166 / 0.45);
+
+  --ink: oklch(19% 0.03 168);
+  --ink-2: oklch(31% 0.03 166);
+  --ink-3: oklch(40% 0.028 164);
+  --ink-inverse: oklch(98.5% 0.01 140);
+
+  --accent: oklch(42% 0.13 142);
+  --accent-hover: oklch(37% 0.13 142);
+  --accent-ink: oklch(98.5% 0.01 140);
+  --accent-soft: oklch(90% 0.055 140);
+  --focus: oklch(38% 0.15 140);
+
+  --cyan: oklch(38% 0.09 205);
+  --cyan-soft: oklch(91% 0.03 205);
+  --cyan-ink: oklch(98% 0.006 205);
+
+  --ok: oklch(38% 0.11 145);
+  --ok-soft: oklch(91% 0.04 145);
+  --ok-ink: oklch(98% 0.008 145);
+
+  --warn: oklch(38% 0.1 75);
+  --warn-soft: oklch(93% 0.04 85);
+  --warn-ink: oklch(22% 0.04 80);
+
+  --error: oklch(42% 0.17 28);
+  --error-soft: oklch(93% 0.03 28);
+  --error-ink: oklch(98% 0.006 28);
+
+  --off: oklch(38% 0.018 165);
+  --off-soft: oklch(90% 0.012 165);
+  --off-ink: oklch(98% 0.005 165);
+
+  --amber: oklch(48% 0.12 72);
+  --amber-soft: oklch(93% 0.04 82);
+
+  --glow-lime: 0 0 0 transparent;
+  --glow-cyan: 0 0 0 transparent;
+  --wash-lime: none;
+  --wash-cyan: none;
+}
+
+:root {
+  /* --- шрифты --- */
+  --font-display: "Unbounded", "Golos Text", system-ui, sans-serif;
+  --font-body: "Golos Text", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --text-11: 0.6875rem;
+  --text-12: 0.75rem;
+  --text-13: 0.8125rem;
+  --text-14: 0.875rem;
+  --text-16: 1rem;
+  --text-18: 1.125rem;
+  --text-22: 1.375rem;
+  --text-28: 1.75rem;
+  --text-36: 2.25rem;
+  --text-48: 3rem;
+  --text-64: 4rem;
+  --text-88: 5.5rem;
+
+  /* --- шаг 4px --- */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+  --space-48: 48px;
+  --space-56: 56px;
+  --space-64: 64px;
+  --space-80: 80px;
+  --space-96: 96px;
+
+  /* --- каркас --- */
+  --rail-w: 208px;
+  --topbar-h: 56px;
+  --control-h: 44px;
+  --r-xs: 2px;
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+
+  --dur-fast: 140ms;
+  --dur-med: 240ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --z-base: 1;
+  --z-raised: 10;
+  --z-sticky: 200;
+  --z-modal: 400;
+  --z-toast: 500;
+}

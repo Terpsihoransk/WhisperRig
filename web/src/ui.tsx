@@ -1,0 +1,249 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import type { Theme } from './theme'
+
+export type StatusTone = 'ok' | 'warn' | 'error' | 'off'
+
+export function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className="btn btn--ghost theme-btn"
+      onClick={onToggle}
+      aria-pressed={theme === 'light'}
+    >
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      >
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+      </svg>
+      <span>{theme === 'light' ? 'Тёмная тема' : 'Светлая тема'}</span>
+    </button>
+  )
+}
+
+export function LoadingState({ label }: { label: string }) {
+  return (
+    <div className="state state--start" role="status" aria-live="polite">
+      <span className="skeleton skeleton--title" />
+      <span className="skeleton skeleton--wide" />
+      <span className="skeleton skeleton--line" />
+      <span className="skeleton skeleton--wide" />
+      <p className="field__hint">{label}</p>
+    </div>
+  )
+}
+
+export function EmptyState({ title, text }: { title: string; text?: string }) {
+  return (
+    <div className="state state--compact">
+      <p className="state__title">{title}</p>
+      {text && <p className="state__text">{text}</p>}
+    </div>
+  )
+}
+
+export function ErrorState({
+  title,
+  text,
+  actionLabel,
+  onAction,
+  busy,
+}: {
+  title: string
+  text: string
+  actionLabel?: string
+  onAction?: () => void
+  busy?: boolean
+}) {
+  return (
+    <div className="state state--compact" role="alert">
+      <svg
+        className="state__icon"
+        width="40"
+        height="40"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v6M12 16.5v.5" />
+      </svg>
+      <p className="state__title">{title}</p>
+      <p className="state__text">{text}</p>
+      {actionLabel && onAction && (
+        <div className="state__actions">
+          <button type="button" className="btn btn--primary" onClick={onAction} disabled={busy}>
+            {actionLabel}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function OfflineBanner({ staleText }: { staleText?: string }) {
+  return (
+    <div className="banner banner--warn" role="status">
+      <span className="badge badge--warn">Переподключение</span>
+      <span className="banner__text">
+        <strong>Связь прервана.</strong> Идёт переподключение к потоку обновлений.
+        {staleText ? ` ${staleText}` : ''}
+      </span>
+    </div>
+  )
+}
+
+export type ToastMessage = {
+  id: number
+  tone: 'ok' | 'error'
+  text: string
+}
+
+export function Toast({ toast, onDismiss }: { toast: ToastMessage; onDismiss: () => void }) {
+  return (
+    <div
+      className={toast.tone === 'error' ? 'toast toast--error shell-toast' : 'toast shell-toast'}
+      role={toast.tone === 'error' ? 'alert' : 'status'}
+    >
+      <span className="banner__text">{toast.text}</span>
+      <button
+        type="button"
+        className="btn btn--ghost btn--icon"
+        onClick={onDismiss}
+        aria-label="Закрыть уведомление"
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        >
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>
+    </div>
+  )
+}
+
+export function ConfirmDialog({
+  title,
+  text,
+  context,
+  confirmLabel,
+  cancelLabel = 'Отмена',
+  danger = false,
+  requireWord,
+  busy = false,
+  onConfirm,
+  onCancel,
+}: {
+  title: string
+  text: string
+  context?: ReactNode
+  confirmLabel: string
+  cancelLabel?: string
+  danger?: boolean
+  requireWord?: string
+  busy?: boolean
+  onConfirm: (word: string) => void
+  onCancel: () => void
+}) {
+  const titleId = useId()
+  const textId = useId()
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const [word, setWord] = useState('')
+
+  useEffect(() => {
+    cancelRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        onCancel()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [busy, onCancel])
+
+  const wordOk = !requireWord || word.trim().toLowerCase() === requireWord.toLowerCase()
+
+  return (
+    <div
+      className="overlay"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) {
+          onCancel()
+        }
+      }}
+    >
+      <div
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={textId}
+      >
+        <h2 className="dialog__title" id={titleId}>
+          {title}
+        </h2>
+        <p className="dialog__text" id={textId}>
+          {text}
+        </p>
+        {context && <div className="dialog__context">{context}</div>}
+        {requireWord && (
+          <div className="dialog__context">
+            <label className="field" htmlFor={`${titleId}-word`}>
+              <span className="field__label">
+                Введите слово «{requireWord}», чтобы подтвердить
+              </span>
+              <input
+                id={`${titleId}-word`}
+                type="text"
+                value={word}
+                onChange={(event) => setWord(event.target.value)}
+                autoComplete="off"
+                autoCapitalize="characters"
+                disabled={busy}
+              />
+            </label>
+          </div>
+        )}
+        <div className="dialog__actions">
+          <button
+            ref={cancelRef}
+            type="button"
+            className="btn"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            className={danger ? 'btn btn--danger' : 'btn btn--primary'}
+            onClick={() => onConfirm(word)}
+            disabled={busy || !wordOk}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
