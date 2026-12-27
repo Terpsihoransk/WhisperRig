@@ -288,6 +288,18 @@ internal fun sampleDispatcherStatus(): DispatcherStatusDto = DispatcherStatusDto
         logName = "run-WR-2-reviewer.log",
         logSizeKb = 8.0,
     ),
+    recentJobs = listOf(
+        ru.whisperrig.data.DispatcherJobDto(
+            project = "WhisperRig",
+            issue = "WR-2",
+            role = "reviewer",
+            agent = "kate-reviewer",
+            outcome = "success",
+            finishedAt = 1798304460000,
+            logName = "run-WR-2-reviewer.log",
+            logSizeKb = 8.0,
+        ),
+    ),
     logs = listOf(
         DispatcherLogDto(
             name = "run-WR-3-developer.log",

@@ -116,7 +116,7 @@ fun OpenCodeScreen(
     onToggleSubscription: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onStart() }
-    val scroll = rememberScrollState()
+    val topScroll = rememberScrollState()
     val subtitle = if (state.username.isNotBlank() || state.port != null) {
         stringResource(
             R.string.opencode_subtitle,
@@ -194,25 +194,32 @@ fun OpenCodeScreen(
             else -> Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(scroll)
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (state.error != null) {
                     ErrorBanner(state.error)
                 }
-                ProjectSessionCard(
-                    state = state,
-                    onSelectProject = onSelectProject,
-                    onRetrySessions = onRetrySessions,
-                    onSelectCreateAgent = onSelectCreateAgent,
-                    onSelectCreateModel = onSelectCreateModel,
-                    onCreateSession = onCreateSession,
-                    onSelectSession = onSelectSession,
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.34f)
+                        .verticalScroll(topScroll),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ProjectSessionCard(
+                        state = state,
+                        onSelectProject = onSelectProject,
+                        onRetrySessions = onRetrySessions,
+                        onSelectCreateAgent = onSelectCreateAgent,
+                        onSelectCreateModel = onSelectCreateModel,
+                        onCreateSession = onCreateSession,
+                        onSelectSession = onSelectSession,
+                    )
+                }
                 val session = state.currentSession()
                 if (session == null) {
-                    SectionCard {
+                    SectionCard(modifier = Modifier.fillMaxWidth().weight(0.66f)) {
                         Text(
                             text = stringResource(R.string.opencode_chat_empty),
                             style = MaterialTheme.typography.bodyMedium,
@@ -221,6 +228,7 @@ fun OpenCodeScreen(
                     }
                 } else {
                     ChatCard(
+                        modifier = Modifier.fillMaxWidth().weight(0.66f),
                         state = state,
                         session = session,
                         onRetryMessages = onRetryMessages,
@@ -424,6 +432,7 @@ private fun SessionRow(
 
 @Composable
 private fun ChatCard(
+    modifier: Modifier = Modifier,
     state: OpenCodeUiState,
     session: OcSessionDto,
     onRetryMessages: () -> Unit,
@@ -440,6 +449,7 @@ private fun ChatCard(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val messagesScroll = rememberScrollState()
     val projectName = state.projects.firstOrNull { it.id == state.projectId }?.name.orEmpty()
     val sessionTitle = session.title.trim().ifBlank {
         stringResource(R.string.opencode_session_untitled)
@@ -458,6 +468,11 @@ private fun ChatCard(
     val watchLabel = stringResource(R.string.opencode_watch_switch)
     val visible = visibleOcMessages(state.messages)
     val awaitingAssistant = session.busy && visible.lastOrNull()?.role != "assistant"
+    LaunchedEffect(session.id, visible.size, state.permissions.size, visible.lastOrNull()?.text, session.busy) {
+        if (messagesScroll.maxValue > 0) {
+            messagesScroll.scrollTo(messagesScroll.maxValue)
+        }
+    }
 
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
@@ -499,8 +514,24 @@ private fun ChatCard(
         }
     }
 
-    SectionCard {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Box(modifier = Modifier.padding(16.dp).fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(messagesScroll),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = sessionTitle,
@@ -622,6 +653,7 @@ private fun ChatCard(
                     onReply = onReplyPermission,
                 )
             }
+                }
 
             val agentOptions = state.agents.map { it.id to it.name.ifBlank { it.id } }
             Row(
@@ -767,6 +799,7 @@ private fun ChatCard(
                         ),
                     )
                 }
+            }
             }
         }
     }

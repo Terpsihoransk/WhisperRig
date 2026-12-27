@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.whisperrig.R
 import ru.whisperrig.data.DISPATCHER_UNIT
-import ru.whisperrig.data.DispatcherActionEntryDto
 import ru.whisperrig.data.DispatcherErrorEntryDto
 import ru.whisperrig.data.DispatcherJobDto
 import ru.whisperrig.data.DispatcherLogDto
@@ -146,7 +145,13 @@ fun DispatcherScreen(
                         logLoading = state.logLoading,
                         onOpenLog = onOpenLog,
                     )
-                    LastJobCard(status.lastJob, selectedLog = state.selectedLog, onOpenLog = onOpenLog)
+                    RecentJobsCard(
+                        jobs = status.recentJobs,
+                        lastJob = status.lastJob,
+                        selectedLog = state.selectedLog,
+                        logLoading = state.logLoading,
+                        onOpenLog = onOpenLog,
+                    )
                     ErrorsCard(status)
                     LogsCard(
                         logs = status.logs,
@@ -467,11 +472,14 @@ private fun JobLogButton(
 }
 
 @Composable
-private fun LastJobCard(
+private fun RecentJobsCard(
+    jobs: List<DispatcherJobDto>,
     lastJob: DispatcherJobDto?,
     selectedLog: String?,
+    logLoading: Boolean,
     onOpenLog: (String) -> Unit,
 ) {
+    val visible = (if (jobs.isNotEmpty()) jobs else listOfNotNull(lastJob)).take(6)
     SectionCard {
         Column {
             Row(
@@ -483,45 +491,94 @@ private fun LastJobCard(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
-                if (lastJob != null) {
-                    StatusBadge(outcomeStatus(lastJob.outcome))
+                if (visible.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.dispatcher_recent_jobs_count, visible.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            if (lastJob == null) {
+            Spacer(Modifier.height(4.dp))
+            if (visible.isEmpty()) {
                 Text(
                     text = stringResource(R.string.dispatcher_last_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                MetricValueRow(stringResource(R.string.dispatcher_field_issue), textOr(lastJob.issue))
-                MetricValueRow(stringResource(R.string.dispatcher_field_role), textOr(lastJob.role))
-                MetricValueRow(stringResource(R.string.dispatcher_field_agent), textOr(lastJob.agent))
-                MetricValueRow(stringResource(R.string.dispatcher_field_user), textOr(lastJob.user))
-                MetricValueRow(stringResource(R.string.dispatcher_field_project), textOr(lastJob.project))
-                MetricValueRow(stringResource(R.string.dispatcher_field_outcome), textOr(lastJob.outcome))
-                MetricValueRow(
-                    stringResource(R.string.dispatcher_field_finished),
-                    formatMillisTime(lastJob.finishedAt),
-                )
-                val logValue = lastJob.logName?.takeIf { it.isNotBlank() }?.let { name ->
-                    if (lastJob.logSizeKb != null) {
-                        stringResource(R.string.dispatcher_log_value, name, formatKilobytes(lastJob.logSizeKb))
-                    } else {
-                        name
+                visible.forEach { job ->
+                    val logName = job.logName?.takeIf { it.isNotBlank() }
+                    val meta = listOfNotNull(
+                        textOr(job.outcome),
+                        formatMillisTime(job.finishedAt).takeIf { it.isNotBlank() },
+                        job.agent?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(enabled = logName != null && !logLoading) {
+                                if (logName != null) onOpenLog(logName)
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StatusLamp(outcomeStatus(job.outcome))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(
+                                    R.string.dispatcher_job_line,
+                                    textOr(job.issue),
+                                    textOr(job.role),
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (selectedLog != null && selectedLog == logName) {
+                            CountBadge(stringResource(R.string.dispatcher_log_opened))
+                        }
                     }
-                } ?: "—"
-                MetricValueRow(stringResource(R.string.dispatcher_field_log), logValue)
-                JobLogButton(lastJob, selectedLog, logLoading = false, onOpenLog = onOpenLog)
+                }
             }
         }
     }
 }
 
+private data class DispatcherEventLine(
+    val at: Long?,
+    val text: String,
+    val kindRes: Int,
+    val project: String?,
+)
+
 @Composable
 private fun ErrorsCard(status: DispatcherStatusDto) {
     val errors = status.dispatcherErrors
+    val events = (
+        errors.recentErrors.map {
+            DispatcherEventLine(it.at, it.text ?: "—", R.string.dispatcher_event_kind_error, null)
+        } + errors.recentNetworkErrors.map {
+            DispatcherEventLine(it.at, it.text ?: "—", R.string.dispatcher_event_kind_network, null)
+        } + status.recentActions.map {
+            DispatcherEventLine(
+                it.at,
+                it.text ?: "—",
+                R.string.dispatcher_event_kind_action,
+                it.project,
+            )
+        }
+    ).sortedByDescending { it.at ?: 0L }.take(6)
     SectionCard {
         Column {
             Row(
@@ -562,28 +619,33 @@ private fun ErrorsCard(status: DispatcherStatusDto) {
                 style = MaterialTheme.typography.titleMedium,
             )
             ErrorLine(errors.lastError, emptyRes = R.string.dispatcher_no_errors)
-            ErrorList(
-                items = errors.recentErrors,
-                emptyRes = R.string.dispatcher_recent_errors_empty,
-            )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = stringResource(R.string.dispatcher_last_network_error),
                 style = MaterialTheme.typography.titleMedium,
             )
             ErrorLine(errors.lastNetworkError, emptyRes = R.string.dispatcher_no_network_errors)
-            ErrorList(
-                items = errors.recentNetworkErrors,
-                emptyRes = R.string.dispatcher_recent_network_empty,
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.dispatcher_recent_events_title),
+                style = MaterialTheme.typography.titleMedium,
             )
-            if (status.recentActions.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
+            if (events.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.dispatcher_recent_actions_title),
-                    style = MaterialTheme.typography.titleMedium,
+                    text = stringResource(R.string.dispatcher_recent_events_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                status.recentActions.reversed().forEach { action ->
-                    ActionLine(action)
+            } else {
+                events.forEach { event ->
+                    val suffix = event.project?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+                    val time = event.at?.let { formatMillisTime(it) } ?: "—"
+                    Text(
+                        text = "${stringResource(event.kindRes)}: ${event.text} · $time$suffix",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
                 }
             }
         }
@@ -605,37 +667,6 @@ private fun ErrorLine(entry: DispatcherErrorEntryDto?, emptyRes: Int) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-@Composable
-private fun ErrorList(items: List<DispatcherErrorEntryDto>, emptyRes: Int) {
-    if (items.isEmpty()) {
-        Text(
-            text = stringResource(emptyRes),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        return
-    }
-    items.forEach { entry ->
-        Text(
-            text = "${formatMillisTime(entry.at)} · ${entry.text ?: "—"}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
-    }
-}
-
-@Composable
-private fun ActionLine(action: DispatcherActionEntryDto) {
-    val suffix = if (!action.project.isNullOrBlank()) " · ${action.project}" else ""
-    Text(
-        text = "${action.text ?: "—"} · ${formatMillisTime(action.at)}$suffix",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(vertical = 2.dp),
-    )
 }
 
 @Composable

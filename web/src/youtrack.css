@@ -163,7 +163,7 @@
 .yt-field textarea:focus-visible,
 .yt-search input:focus-visible {
   outline: 2px solid var(--yt-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .yt-field input:disabled,
@@ -240,7 +240,7 @@
 .yt-kcard:focus-visible,
 .yt-list-row:focus-visible {
   outline: 2px solid var(--yt-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .yt-chips {
@@ -448,7 +448,7 @@
 
 .yt-kcol__more:focus-visible {
   outline: 2px solid var(--yt-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .yt-issue-list {
@@ -658,7 +658,7 @@
 
 .yt-tag__remove:focus-visible {
   outline: 2px solid var(--yt-accent);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
 .yt-tag__remove:disabled {
@@ -689,7 +689,7 @@
 
 .yt-tag-add select:focus-visible {
   outline: 2px solid var(--yt-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .yt-tag-error {
@@ -773,7 +773,7 @@
 
 .yt-drawer-close:focus-visible {
   outline: 2px solid var(--yt-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .yt-drawer-close:disabled {

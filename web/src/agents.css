@@ -640,7 +640,7 @@
 
 .ag-link:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .ag-skill-group + .ag-skill-group {
@@ -687,7 +687,7 @@
 
 .ag-chip:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .ag-chip--agent {
@@ -1005,7 +1005,7 @@
 .ag-back:focus-visible,
 .ag-drawer__close:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .ag-drawer__loading {
@@ -1169,7 +1169,7 @@
 
 .ag-skill-link:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .ag-skill-link__head {
@@ -1223,7 +1223,7 @@
 
 .ag-file-link:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 /* --- markdown --- */
@@ -1497,7 +1497,7 @@
 
 .ag-env-tab:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .ag-env-tab__count {
@@ -1610,7 +1610,7 @@
 
 .ag-table__agent:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .ag-table .ag-chip {

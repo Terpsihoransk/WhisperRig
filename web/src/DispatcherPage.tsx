@@ -2,12 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiFetch } from './api'
 import { formatMsTime, formatTime } from './dashboard'
 import { ConfirmDialog, DangerZone, Drawer, QuietStatus, SectionHero, SelectField } from './ui'
-import {
-  formatElapsed,
-  outcomeTone,
-} from './dispatcher'
+import { formatElapsed } from './dispatcher'
 import type {
-  DispatcherErrorEntry,
+  DispatcherActionEntry,
   DispatcherJobDetail,
   DispatcherLog,
   DispatcherLogResponse,
@@ -54,26 +51,38 @@ function textOr(value: string | null, fallback = '—'): string {
   return value && value.trim() ? value : fallback
 }
 
-function ErrorList({
-  items,
-  empty,
-}: {
-  items: DispatcherErrorEntry[]
-  empty: string
-}) {
-  if (items.length === 0) {
-    return <p className="muted small">{empty}</p>
-  }
-  return (
-    <ul className="status-list">
-      {items.map((item, index) => (
-        <li key={`${item.at ?? 'x'}-${index}`}>
-          <span className="status-name">{item.text ?? '—'}</span>
-          <span className="muted small">{item.at ? formatMsTime(item.at) : '—'}</span>
-        </li>
-      ))}
-    </ul>
-  )
+type DispatcherEvent = {
+  at: number | null
+  text: string
+  project: string | null
+  kind: 'ошибка' | 'сеть' | 'действие'
+}
+
+function recentDispatcherEvents(
+  errors: DispatcherStatus['dispatcher_errors'] | undefined,
+  actions: DispatcherActionEntry[],
+): DispatcherEvent[] {
+  const events: DispatcherEvent[] = [
+    ...(errors?.recent_errors ?? []).map((item) => ({
+      at: item.at ?? null,
+      text: item.text ?? '—',
+      project: null,
+      kind: 'ошибка' as const,
+    })),
+    ...(errors?.recent_network_errors ?? []).map((item) => ({
+      at: item.at ?? null,
+      text: item.text ?? '—',
+      project: null,
+      kind: 'сеть' as const,
+    })),
+    ...actions.map((item) => ({
+      at: item.at ?? null,
+      text: item.text ?? '—',
+      project: item.project ?? null,
+      kind: 'действие' as const,
+    })),
+  ]
+  return events.sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 6)
 }
 
 function JobLogButton({
@@ -357,17 +366,13 @@ export function DispatcherPage({
   const dispatcherErrors = status?.dispatcher_errors
   const activeJobs = status?.active_jobs ?? []
   const lastJob = status?.last_job ?? null
+  const recentJobs = (status?.recent_jobs?.length ? status.recent_jobs : lastJob ? [lastJob] : []).slice(
+    0,
+    6,
+  )
+  const recentEvents = recentDispatcherEvents(dispatcherErrors, status?.recent_actions ?? [])
 
   const serviceTone = service?.active ? 'ok' : service ? 'error' : 'off'
-  const lastOutcomeTone = lastJob
-    ? outcomeTone(lastJob.outcome) === 'ok'
-      ? 'ok'
-      : outcomeTone(lastJob.outcome) === 'error'
-        ? 'error'
-        : outcomeTone(lastJob.outcome) === 'warning'
-          ? 'warn'
-          : 'off'
-    : 'off'
 
   return (
     <div className="server-page">
@@ -566,43 +571,49 @@ export function DispatcherPage({
             )}
           </section>
 
-          <div className="grid-2">
+          <div className="grid-2 dispatcher-pair">
             <section className="panel" aria-labelledby="dispatcher-last-title">
               <div className="panel__head">
                 <h2 className="panel__title" id="dispatcher-last-title">
-                  Последний job
+                  Последние job
                 </h2>
-                {lastJob && <QuietStatus tone={lastOutcomeTone}>{textOr(lastJob.outcome)}</QuietStatus>}
+                <span className="panel__meta">
+                  {recentJobs.length > 0 ? `последние ${recentJobs.length}` : 'нет завершённых'}
+                </span>
               </div>
-              {!lastJob ? (
+              {recentJobs.length === 0 ? (
                 <p className="muted">Завершённых job ещё не было.</p>
               ) : (
-                <>
-                  <div className="metrics-grid">
-                    <Metric label="Задача" value={textOr(lastJob.issue)} />
-                    <Metric label="Роль" value={textOr(lastJob.role)} />
-                    <Metric label="Агент" value={textOr(lastJob.agent)} />
-                    <Metric label="Пользователь" value={textOr(lastJob.user)} />
-                    <Metric label="Проект" value={textOr(lastJob.project)} />
-                    <Metric label="Итог" value={textOr(lastJob.outcome)} />
-                    <Metric label="Финиш" value={formatMsTime(lastJob.finished_at)} />
-                    <Metric
-                      label="Лог"
-                      value={
-                        lastJob.log_name
-                          ? `${lastJob.log_name}${lastJob.log_size_kb !== null ? ` (${lastJob.log_size_kb} КБ)` : ''}`
-                          : '—'
-                      }
-                    />
-                  </div>
-                  <div className="cluster">
-                    <JobLogButton
-                      job={lastJob}
-                      selectedLog={selectedLog}
-                      onOpen={(name) => loadLog(name, logLineCount)}
-                    />
-                  </div>
-                </>
+                <ul className="status-list">
+                  {recentJobs.map((job, index) => (
+                    <li key={`${job.log_name ?? 'job'}-${job.finished_at ?? index}-${index}`}>
+                      <span className="status-name">
+                        {job.log_name ? (
+                          <button
+                            type="button"
+                            className="link-button"
+                            onClick={() => {
+                              if (job.log_name) {
+                                loadLog(job.log_name, logLineCount)
+                              }
+                            }}
+                            title={`Открыть лог ${job.log_name}`}
+                          >
+                            {textOr(job.issue)} · {textOr(job.role)}
+                          </button>
+                        ) : (
+                          <>
+                            {textOr(job.issue)} · {textOr(job.role)}
+                          </>
+                        )}
+                      </span>
+                      <span className="muted small">
+                        {textOr(job.outcome)} · {formatMsTime(job.finished_at)}
+                        {job.agent ? ` · ${job.agent}` : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </section>
 
@@ -625,50 +636,40 @@ export function DispatcherPage({
                 />
                 <Metric label="Последнее действие" value={textOr(status.last_action?.text ?? null)} />
               </div>
-              <h3>Последняя ошибка</h3>
-              {dispatcherErrors?.last_error ? (
-                <p className="muted small">
-                  {formatMsTime(dispatcherErrors.last_error.at ?? null)} ·{' '}
-                  {dispatcherErrors.last_error.text ?? '—'}
-                </p>
+              <p className="muted small">
+                Последняя ошибка:{' '}
+                {dispatcherErrors?.last_error
+                  ? `${formatMsTime(dispatcherErrors.last_error.at ?? null)} · ${
+                      dispatcherErrors.last_error.text ?? '—'
+                    }`
+                  : 'ошибок нет.'}
+              </p>
+              <p className="muted small">
+                Последний сетевой сбой:{' '}
+                {dispatcherErrors?.last_network_error
+                  ? `${formatMsTime(dispatcherErrors.last_network_error.at ?? null)} · ${
+                      dispatcherErrors.last_network_error.text ?? '—'
+                    }`
+                  : 'сетевых обрывов не зафиксировано.'}
+              </p>
+              <h3>Последние ошибки и действия</h3>
+              {recentEvents.length === 0 ? (
+                <p className="muted small">Событий и ошибок пока нет.</p>
               ) : (
-                <p className="muted small">Ошибок нет.</p>
-              )}
-              <ErrorList
-                items={dispatcherErrors?.recent_errors ?? []}
-                empty="Список последних ошибок пуст."
-              />
-              <h3>Последний сетевой сбой</h3>
-              {dispatcherErrors?.last_network_error ? (
-                <p className="muted small">
-                  {formatMsTime(dispatcherErrors.last_network_error.at ?? null)} ·{' '}
-                  {dispatcherErrors.last_network_error.text ?? '—'}
-                </p>
-              ) : (
-                <p className="muted small">Сетевых обрывов не зафиксировано.</p>
-              )}
-              <ErrorList
-                items={dispatcherErrors?.recent_network_errors ?? []}
-                empty="Список последних сетевых сбоев пуст."
-              />
-              {status.recent_actions.length > 0 && (
-                <>
-                  <h3>Последние действия</h3>
-                  <ul className="status-list">
-                    {status.recent_actions
-                      .slice()
-                      .reverse()
-                      .map((item, index) => (
-                        <li key={`${item.at ?? 'x'}-${index}`}>
-                          <span className="status-name">{item.text ?? '—'}</span>
-                          <span className="muted small">
-                            {formatMsTime(item.at ?? null)}
-                            {item.project ? ` · ${item.project}` : ''}
-                          </span>
-                        </li>
-                      ))}
-                  </ul>
-                </>
+                <ul className="status-list">
+                  {recentEvents.map((item, index) => (
+                    <li key={`${item.kind}-${item.at ?? 'x'}-${index}`}>
+                      <span className="status-name">
+                        <span className="badge badge--off">{item.kind}</span>
+                        {item.text}
+                      </span>
+                      <span className="muted small">
+                        {formatMsTime(item.at)}
+                        {item.project ? ` · ${item.project}` : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </section>
           </div>
