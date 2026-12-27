@@ -207,6 +207,18 @@
   background: transparent;
 }
 
+.jr-btn--danger {
+  border-color: transparent;
+  background: var(--jr-error);
+  color: var(--error-ink);
+  font-weight: 600;
+}
+
+.jr-btn--danger:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--jr-error) 86%, var(--jr-ink));
+  border-color: var(--jr-error);
+}
+
 .jr-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -310,9 +322,10 @@
 
 .jr-row {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   padding: 10px 12px;
   border: 1px solid var(--jr-line-soft);
   border-radius: 8px;
@@ -321,9 +334,22 @@
 
 .jr-row-main {
   display: flex;
+  flex: 1 1 200px;
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
+}
+
+.jr-row-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.jr-row-text > strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .jr-row-meta {
@@ -335,7 +361,8 @@
 }
 
 .jr-row-end {
-  flex: none;
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .jr-lamp {
@@ -402,7 +429,15 @@
 .jr-reminder-main {
   display: grid;
   gap: 2px;
+  flex: 1 1 220px;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.jr-reminder-main strong {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .jr-reminder-actions {
@@ -573,11 +608,39 @@
   overflow-wrap: anywhere;
 }
 
+.jr-root .modal-backdrop {
+  z-index: var(--z-modal);
+  padding: 16px;
+  background: var(--backdrop);
+}
+
+.jr-root .jr-modal {
+  display: grid;
+  gap: 0;
+  width: min(560px, 100%);
+  max-width: calc(100% - 32px);
+  max-height: 92svh;
+  overflow-y: auto;
+  padding: 24px;
+  border: 1px solid var(--jr-line-strong, var(--jr-line));
+  border-radius: 14px;
+  background: var(--jr-panel);
+  color: var(--jr-ink);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.35);
+}
+
 .jr-modal h2 {
   margin: 0 0 6px;
   font-family: var(--jr-font-display);
   font-size: 18px;
   font-weight: 500;
+  color: var(--jr-ink);
+}
+
+.jr-modal p {
+  margin: 0 0 12px;
+  color: var(--jr-ink-2);
+  overflow-wrap: anywhere;
 }
 
 .jr-modal label {
@@ -587,6 +650,59 @@
   margin-bottom: 0;
   font-size: 13px;
   color: var(--jr-ink-2);
+}
+
+.jr-modal input,
+.jr-modal select,
+.jr-modal textarea {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--jr-line);
+  border-radius: 6px;
+  background: var(--jr-bg-2);
+  color: var(--jr-ink);
+  font: inherit;
+}
+
+.jr-modal textarea {
+  min-height: 88px;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.jr-modal input:focus-visible,
+.jr-modal select:focus-visible,
+.jr-modal textarea:focus-visible {
+  outline: 2px solid var(--jr-focus);
+  outline-offset: 2px;
+}
+
+.jr-modal .modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.jr-modal .jr-btn {
+  margin: 0;
+}
+
+.jr-modal .jr-banner {
+  margin: 0 0 10px;
+}
+
+@media (max-width: 520px) {
+  .jr-row-end {
+    margin-left: 18px;
+  }
+
+  .jr-root .jr-modal {
+    padding: 16px;
+  }
 }
 
 .jr-foot {
