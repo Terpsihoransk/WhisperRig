@@ -366,27 +366,7 @@ export function Dashboard({
                 lede={SECTION_LEDES.server}
               />
             ) : page === 'docker' ? (
-              <>
-                <header className="page-head">
-                  <div className="page-head__text">
-                    <h1>Docker</h1>
-                    <p className="page-lede">{SECTION_LEDES.docker}</p>
-                  </div>
-                  {dashboard?.docker.summary && (
-                    <div className="page-head__metric">
-                      <p
-                        className="head-metric"
-                        aria-label={`${dashboard.docker.summary.running} из ${dashboard.docker.summary.total} контейнеров запущены`}
-                      >
-                        {dashboard.docker.summary.running}
-                        <small>/{dashboard.docker.summary.total}</small>
-                      </p>
-                      <p className="head-metric__cap">контейнеров запущено</p>
-                    </div>
-                  )}
-                </header>
-                <DockerPage />
-              </>
+              <DockerPage lede={SECTION_LEDES.docker} />
             ) : page === 'dispatcher' ? (
               <DispatcherPage
                 lede={SECTION_LEDES.dispatcher}

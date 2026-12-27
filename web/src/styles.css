@@ -2049,3 +2049,101 @@ button.small-button.btn {
     display: none;
   }
 }
+
+/* --- WR-77: список контейнеров и выдвижная панель деталей --- */
+.docker-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docker-list > li {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.docker-list > li:last-child {
+  border-bottom: 0;
+}
+
+.docker-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-8) var(--space-4);
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.docker-row:hover {
+  background: var(--panel-2);
+}
+
+.docker-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.docker-row--active {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.docker-row__main {
+  display: grid;
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.docker-row__ports {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+  color: var(--ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docker-row__open {
+  flex: none;
+  font-size: var(--text-12);
+  color: var(--ink-3);
+}
+
+.docker-row:hover .docker-row__open,
+.docker-row--active .docker-row__open {
+  color: var(--accent);
+}
+
+@media (max-width: 560px) {
+  .docker-row {
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-8);
+    min-height: 64px;
+    padding: var(--space-12) var(--space-4);
+  }
+
+  .docker-row__main {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .docker-row .quiet-status {
+    order: 2;
+  }
+
+  .docker-row__open {
+    order: 3;
+    margin-left: auto;
+  }
+}
