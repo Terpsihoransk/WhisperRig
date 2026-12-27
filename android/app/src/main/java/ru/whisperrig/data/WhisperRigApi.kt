@@ -1,7 +1,10 @@
 package ru.whisperrig.data
 
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -12,6 +15,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import io.ktor.http.contentType
@@ -163,6 +167,53 @@ interface WhisperRigApi {
         token: String,
         sessionId: String,
     ): OcSubscriptionResponseDto
+
+    suspend fun fetchJarvisStatus(serverUrl: String, token: String): JarvisStatusResponseDto
+    suspend fun fetchJarvisAudit(serverUrl: String, token: String, limit: Int, kind: String): JarvisAuditResponseDto
+    suspend fun createJarvisReminder(
+        serverUrl: String,
+        token: String,
+        body: JarvisReminderCreateBody,
+    ): JarvisReminderCreateResponseDto
+
+    suspend fun updateJarvisReminder(
+        serverUrl: String,
+        token: String,
+        reminderId: String,
+        body: JarvisReminderUpdateBody,
+    ): JarvisReminderResponseDto
+
+    suspend fun deleteJarvisReminder(
+        serverUrl: String,
+        token: String,
+        reminderId: String,
+    ): JarvisReminderDeleteResponseDto
+
+    suspend fun setJarvisAlarm(
+        serverUrl: String,
+        token: String,
+        body: JarvisToggleBody,
+    ): JarvisAlarmResponseDto
+
+    suspend fun testJarvisAlarm(serverUrl: String, token: String): JarvisAlarmTestResponseDto
+    suspend fun setJarvisOpenCode(
+        serverUrl: String,
+        token: String,
+        body: JarvisToggleBody,
+    ): JarvisSettingsResponseDto
+
+    suspend fun runJarvisCommand(
+        serverUrl: String,
+        token: String,
+        body: JarvisCommandBody,
+    ): JarvisCommandResponseDto
+
+    suspend fun sendJarvisVoice(
+        serverUrl: String,
+        token: String,
+        audio: ByteArray,
+        synthesize: Boolean,
+    ): JarvisVoiceResponseDto
 }
 
 class KtorWhisperRigApi(
@@ -523,6 +574,143 @@ class KtorWhisperRigApi(
         "/api/v1/opencode/sessions/${encodeSegment(sessionId)}/subscription",
         OcSubscriptionResponseDto.serializer(),
     )
+
+    override suspend fun fetchJarvisStatus(serverUrl: String, token: String): JarvisStatusResponseDto =
+        get(serverUrl, token, "/api/v1/jarvis/status", JarvisStatusResponseDto.serializer())
+
+    override suspend fun fetchJarvisAudit(
+        serverUrl: String,
+        token: String,
+        limit: Int,
+        kind: String,
+    ): JarvisAuditResponseDto = get(
+        serverUrl,
+        token,
+        "/api/v1/jarvis/audit",
+        JarvisAuditResponseDto.serializer(),
+        params = mapOf("limit" to limit, "kind" to kind),
+    )
+
+    override suspend fun createJarvisReminder(
+        serverUrl: String,
+        token: String,
+        body: JarvisReminderCreateBody,
+    ): JarvisReminderCreateResponseDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/jarvis/reminders",
+        body,
+        JarvisReminderCreateBody.serializer(),
+        JarvisReminderCreateResponseDto.serializer(),
+    )
+
+    override suspend fun updateJarvisReminder(
+        serverUrl: String,
+        token: String,
+        reminderId: String,
+        body: JarvisReminderUpdateBody,
+    ): JarvisReminderResponseDto = putJson(
+        serverUrl,
+        token,
+        "/api/v1/jarvis/reminders/${encodeSegment(reminderId)}",
+        body,
+        JarvisReminderUpdateBody.serializer(),
+        JarvisReminderResponseDto.serializer(),
+    )
+
+    override suspend fun deleteJarvisReminder(
+        serverUrl: String,
+        token: String,
+        reminderId: String,
+    ): JarvisReminderDeleteResponseDto = deleteJson(
+        serverUrl,
+        token,
+        "/api/v1/jarvis/reminders/${encodeSegment(reminderId)}",
+        JarvisReminderDeleteResponseDto.serializer(),
+    )
+
+    override suspend fun setJarvisAlarm(
+        serverUrl: String,
+        token: String,
+        body: JarvisToggleBody,
+    ): JarvisAlarmResponseDto = putJson(
+        serverUrl,
+        token,
+        "/api/v1/jarvis/alarm",
+        body,
+        JarvisToggleBody.serializer(),
+        JarvisAlarmResponseDto.serializer(),
+    )
+
+    override suspend fun testJarvisAlarm(serverUrl: String, token: String): JarvisAlarmTestResponseDto =
+        postJson(
+            serverUrl,
+            token,
+            "/api/v1/jarvis/alarm/test",
+            JsonObject(emptyMap()),
+            JsonObject.serializer(),
+            JarvisAlarmTestResponseDto.serializer(),
+        )
+
+    override suspend fun setJarvisOpenCode(
+        serverUrl: String,
+        token: String,
+        body: JarvisToggleBody,
+    ): JarvisSettingsResponseDto = putJson(
+        serverUrl,
+        token,
+        "/api/v1/jarvis/settings/opencode",
+        body,
+        JarvisToggleBody.serializer(),
+        JarvisSettingsResponseDto.serializer(),
+    )
+
+    override suspend fun runJarvisCommand(
+        serverUrl: String,
+        token: String,
+        body: JarvisCommandBody,
+    ): JarvisCommandResponseDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/jarvis/command",
+        body,
+        JarvisCommandBody.serializer(),
+        JarvisCommandResponseDto.serializer(),
+    )
+
+    override suspend fun sendJarvisVoice(
+        serverUrl: String,
+        token: String,
+        audio: ByteArray,
+        synthesize: Boolean,
+    ): JarvisVoiceResponseDto {
+        val response = networkCall {
+            client.post("${serverUrl.trimEnd('/')}/api/v1/jarvis/voice") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                // Распознавание и синтез в Джарвисе дольше общего 15-секундного таймаута.
+                timeout {
+                    requestTimeoutMillis = JARVIS_VOICE_TIMEOUT_MS
+                    socketTimeoutMillis = JARVIS_VOICE_TIMEOUT_MS
+                }
+                setBody(
+                    MultiPartFormDataContent(
+                        formData {
+                            append(
+                                "audio",
+                                audio,
+                                Headers.build {
+                                    append(HttpHeaders.ContentType, "audio/wav")
+                                    append(HttpHeaders.ContentDisposition, "filename=\"command.wav\"")
+                                },
+                            )
+                            append("synthesize", if (synthesize) "true" else "false")
+                        },
+                    ),
+                )
+            }
+        }
+        return decode(response, JarvisVoiceResponseDto.serializer())
+    }
 
     private suspend fun <T> deleteJson(
         serverUrl: String,

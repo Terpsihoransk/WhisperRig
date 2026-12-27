@@ -2,6 +2,8 @@ package ru.whisperrig.data
 
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -68,6 +70,20 @@ internal class FakeWhisperRigApi : WhisperRigApi {
     var lastOcPermissionReply: Triple<String, String, OcPermissionReplyBody>? = null
     var lastOcSubscribe: String? = null
     var lastOcUnsubscribe: String? = null
+    var jarvisError: Exception? = null
+    var lastJarvisUrl: String? = null
+    var lastJarvisToken: String? = null
+    var lastJarvisAudit: Pair<Int, String>? = null
+    var lastJarvisCreate: JarvisReminderCreateBody? = null
+    var lastJarvisUpdate: Pair<String, JarvisReminderUpdateBody>? = null
+    var lastJarvisDelete: String? = null
+    var lastJarvisAlarm: JarvisToggleBody? = null
+    var lastJarvisOpenCode: JarvisToggleBody? = null
+    var lastJarvisCommand: JarvisCommandBody? = null
+    var lastJarvisVoiceUrl: String? = null
+    var lastJarvisVoiceToken: String? = null
+    var lastJarvisVoiceAudio: ByteArray? = null
+    var lastJarvisVoiceSynthesize: Boolean? = null
 
     override suspend fun fetchServerCatalog(serverUrl: String, token: String): ServerCatalogDto {
         catalogError?.let { throw it }
@@ -469,6 +485,148 @@ internal class FakeWhisperRigApi : WhisperRigApi {
         lastOcUnsubscribe = sessionId
         return OcSubscriptionResponseDto(sessionId = sessionId, subscribed = false)
     }
+
+    override suspend fun fetchJarvisStatus(
+        serverUrl: String,
+        token: String,
+    ): JarvisStatusResponseDto {
+        jarvisError?.let { throw it }
+        lastJarvisUrl = serverUrl
+        lastJarvisToken = token
+        return JarvisStatusResponseDto(
+            service = JarvisServiceInfoDto(unit = "jarvis-voice", state = "active", active = true),
+            available = true,
+            jarvis = JarvisStatusPayloadDto(
+                alarm = JarvisAlarmDto(enabled = true, time = "05:50", lastFiredDate = "2026-12-25"),
+                reminders = JarvisRemindersDto(
+                    count = 1,
+                    items = listOf(
+                        JarvisReminderDto(id = "r1", kind = "reminder", due = 1_800_000_000.0, text = "Бэкап"),
+                    ),
+                ),
+                settings = JarvisSettingsDto(opencodeEnabled = true),
+            ),
+        )
+    }
+
+    override suspend fun fetchJarvisAudit(
+        serverUrl: String,
+        token: String,
+        limit: Int,
+        kind: String,
+    ): JarvisAuditResponseDto {
+        jarvisError?.let { throw it }
+        lastJarvisAudit = limit to kind
+        return JarvisAuditResponseDto(
+            items = listOf(JsonObject(mapOf("action" to JsonPrimitive("будильник выключен")))),
+        )
+    }
+
+    override suspend fun createJarvisReminder(
+        serverUrl: String,
+        token: String,
+        body: JarvisReminderCreateBody,
+    ): JarvisReminderCreateResponseDto {
+        jarvisError?.let { throw it }
+        lastJarvisCreate = body
+        return JarvisReminderCreateResponseDto(
+            item = JarvisReminderDto(id = "r-new", kind = body.kind, due = body.due, text = body.text.orEmpty()),
+            created = true,
+        )
+    }
+
+    override suspend fun updateJarvisReminder(
+        serverUrl: String,
+        token: String,
+        reminderId: String,
+        body: JarvisReminderUpdateBody,
+    ): JarvisReminderResponseDto {
+        jarvisError?.let { throw it }
+        lastJarvisUpdate = reminderId to body
+        return JarvisReminderResponseDto(
+            item = JarvisReminderDto(
+                id = reminderId,
+                kind = body.kind ?: "reminder",
+                due = body.due ?: 0.0,
+                text = body.text.orEmpty(),
+            ),
+        )
+    }
+
+    override suspend fun deleteJarvisReminder(
+        serverUrl: String,
+        token: String,
+        reminderId: String,
+    ): JarvisReminderDeleteResponseDto {
+        jarvisError?.let { throw it }
+        lastJarvisDelete = reminderId
+        return JarvisReminderDeleteResponseDto(id = reminderId, deleted = true)
+    }
+
+    override suspend fun setJarvisAlarm(
+        serverUrl: String,
+        token: String,
+        body: JarvisToggleBody,
+    ): JarvisAlarmResponseDto {
+        jarvisError?.let { throw it }
+        lastJarvisAlarm = body
+        return JarvisAlarmResponseDto(alarm = JarvisAlarmDto(enabled = body.enabled, time = "05:50"))
+    }
+
+    override suspend fun testJarvisAlarm(
+        serverUrl: String,
+        token: String,
+    ): JarvisAlarmTestResponseDto {
+        jarvisError?.let { throw it }
+        return JarvisAlarmTestResponseDto(scheduled = true)
+    }
+
+    override suspend fun setJarvisOpenCode(
+        serverUrl: String,
+        token: String,
+        body: JarvisToggleBody,
+    ): JarvisSettingsResponseDto {
+        jarvisError?.let { throw it }
+        lastJarvisOpenCode = body
+        return JarvisSettingsResponseDto(JarvisSettingsDto(opencodeEnabled = body.enabled))
+    }
+
+    override suspend fun runJarvisCommand(
+        serverUrl: String,
+        token: String,
+        body: JarvisCommandBody,
+    ): JarvisCommandResponseDto {
+        jarvisError?.let { throw it }
+        lastJarvisCommand = body
+        return JarvisCommandResponseDto(
+            handled = true,
+            answer = "Сейчас 01:07",
+            person = "Алиса",
+            text = body.text,
+        )
+    }
+
+    override suspend fun sendJarvisVoice(
+        serverUrl: String,
+        token: String,
+        audio: ByteArray,
+        synthesize: Boolean,
+    ): JarvisVoiceResponseDto {
+        jarvisError?.let { throw it }
+        lastJarvisVoiceUrl = serverUrl
+        lastJarvisVoiceToken = token
+        lastJarvisVoiceAudio = audio
+        lastJarvisVoiceSynthesize = synthesize
+        return JarvisVoiceResponseDto(
+            ok = true,
+            user = "alice",
+            person = "Алиса",
+            text = "который час",
+            handled = true,
+            answer = "Сейчас 01:07",
+            audio = if (synthesize) JarvisVoiceAudioDto(base64 = "UklGRg==") else null,
+        )
+    }
 }
 
 internal fun sampleYtBoard(
@@ -662,5 +820,61 @@ class SectionsRepositoryTest {
         assertEquals("WR-1", api.lastYtSearchQuery)
         assertEquals("Alice", repository.fetchUsers().single().displayName())
         assertEquals("Alice", repository.fetchMe().displayName())
+    }
+
+    @Test
+    fun `jarvis repository passes status audit reminders alarm command and voice`() = runTest {
+        val repository = DefaultJarvisRepository(api, auth)
+        val status = repository.fetchStatus()
+        assertEquals("https://example.test", api.lastJarvisUrl)
+        assertEquals("tok-1", api.lastJarvisToken)
+        assertEquals("05:50", status.jarvis?.alarm?.time)
+        assertEquals("r1", status.jarvis?.reminders?.items?.single()?.id)
+
+        val audit = repository.fetchAudit(limit = 20, kind = "action")
+        assertEquals(20 to "action", api.lastJarvisAudit)
+        assertEquals("будильник выключен", audit.single()["action"]?.toString()?.trim('"'))
+
+        val created = repository.createReminder(kind = "timer", due = 1_800_000_000.0, text = "Чай")
+        assertEquals("r-new", created?.id)
+        assertEquals("timer", api.lastJarvisCreate?.kind)
+        assertEquals(1_800_000_000.0, api.lastJarvisCreate?.due)
+
+        val updated = repository.updateReminder("r1", "reminder", 1_800_000_100.0, "Проверить")
+        assertEquals("r1" to JarvisReminderUpdateBody("reminder", 1_800_000_100.0, "Проверить"), api.lastJarvisUpdate)
+        assertEquals("Проверить", updated?.text)
+
+        assertEquals(true, repository.deleteReminder("r1"))
+        assertEquals("r1", api.lastJarvisDelete)
+
+        assertEquals(false, repository.setAlarm(false)?.enabled)
+        assertEquals(JarvisToggleBody(false), api.lastJarvisAlarm)
+        assertEquals(true, repository.testAlarm().scheduled)
+        assertEquals(true, repository.setOpenCode(true).opencodeEnabled)
+        assertEquals(JarvisToggleBody(true), api.lastJarvisOpenCode)
+
+        val command = repository.runCommand("который час")
+        assertEquals(JarvisCommandBody("который час"), api.lastJarvisCommand)
+        assertEquals("Сейчас 01:07", command.answer)
+
+        val voice = repository.sendVoice(byteArrayOf(1, 2, 3), synthesize = true)
+        assertEquals("https://example.test", api.lastJarvisVoiceUrl)
+        assertEquals("tok-1", api.lastJarvisVoiceToken)
+        assertArrayEquals(byteArrayOf(1, 2, 3), api.lastJarvisVoiceAudio)
+        assertEquals(true, api.lastJarvisVoiceSynthesize)
+        assertEquals("который час", voice.text)
+    }
+
+    @Test
+    fun `jarvis repository maps 401 and missing token to unauthorized`() = runTest {
+        api.jarvisError = ApiException(401, "unauthorized", "Токен отозван")
+        val repository = DefaultJarvisRepository(api, auth)
+        val error = runCatching { repository.fetchStatus() }.exceptionOrNull()
+        assertTrue(error is UnauthorizedException)
+
+        auth.token = null
+        api.jarvisError = null
+        val missing = runCatching { repository.fetchAudit() }.exceptionOrNull()
+        assertTrue(missing is UnauthorizedException)
     }
 }

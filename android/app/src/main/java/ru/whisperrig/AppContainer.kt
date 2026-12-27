@@ -7,6 +7,7 @@ import ru.whisperrig.data.DefaultAuthRepository
 import ru.whisperrig.data.DefaultDashboardRepository
 import ru.whisperrig.data.DefaultDispatcherRepository
 import ru.whisperrig.data.DefaultDockerRepository
+import ru.whisperrig.data.DefaultJarvisRepository
 import ru.whisperrig.data.DefaultNotificationRepository
 import ru.whisperrig.data.DefaultOpenCodeRepository
 import ru.whisperrig.data.DefaultServerRepository
@@ -14,6 +15,7 @@ import ru.whisperrig.data.DefaultSettingsRepository
 import ru.whisperrig.data.DefaultYouTrackRepository
 import ru.whisperrig.data.DispatcherRepository
 import ru.whisperrig.data.DockerRepository
+import ru.whisperrig.data.JarvisRepository
 import ru.whisperrig.data.KeystoreTokenStore
 import ru.whisperrig.data.KtorAuthApi
 import ru.whisperrig.data.KtorDashboardTransport
@@ -66,6 +68,7 @@ class AppContainer(context: android.content.Context) {
     val dispatcherRepository: DispatcherRepository = DefaultDispatcherRepository(api, authRepository)
     val settingsRepository: SettingsRepository = DefaultSettingsRepository(api, authRepository)
     val youTrackRepository: YouTrackRepository = DefaultYouTrackRepository(api, authRepository)
+    val jarvisRepository: JarvisRepository = DefaultJarvisRepository(api, authRepository)
     val openCodeRepository: OpenCodeRepository = DefaultOpenCodeRepository(
         api = api,
         streamTransport = KtorOpenCodeStreamTransport(httpClient),

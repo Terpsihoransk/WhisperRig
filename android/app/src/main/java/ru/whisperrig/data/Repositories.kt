@@ -1,5 +1,7 @@
 package ru.whisperrig.data
 
+import kotlinx.serialization.json.JsonObject
+
 internal suspend fun <T> AuthRepository.authorized(block: suspend (serverUrl: String, token: String) -> T): T {
     val token = currentToken() ?: throw UnauthorizedException()
     return try {
@@ -246,4 +248,77 @@ class DefaultYouTrackRepository(
     override suspend fun fetchMe(): YtUserDto = auth.authorized { url, token ->
         api.fetchYouTrackMe(url, token).user
     }
+}
+
+interface JarvisRepository {
+    suspend fun fetchStatus(): JarvisStatusResponseDto
+    suspend fun fetchAudit(limit: Int = 50, kind: String = "all"): List<JsonObject>
+    suspend fun createReminder(kind: String, due: Double, text: String): JarvisReminderDto?
+    suspend fun updateReminder(id: String, kind: String, due: Double, text: String): JarvisReminderDto?
+    suspend fun deleteReminder(id: String): Boolean
+    suspend fun setAlarm(enabled: Boolean): JarvisAlarmDto?
+    suspend fun testAlarm(): JarvisAlarmTestResponseDto
+    suspend fun setOpenCode(enabled: Boolean): JarvisSettingsDto
+    suspend fun runCommand(text: String): JarvisCommandResponseDto
+    suspend fun sendVoice(audio: ByteArray, synthesize: Boolean): JarvisVoiceResponseDto
+}
+
+class DefaultJarvisRepository(
+    private val api: WhisperRigApi,
+    private val auth: AuthRepository,
+) : JarvisRepository {
+    override suspend fun fetchStatus(): JarvisStatusResponseDto = auth.authorized { url, token ->
+        api.fetchJarvisStatus(url, token)
+    }
+
+    override suspend fun fetchAudit(
+        limit: Int,
+        kind: String,
+    ): List<JsonObject> = auth.authorized { url, token ->
+        api.fetchJarvisAudit(url, token, limit, kind).items
+    }
+
+    override suspend fun createReminder(kind: String, due: Double, text: String): JarvisReminderDto? =
+        auth.authorized { url, token ->
+            api.createJarvisReminder(
+                url,
+                token,
+                JarvisReminderCreateBody(kind = kind, due = due, text = text),
+            ).item
+        }
+
+    override suspend fun updateReminder(id: String, kind: String, due: Double, text: String): JarvisReminderDto? =
+        auth.authorized { url, token ->
+            api.updateJarvisReminder(
+                url,
+                token,
+                id,
+                JarvisReminderUpdateBody(kind = kind, due = due, text = text),
+            ).item
+        }
+
+    override suspend fun deleteReminder(id: String): Boolean = auth.authorized { url, token ->
+        api.deleteJarvisReminder(url, token, id).deleted
+    }
+
+    override suspend fun setAlarm(enabled: Boolean): JarvisAlarmDto? = auth.authorized { url, token ->
+        api.setJarvisAlarm(url, token, JarvisToggleBody(enabled)).alarm
+    }
+
+    override suspend fun testAlarm(): JarvisAlarmTestResponseDto = auth.authorized { url, token ->
+        api.testJarvisAlarm(url, token)
+    }
+
+    override suspend fun setOpenCode(enabled: Boolean): JarvisSettingsDto = auth.authorized { url, token ->
+        api.setJarvisOpenCode(url, token, JarvisToggleBody(enabled)).settings
+    }
+
+    override suspend fun runCommand(text: String): JarvisCommandResponseDto = auth.authorized { url, token ->
+        api.runJarvisCommand(url, token, JarvisCommandBody(text = text))
+    }
+
+    override suspend fun sendVoice(audio: ByteArray, synthesize: Boolean): JarvisVoiceResponseDto =
+        auth.authorized { url, token ->
+            api.sendJarvisVoice(url, token, audio, synthesize)
+        }
 }

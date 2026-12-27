@@ -25,6 +25,7 @@ import ru.whisperrig.R
 fun MoreScreen(
     onOpenYouTrack: () -> Unit,
     onOpenOpenCode: () -> Unit,
+    onOpenJarvis: () -> Unit,
     onOpenDocker: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -52,6 +53,11 @@ fun MoreScreen(
                         title = stringResource(R.string.nav_opencode),
                         subtitle = stringResource(R.string.more_opencode_subtitle),
                         onClick = onOpenOpenCode,
+                    )
+                    MoreRow(
+                        title = stringResource(R.string.nav_jarvis),
+                        subtitle = stringResource(R.string.more_jarvis_subtitle),
+                        onClick = onOpenJarvis,
                     )
                     MoreRow(
                         title = stringResource(R.string.nav_docker),

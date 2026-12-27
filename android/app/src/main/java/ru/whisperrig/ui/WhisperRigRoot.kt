@@ -32,9 +32,11 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,6 +48,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import ru.whisperrig.AppContainer
 import ru.whisperrig.R
+import ru.whisperrig.audio.AndroidJarvisAudioPlayer
+import ru.whisperrig.audio.AndroidJarvisRecorder
 import ru.whisperrig.data.NotificationSection
 import ru.whisperrig.notifications.DeepLinkRequest
 
@@ -58,12 +62,13 @@ private object Routes {
     const val DISPATCHER = "dispatcher"
     const val YOUTRACK = "youtrack"
     const val OPENCODE = "opencode"
+    const val JARVIS = "jarvis"
     const val MORE = "more"
     const val SETTINGS = "settings"
     const val NOTIFICATIONS = "notifications"
 
     val shellRoutes = setOf(
-        DASHBOARD, SERVER, DOCKER, DISPATCHER, YOUTRACK, OPENCODE, MORE, SETTINGS, NOTIFICATIONS,
+        DASHBOARD, SERVER, DOCKER, DISPATCHER, YOUTRACK, OPENCODE, JARVIS, MORE, SETTINGS, NOTIFICATIONS,
     )
     val mainTabs = setOf(DASHBOARD, SERVER, DISPATCHER, MORE)
 }
@@ -84,6 +89,7 @@ private val railItems = listOf(
     NavItem(Routes.DISPATCHER, R.string.nav_dispatcher, Icons.AutoMirrored.Filled.List),
     NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.Filled.Check),
     NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.Filled.Edit),
+    NavItem(Routes.JARVIS, R.string.nav_jarvis, JarvisMicIcon),
     NavItem(Routes.NOTIFICATIONS, R.string.nav_notifications, Icons.Filled.Notifications),
     NavItem(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings),
 )
@@ -153,6 +159,10 @@ fun WhisperRigRoot(container: AppContainer) {
                 NotificationSection.OPENCODE -> {
                     container.deepLinks.consume()
                     navigateTo(Routes.OPENCODE)
+                }
+                NotificationSection.JARVIS -> {
+                    container.deepLinks.consume()
+                    navigateTo(Routes.JARVIS)
                 }
                 else -> {
                     if (currentRoute != Routes.DASHBOARD) {
@@ -491,10 +501,65 @@ private fun AppNavHost(
                 onToggleSubscription = openCodeViewModel::toggleSubscription,
             )
         }
+        composable(Routes.JARVIS) {
+            val context = LocalContext.current
+            val recorder = remember(context) { AndroidJarvisRecorder(context.applicationContext) }
+            val player = remember { AndroidJarvisAudioPlayer() }
+            val jarvisViewModel: JarvisViewModel = viewModel(
+                factory = SimpleViewModelFactory {
+                    JarvisViewModel(
+                        repository = container.jarvisRepository,
+                        server = container.serverRepository,
+                        auth = container.authRepository,
+                        recorder = recorder,
+                        player = player,
+                    )
+                },
+            )
+            val state by jarvisViewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.sessionEnded) {
+                if (state.sessionEnded) {
+                    jarvisViewModel.consumeSessionEnded()
+                    onSessionEnded()
+                }
+            }
+            JarvisScreen(
+                state = state,
+                onStart = jarvisViewModel::start,
+                onRefresh = jarvisViewModel::refresh,
+                onOpenServiceAction = jarvisViewModel::openServiceAction,
+                onDismissDialog = jarvisViewModel::dismissServiceDialog,
+                onRequestConfirmation = jarvisViewModel::requestServiceConfirmation,
+                onDismissPending = jarvisViewModel::dismissServicePending,
+                onConfirmAction = jarvisViewModel::confirmServiceAction,
+                onToggleAlarm = jarvisViewModel::toggleAlarm,
+                onTestAlarm = jarvisViewModel::testAlarm,
+                onToggleOpenCode = jarvisViewModel::toggleOpenCode,
+                onOpenCreateReminder = jarvisViewModel::openCreateReminder,
+                onOpenEditReminder = jarvisViewModel::openEditReminder,
+                onCloseReminderForm = jarvisViewModel::closeReminderForm,
+                onReminderKindChange = jarvisViewModel::updateReminderKind,
+                onReminderTextChange = jarvisViewModel::updateReminderText,
+                onReminderDueChange = jarvisViewModel::updateReminderDue,
+                onSubmitReminder = jarvisViewModel::submitReminder,
+                onRequestDeleteReminder = jarvisViewModel::requestDeleteReminder,
+                onDismissDeleteReminder = jarvisViewModel::dismissDeleteReminder,
+                onConfirmDeleteReminder = jarvisViewModel::confirmDeleteReminder,
+                onCommandInputChange = jarvisViewModel::updateCommandInput,
+                onSubmitCommand = jarvisViewModel::submitCommand,
+                onSynthesizeChange = jarvisViewModel::setSynthesize,
+                onStartVoice = jarvisViewModel::startVoice,
+                onStopVoice = jarvisViewModel::stopVoice,
+                onCancelVoice = jarvisViewModel::cancelVoice,
+                onVoicePermissionDenied = jarvisViewModel::reportVoicePermissionDenied,
+                onPlayVoiceAnswer = jarvisViewModel::playVoiceAnswer,
+            )
+        }
         composable(Routes.MORE) {
             MoreScreen(
                 onOpenYouTrack = { navController.navigate(Routes.YOUTRACK) { launchSingleTop = true } },
                 onOpenOpenCode = { navController.navigate(Routes.OPENCODE) { launchSingleTop = true } },
+                onOpenJarvis = { navController.navigate(Routes.JARVIS) { launchSingleTop = true } },
                 onOpenDocker = { navController.navigate(Routes.DOCKER) { launchSingleTop = true } },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
