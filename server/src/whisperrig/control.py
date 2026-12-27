@@ -78,7 +78,21 @@ class ServiceControl:
             raise ValueError("Для этого сервиса разрешён только перезапуск")
         args = ["systemctl", "--user", action, f"{unit}.service"]
         if unit in RESTART_ONLY_UNITS and action == "restart":
-            args = ["systemctl", "--user", "--no-block", "restart", f"{unit}.service"]
+            # Запускаем перезапуск отдельным transient-таймером: дочерний systemctl
+            # не должен погибнуть вместе с останавливаемым процессом панели, а ответ
+            # и запись аудита успевают завершиться до остановки сервиса.
+            args = [
+                "systemd-run",
+                "--user",
+                "--on-active=1",
+                "--collect",
+                f"--unit=whisperrig-restart-{int(self._clock())}",
+                "/usr/bin/systemctl",
+                "--user",
+                "--no-block",
+                "restart",
+                f"{unit}.service",
+            ]
         try:
             result = self._run(args, timeout=30)
         except Exception as exc:  # noqa: BLE001 - systemctl может отсутствовать
