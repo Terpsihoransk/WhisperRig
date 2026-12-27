@@ -124,6 +124,28 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ON notification_deliveries(device_id, status, event_id)",
         ),
     ),
+    (
+        3,
+        (
+            """
+            CREATE TABLE session_subscriptions_v2 (
+                id INTEGER PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+                session_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE (user_id, device_id, session_id)
+            )
+            """,
+            "INSERT OR IGNORE INTO session_subscriptions_v2(user_id, device_id, session_id, created_at) "
+            "SELECT s.user_id, d.id, s.session_id, s.created_at FROM session_subscriptions s "
+            "JOIN devices d ON d.user_id = s.user_id AND d.revoked_at IS NULL",
+            "DROP TABLE session_subscriptions",
+            "ALTER TABLE session_subscriptions_v2 RENAME TO session_subscriptions",
+            "CREATE INDEX session_subscriptions_device_idx ON session_subscriptions(device_id, session_id)",
+            "CREATE INDEX session_subscriptions_session_idx ON session_subscriptions(user_id, session_id)",
+        ),
+    ),
 )
 
 

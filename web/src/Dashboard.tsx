@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Device, MeResponse } from './api'
 import {
+  dockerStateText,
   flagText,
   formatBytes,
   formatMsTime,
@@ -10,11 +11,15 @@ import {
   formatUptime,
   problemTileStatus,
   serverTileStatus,
+  serviceStateText,
 } from './dashboard'
 import type { DashboardData, DispatcherJob, SectionStatus } from './dashboard'
 import { DispatcherPage } from './DispatcherPage'
+import { JarvisPage } from './JarvisPage'
+import { OpenCodePage } from './OpenCode'
 import { DockerPage } from './DockerPage'
 import { ServerPage } from './ServerPage'
+import { YouTrackPage } from './YouTrack'
 
 const TEMPERATURE_KEYS = ['cpu', 'gpu', 'nvme'] as const
 
@@ -87,7 +92,7 @@ function DashboardTiles({
   onPageChange,
 }: {
   data: DashboardData
-  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher') => void
+  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'jarvis') => void
 }) {
   const metrics = data.metrics
   const temperatures = TEMPERATURE_KEYS.map((key) => ({ key, ...metrics.temperatures[key] }))
@@ -167,7 +172,9 @@ function DashboardTiles({
             {data.services.items.map((item) => (
               <li key={item.unit}>
                 <span className="status-name">{item.label}</span>
-                <span className="muted small">{item.error ?? item.state ?? '—'}</span>
+                <span className="muted small">
+                  {item.error ?? serviceStateText(item.state)}
+                </span>
               </li>
             ))}
           </ul>
@@ -255,13 +262,7 @@ function DashboardTiles({
                     {container.name}
                   </span>
                   <span className="muted small">
-                    {container.health === 'unhealthy'
-                      ? 'unhealthy'
-                      : container.health === 'starting'
-                        ? 'starting'
-                        : container.health === 'healthy'
-                          ? 'healthy'
-                          : container.state}
+                    {dockerStateText(container.health ?? container.state)}
                   </span>
                 </li>
               ))}
@@ -372,6 +373,13 @@ function DashboardTiles({
             <span className="muted small">{flagText(data.sections.jarvis.opencode_enabled)}</span>
           </li>
         </ul>
+        <button
+          type="button"
+          className="secondary small-button"
+          onClick={() => onPageChange('jarvis')}
+        >
+          Открыть раздел
+        </button>
       </Tile>
 
       <Tile title="OpenCode" status={data.sections.opencode.status} error={data.sections.opencode.error}>
@@ -387,7 +395,9 @@ function DashboardTiles({
                 />
                 {instance.user}
               </span>
-              <span className="muted small">{instance.error ?? instance.state ?? '—'}</span>
+              <span className="muted small">
+                {instance.error ?? serviceStateText(instance.state)}
+              </span>
             </li>
           ))}
         </ul>
@@ -436,6 +446,7 @@ export function Dashboard({
   onLogout,
   onRevoke,
   onRetry,
+  onUnauthorized,
 }: {
   me: MeResponse
   devices: Device[]
@@ -445,11 +456,14 @@ export function Dashboard({
   dashboardLoading: boolean
   dashboardError: string
   wsState: 'connecting' | 'connected' | 'disconnected'
-  page: 'dashboard' | 'server' | 'docker' | 'dispatcher'
-  onPageChange: (page: 'dashboard' | 'server' | 'docker' | 'dispatcher') => void
+  page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis' | 'youtrack'
+  onPageChange: (
+    page: 'dashboard' | 'server' | 'docker' | 'dispatcher' | 'opencode' | 'jarvis' | 'youtrack',
+  ) => void
   onLogout: () => void
   onRevoke: (id: number) => void
   onRetry: () => void
+  onUnauthorized: () => void
 }) {
   return (
     <main className="dashboard-page">
@@ -506,6 +520,30 @@ export function Dashboard({
         >
           Диспетчер
         </button>
+        <button
+          type="button"
+          className={page === 'opencode' ? 'tab tab-active' : 'tab'}
+          onClick={() => onPageChange('opencode')}
+          aria-current={page === 'opencode' ? 'page' : undefined}
+        >
+          OpenCode
+        </button>
+        <button
+          type="button"
+          className={page === 'jarvis' ? 'tab tab-active' : 'tab'}
+          onClick={() => onPageChange('jarvis')}
+          aria-current={page === 'jarvis' ? 'page' : undefined}
+        >
+          Джарвис
+        </button>
+        <button
+          type="button"
+          className={page === 'youtrack' ? 'tab tab-active' : 'tab'}
+          onClick={() => onPageChange('youtrack')}
+          aria-current={page === 'youtrack' ? 'page' : undefined}
+        >
+          YouTrack
+        </button>
       </nav>
 
       {wsState === 'disconnected' && (
@@ -519,7 +557,13 @@ export function Dashboard({
         </p>
       )}
 
-      {page === 'server' ? (
+      {page === 'opencode' ? (
+        <OpenCodePage onUnauthorized={onUnauthorized} />
+      ) : page === 'jarvis' ? (
+        <JarvisPage onUnauthorized={onUnauthorized} />
+      ) : page === 'youtrack' ? (
+        <YouTrackPage onUnauthorized={onUnauthorized} />
+      ) : page === 'server' ? (
         <ServerPage
           dashboard={dashboard}
           dashboardLoading={dashboardLoading}

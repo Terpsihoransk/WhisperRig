@@ -39,7 +39,7 @@ USER_SERVICES = (
     ("whisperrig", "WhisperRig"),
 )
 HTTP_CHECKS = (
-    ("app", "Приложение :5222", "http://127.0.0.1:5222/"),
+    ("app", "Приложение :5222", "http://127.0.0.1:5222/actuator/health"),
     ("prometheus", "Prometheus", "http://127.0.0.1:9090/-/healthy"),
     ("grafana", "Grafana", "http://127.0.0.1:3000/api/health"),
     ("youtrack", "YouTrack", "http://127.0.0.1:8080/"),
@@ -94,6 +94,36 @@ def http_check(url: str, timeout: float = 1.2) -> tuple[bool, str]:
     return status == 200, f"HTTP {status}"
 
 
+def http_health_check(url: str, timeout: float = 1.2) -> tuple[bool, str]:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            status = int(response.status)
+            body = response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        return False, f"HTTP {exc.code}"
+    except TimeoutError:
+        return False, "таймаут"
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        if isinstance(reason, TimeoutError):
+            return False, "таймаут"
+        return False, "нет соединения"
+    except OSError:
+        return False, "нет соединения"
+    if status != 200:
+        return False, f"HTTP {status}"
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return False, "некорректный ответ health"
+    health = payload.get("status") if isinstance(payload, dict) else None
+    if health == "UP":
+        return True, "status UP"
+    if isinstance(health, str) and health:
+        return False, f"status {health}"
+    return False, "некорректный ответ health"
+
+
 def tcp_check(host: str, port: int, timeout: float = 1.0) -> tuple[bool, str]:
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -142,6 +172,7 @@ class InspectorSources:
     opencode_go_url: str = "https://opencode.ai/console/api/go/status"
     run_command: Callable[..., CommandResult] = run_command
     http_check: Callable[[str, float], tuple[bool, str]] = http_check
+    health_check: Callable[[str, float], tuple[bool, str]] = http_health_check
     tcp_check: Callable[[str, int, float], tuple[bool, str]] = tcp_check
     fetch_json: Callable[[str, dict[str, str], float], dict[str, Any]] = fetch_json
     disk_statvfs: Callable[[str], os.statvfs_result] = os.statvfs
@@ -375,8 +406,6 @@ class SystemInspector:
                 chip = self._read_text(entry / "name").strip()
             except OSError:
                 continue
-            if chip in found:
-                continue
             for key, _label, sensor_chip in SENSORS:
                 if chip != sensor_chip or key in found:
                     continue
@@ -515,7 +544,10 @@ class SystemInspector:
         items: list[dict[str, Any]] = []
         for key, label, url in HTTP_CHECKS:
             try:
-                ok, detail = self.sources.http_check(url, 1.2)
+                if key == "app":
+                    ok, detail = self.sources.health_check(url, 1.2)
+                else:
+                    ok, detail = self.sources.http_check(url, 1.2)
             except Exception as exc:  # noqa: BLE001
                 ok, detail = False, f"ошибка проверки: {type(exc).__name__}"
             items.append(

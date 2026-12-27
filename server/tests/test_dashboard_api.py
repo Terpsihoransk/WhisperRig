@@ -8,7 +8,9 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from conftest import FAST_HASHER
+from test_dashboard import FakeInspector
 from whisperrig.app import create_app
+from whisperrig.dashboard import DashboardService
 
 
 class FakeDashboard:
@@ -160,3 +162,30 @@ def test_ws_heartbeat_timeout_closes(settings):
                         seen_ping = True
         assert seen_ping
         assert exc_info.value.code == 4408
+
+
+def test_http_and_ws_share_cached_snapshot(settings):
+    class CountingInspector(FakeInspector):
+        def __init__(self) -> None:
+            super().__init__()
+            self.metrics_calls = 0
+
+        def metrics(self) -> dict[str, Any]:
+            self.metrics_calls += 1
+            return super().metrics()
+
+    cached_settings = replace(settings, dashboard_interval_seconds=60.0)
+    inspector = CountingInspector()
+    service = DashboardService(inspector, ttl_seconds=60.0)
+    app, _ = _make_app(cached_settings, dashboard=service)
+    with TestClient(app) as client:
+        token = _android_token(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        first = client.get("/api/v1/dashboard", headers=headers).json()
+        second = client.get("/api/v1/dashboard", headers=headers).json()
+        with client.websocket_connect("/api/v1/ws", headers=headers) as ws:
+            message = ws.receive_json()
+        assert message["type"] == "dashboard"
+        assert message["data"]["generated_at"] == first["generated_at"]
+        assert second["generated_at"] == first["generated_at"]
+        assert inspector.metrics_calls == 1

@@ -72,6 +72,10 @@ class KtorNotificationTransport(
         token: String,
         lastEventId: Long?,
     ): Flow<NotificationStreamMessage> = channelFlow {
+        // У DefaultClientWebSocketSession есть своё свойство pingIntervalMillis (0), поэтому
+        // интервалы берём в локальные значения до входа в сессию.
+        val pingInterval = pingIntervalMillis
+        val readTimeout = readTimeoutMillis
         val url = notificationWebSocketUrl(serverUrl, lastEventId)
         val emit: suspend (NotificationStreamMessage) -> Unit = { this@channelFlow.send(it) }
         try {
@@ -82,14 +86,14 @@ class KtorNotificationTransport(
                 emit(NotificationStreamMessage.Connected)
                 val pingJob = launch {
                     while (isActive) {
-                        delay(pingIntervalMillis)
+                        delay(pingInterval)
                         send(Frame.Text("""{"type":"ping"}"""))
                     }
                 }
                 try {
                     while (true) {
                         // Тишина дольше readTimeoutMillis означает мёртвое соединение.
-                        val result = withTimeoutOrNull(readTimeoutMillis) { incoming.receiveCatching() }
+                        val result = withTimeoutOrNull(readTimeout) { incoming.receiveCatching() }
                             ?: throw NetworkException("Сервер не отвечает")
                         val frame = result.getOrNull() ?: break
                         if (frame !is Frame.Text) continue

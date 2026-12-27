@@ -29,3 +29,29 @@ login_lockout_seconds = 900
 
 # Срок жизни одноразового подтверждения действия сервера (сек). По умолчанию 120.
 # action_confirm_ttl_seconds = 120
+
+# Интервал повторного подключения наблюдателя событий OpenCode (сек). По умолчанию 5.
+# opencode_watch_retry_seconds = 5
+
+# OpenCode: service.json экземпляра пользователя и порт по умолчанию.
+# Пароль читается из service_file и не логируется.
+# [opencode.instances.alice]
+# service_file = "/home/user/.config/opencode/service.json"
+# port = 49374
+# [opencode.instances.bob]
+# service_file = "/home/user/.config/opencode-bob/service.json"
+# port = 49375
+
+# Управляющий API Джарвиса на loopback: URL и файл Bearer-токена (права 600).
+# [jarvis]
+# url = "http://127.0.0.1:8788"
+# token_file = "/home/user/.config/jarvis/api_token"
+
+# YouTrack: один URL на сервер и токен на каждого пользователя WhisperRig.
+# Значения по умолчанию: alice -> ~/.config/youtrack-token-alice,
+# bob -> ~/.config/youtrack-token.
+[youtrack]
+url = "https://youtrack.example.com"
+# [youtrack.tokens]
+# alice = "/home/user/.config/youtrack-token-alice"
+# bob = "/home/user/.config/youtrack-token"

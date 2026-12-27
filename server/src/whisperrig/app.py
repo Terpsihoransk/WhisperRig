@@ -1,7 +1,10 @@
 import asyncio
+import base64
+import binascii
 import contextlib
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
@@ -12,7 +15,7 @@ from typing import Annotated, Any, Literal
 from argon2 import PasswordHasher
 from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -27,6 +30,7 @@ from .db import Database
 from .dispatcher import DispatcherService
 from .docker import DockerControl
 from .inspector import SystemInspector
+from .jarvis import MAX_AUDIT_LIMIT, JarvisClient, JarvisError
 from .notifications import (
     DeviceConnection,
     DeviceHub,
@@ -34,13 +38,38 @@ from .notifications import (
     NotificationService,
     notification_message,
 )
+from .opencode import RELAY_EVENT_TYPES, OpenCodeClient, OpenCodeError, build_opencode_client
+from .session_watch import SessionWatcher
 from .throttle import LoginThrottle
+from .voice import MAX_VOICE_BODY, VoiceError, VoiceProxy
+from .youtrack import YouTrackClient, YouTrackError, build_youtrack_client
 
 logger = logging.getLogger(__name__)
 
 COOKIE_SESSION = "whisperrig_session"
 COOKIE_CSRF = "whisperrig_csrf"
 CSRF_HEADER = "x-csrf-token"
+SESSION_ID_RE = re.compile(r"^ses_[A-Za-z0-9_-]{1,120}$")
+JARVIS_REMINDER_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+PERMISSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,160}$")
+ATTACHMENT_MIME_TYPES = frozenset(
+    {
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
+        "application/pdf",
+        "text/plain",
+        "text/markdown",
+        "text/csv",
+        "application/json",
+    }
+)
+MAX_ATTACHMENTS = 5
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024
+# Предел base64-строки для файла MAX_ATTACHMENT_BYTES, чтобы не разбирать огромный JSON.
+MAX_ATTACHMENT_DATA_CHARS = (MAX_ATTACHMENT_BYTES + 2) // 3 * 4
 
 
 class ApiError(Exception):
@@ -88,6 +117,86 @@ class NotificationSettingsBody(BaseModel):
     quiet_hours: QuietHoursBody | None = None
 
 
+class OpenCodeModelRef(BaseModel):
+    provider_id: str = Field(min_length=1, max_length=100)
+    id: str = Field(min_length=1, max_length=200)
+
+
+class OpenCodeSessionCreateRequest(BaseModel):
+    project_id: str = Field(min_length=1, max_length=128)
+    agent: str | None = Field(default=None, max_length=128)
+    model: OpenCodeModelRef | None = None
+
+
+class OpenCodeAttachment(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    mime: str = Field(min_length=1, max_length=100)
+    data: str = Field(min_length=1, max_length=MAX_ATTACHMENT_DATA_CHARS)
+
+
+class OpenCodePromptRequest(BaseModel):
+    text: str = Field(max_length=50000)
+    attachments: list[OpenCodeAttachment] | None = Field(default=None, max_length=MAX_ATTACHMENTS)
+
+
+class OpenCodeSettingsRequest(BaseModel):
+    agent: str | None = Field(default=None, max_length=128)
+    model: OpenCodeModelRef | None = None
+
+
+class OpenCodePermissionReplyRequest(BaseModel):
+    decision: Literal["allow", "reject"]
+
+
+class JarvisToggleRequest(BaseModel):
+    enabled: bool
+
+
+class JarvisCommandRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    person: Literal["Алиса", "Борис"] | None = None
+
+
+class JarvisReminderCreateRequest(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")
+    kind: Literal["timer", "reminder"] = "reminder"
+    due: float = Field(gt=0)
+    text: str | None = Field(default=None, max_length=500)
+    person: str | None = Field(default=None, max_length=64)
+    label: str | None = Field(default=None, max_length=120)
+    repeat_sec: int = Field(default=0, ge=0)
+    repeat_label: str | None = Field(default=None, max_length=120)
+
+
+class JarvisReminderUpdateRequest(BaseModel):
+    kind: Literal["timer", "reminder"] | None = None
+    due: float | None = Field(default=None, gt=0)
+    text: str | None = Field(default=None, max_length=500)
+    person: str | None = Field(default=None, max_length=64)
+    label: str | None = Field(default=None, max_length=120)
+    repeat_sec: int | None = Field(default=None, ge=0)
+    repeat_label: str | None = Field(default=None, max_length=120)
+
+
+class YouTrackIssueUpdateRequest(BaseModel):
+    summary: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=50000)
+    state: str | None = Field(default=None, min_length=1, max_length=100)
+    assignee_id: str | None = Field(default=None, max_length=64)
+
+
+class YouTrackCommentRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=10000)
+
+
+class YouTrackIssueCreateRequest(BaseModel):
+    project_id: str = Field(min_length=1, max_length=64)
+    summary: str = Field(min_length=1, max_length=255)
+    description: str = Field(default="", max_length=50000)
+    state: str | None = Field(default=None, min_length=1, max_length=100)
+    assignee_id: str | None = Field(default=None, max_length=64)
+
+
 def _error_response(
     status_code: int, code: str, message: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
@@ -100,6 +209,26 @@ def _error_response(
 
 def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
+
+
+def _default_opencode_factory(settings: Settings) -> Callable[[str], OpenCodeClient]:
+    def factory(username: str) -> OpenCodeClient:
+        instance = settings.opencode_instances.get(username)
+        if instance is None:
+            raise OpenCodeError("not_configured", "Экземпляр OpenCode для пользователя не настроен")
+        return build_opencode_client(instance)
+
+    return factory
+
+
+def _default_youtrack_factory(settings: Settings) -> Callable[[str], YouTrackClient]:
+    def factory(username: str) -> YouTrackClient:
+        token_path = settings.youtrack_tokens.get(username)
+        if token_path is None:
+            raise YouTrackError("not_configured", "Токен YouTrack для пользователя не настроен")
+        return build_youtrack_client(settings.youtrack_url, token_path)
+
+    return factory
 
 
 def _ws_token(websocket: WebSocket) -> str | None:
@@ -125,6 +254,9 @@ def create_app(
     dispatcher: Any | None = None,
     action_clock: Callable[[], float] | None = None,
     notification_clock: Callable[[], datetime] | None = None,
+    opencode_factory: Callable[[str], OpenCodeClient] | None = None,
+    jarvis: Any | None = None,
+    youtrack_factory: Callable[[str], YouTrackClient] | None = None,
 ) -> FastAPI:
     settings = settings or settings_from_path()
     db = Database(settings.db_path)
@@ -153,9 +285,11 @@ def create_app(
         monitor_task: asyncio.Task[None] | None = None
         if settings.notifications_interval_seconds > 0:
             monitor_task = asyncio.create_task(_notification_monitor())
+        app.state.watcher.resume_existing()
         try:
             yield
         finally:
+            app.state.watcher.stop()
             if monitor_task is not None:
                 monitor_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -173,7 +307,9 @@ def create_app(
     app.state.db = db
     app.state.auth = auth
     app.state.throttle = throttle
-    app.state.dashboard = dashboard or DashboardService(SystemInspector())
+    app.state.dashboard = dashboard or DashboardService(
+        SystemInspector(), ttl_seconds=settings.dashboard_interval_seconds
+    )
     app.state.control = control or ServiceControl()
     app.state.docker = docker or DockerControl()
     app.state.dispatcher = dispatcher or DispatcherService()
@@ -187,6 +323,17 @@ def create_app(
         dispatcher=app.state.dispatcher,
         ttl_seconds=settings.action_confirm_ttl_seconds,
         clock=action_clock or time.time,
+    )
+    app.state.opencode_factory = opencode_factory or _default_opencode_factory(settings)
+    app.state.youtrack_factory = youtrack_factory or _default_youtrack_factory(settings)
+    app.state.jarvis = jarvis or JarvisClient(settings.jarvis_url, settings.jarvis_token_file)
+    app.state.voice = VoiceProxy(app.state.jarvis)
+    app.state.watcher = SessionWatcher(
+        db,
+        app.state.notifications,
+        client_factory=app.state.opencode_factory,
+        retry_seconds=settings.opencode_watch_retry_seconds,
+        clock=notification_clock,
     )
 
     def _set_web_cookies(response: Response, token: str, csrf_token: str) -> None:
@@ -264,6 +411,10 @@ def create_app(
 
     @app.exception_handler(NotificationError)
     async def notification_error_handler(_request: Request, exc: NotificationError) -> JSONResponse:
+        return _error_response(exc.status_code, exc.code, exc.message)
+
+    @app.exception_handler(VoiceError)
+    async def voice_error_handler(_request: Request, exc: VoiceError) -> JSONResponse:
         return _error_response(exc.status_code, exc.code, exc.message)
 
     @app.exception_handler(RequestValidationError)
@@ -606,6 +757,652 @@ def create_app(
             for task in (receiver, wake_waiter):
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
+
+    def _opencode_api_error(exc: OpenCodeError) -> ApiError:
+        if exc.code == "not_found":
+            return ApiError(404, "opencode_not_found", exc.message)
+        if exc.code == "bad_request":
+            return ApiError(400, "opencode_bad_request", exc.message)
+        if exc.code == "auth_failed":
+            return ApiError(502, "opencode_auth_failed", exc.message)
+        if exc.code == "not_configured":
+            return ApiError(503, "opencode_not_configured", exc.message)
+        return ApiError(502, "opencode_unavailable", exc.message)
+
+    def _opencode_client(ctx: SessionContext) -> OpenCodeClient:
+        try:
+            return app.state.opencode_factory(ctx.user["username"])
+        except OpenCodeError as exc:
+            raise _opencode_api_error(exc) from exc
+
+    def _oc(call: Callable[[], Any]) -> Any:
+        try:
+            return call()
+        except OpenCodeError as exc:
+            raise _opencode_api_error(exc) from exc
+
+    def _require_session_id(session_id: str) -> str:
+        if not SESSION_ID_RE.fullmatch(session_id):
+            raise ApiError(404, "opencode_not_found", "Сессия не найдена в OpenCode")
+        return session_id
+
+    def _model_from_payload(model: OpenCodeModelRef) -> dict[str, str]:
+        provider_id = model.provider_id.strip()
+        model_id = model.id.strip()
+        if not provider_id or not model_id:
+            raise ApiError(422, "validation_error", "Нужно указать модель и провайдера")
+        return {"provider_id": provider_id, "id": model_id}
+
+    def _prepare_attachments(items: list[OpenCodeAttachment]) -> list[dict[str, str]]:
+        if len(items) > MAX_ATTACHMENTS:
+            raise ApiError(422, "validation_error", f"Нельзя прикрепить больше {MAX_ATTACHMENTS} файлов")
+        prepared: list[dict[str, str]] = []
+        total = 0
+        for item in items:
+            name = Path(item.name.replace("\\", "/")).name.strip()[:200]
+            if not name:
+                raise ApiError(422, "validation_error", "У вложения нет имени файла")
+            mime = item.mime.split(";", 1)[0].strip().lower()
+            if mime not in ATTACHMENT_MIME_TYPES:
+                raise ApiError(422, "validation_error", "Этот тип файла не поддерживается")
+            try:
+                decoded = base64.b64decode(item.data, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise ApiError(422, "validation_error", "Файл повреждён или передан не в base64") from exc
+            size = len(decoded)
+            if size == 0:
+                raise ApiError(422, "validation_error", f"Файл «{name}» пустой")
+            if size > MAX_ATTACHMENT_BYTES:
+                raise ApiError(422, "validation_error", f"Файл «{name}» больше 10 МБ")
+            total += size
+            if total > MAX_TOTAL_ATTACHMENT_BYTES:
+                raise ApiError(422, "validation_error", "Суммарный размер вложений больше 20 МБ")
+            prepared.append(
+                {
+                    "name": name,
+                    "mime": mime,
+                    "data": base64.b64encode(decoded).decode("ascii"),
+                }
+            )
+        return prepared
+
+    @app.get("/api/v1/opencode/projects")
+    def opencode_projects(ctx: AuthDep) -> dict[str, Any]:
+        client = _opencode_client(ctx)
+        return {
+            "username": ctx.user["username"],
+            "port": client.port,
+            "projects": _oc(client.list_projects),
+        }
+
+    @app.get("/api/v1/opencode/sessions")
+    def opencode_sessions(
+        ctx: AuthDep, project_id: Annotated[str | None, Query(max_length=128)] = None
+    ) -> dict[str, Any]:
+        client = _opencode_client(ctx)
+        selected = (project_id or "").strip() or None
+        sessions = _oc(lambda: client.list_sessions(selected))
+        subscribed = app.state.watcher.subscribed_session_ids(ctx.user["id"], ctx.device["id"])
+        return {
+            "sessions": [
+                {**item, "subscribed": item.get("id") in subscribed}
+                for item in sessions
+                if isinstance(item, dict)
+            ]
+        }
+
+    @app.post("/api/v1/opencode/sessions", status_code=201)
+    def opencode_create_session(
+        payload: OpenCodeSessionCreateRequest, request: Request, ctx: AuthDep
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        project_id = payload.project_id.strip()
+        if not project_id:
+            raise ApiError(422, "validation_error", "Не выбран проект")
+        agent = payload.agent.strip() if payload.agent is not None else None
+        if payload.agent is not None and not agent:
+            raise ApiError(422, "validation_error", "Имя агента не может быть пустым")
+        model = _model_from_payload(payload.model) if payload.model is not None else None
+        client = _opencode_client(ctx)
+        session = _oc(lambda: client.create_session(project_id, agent=agent or None, model=model))
+        return {"session": {**session, "subscribed": False}}
+
+    @app.get("/api/v1/opencode/sessions/{session_id}/messages")
+    def opencode_messages(session_id: str, ctx: AuthDep) -> dict[str, Any]:
+        session_id = _require_session_id(session_id)
+        client = _opencode_client(ctx)
+        return {"messages": _oc(lambda: client.get_messages(session_id))}
+
+    @app.post("/api/v1/opencode/sessions/{session_id}/prompt")
+    def opencode_prompt(
+        session_id: str,
+        payload: OpenCodePromptRequest,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        session_id = _require_session_id(session_id)
+        text = payload.text.strip()
+        attachments = _prepare_attachments(payload.attachments or [])
+        if not text and not attachments:
+            raise ApiError(422, "validation_error", "Сообщение не может быть пустым")
+        client = _opencode_client(ctx)
+        _oc(lambda: client.send_prompt(session_id, text, attachments=attachments or None))
+        return {"sent": True}
+
+    @app.post("/api/v1/opencode/sessions/{session_id}/interrupt")
+    def opencode_interrupt(session_id: str, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        session_id = _require_session_id(session_id)
+        client = _opencode_client(ctx)
+        return {"interrupted": _oc(lambda: client.interrupt_session(session_id))}
+
+    @app.get("/api/v1/opencode/sessions/{session_id}/permissions")
+    def opencode_permissions(session_id: str, ctx: AuthDep) -> dict[str, Any]:
+        session_id = _require_session_id(session_id)
+        client = _opencode_client(ctx)
+        return {"permissions": _oc(lambda: client.list_permissions(session_id))}
+
+    @app.post("/api/v1/opencode/sessions/{session_id}/permissions/{request_id}/reply")
+    def opencode_permission_reply(
+        session_id: str,
+        request_id: str,
+        payload: OpenCodePermissionReplyRequest,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        session_id = _require_session_id(session_id)
+        if not PERMISSION_ID_RE.fullmatch(request_id):
+            raise ApiError(404, "opencode_not_found", "Запрос разрешения не найден в OpenCode")
+        decision = "once" if payload.decision == "allow" else "reject"
+        client = _opencode_client(ctx)
+        _oc(lambda: client.reply_permission(session_id, request_id, decision))
+        return {"ok": True, "decision": payload.decision}
+
+    @app.post("/api/v1/opencode/sessions/{session_id}/settings")
+    def opencode_session_settings(
+        session_id: str,
+        payload: OpenCodeSettingsRequest,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        session_id = _require_session_id(session_id)
+        agent = payload.agent.strip() if payload.agent is not None else None
+        if payload.agent is not None and not agent:
+            raise ApiError(422, "validation_error", "Имя агента не может быть пустым")
+        model = _model_from_payload(payload.model) if payload.model is not None else None
+        if agent is None and model is None:
+            raise ApiError(422, "validation_error", "Нужно указать агента или модель")
+        client = _opencode_client(ctx)
+        if agent is not None:
+            _oc(lambda: client.set_agent(session_id, agent))
+        if model is not None:
+            _oc(lambda: client.set_model(session_id, model))
+        return {"ok": True, "agent": agent, "model": model}
+
+    @app.get("/api/v1/opencode/agents")
+    def opencode_agents(ctx: AuthDep) -> dict[str, Any]:
+        client = _opencode_client(ctx)
+        return {"agents": _oc(client.list_agents)}
+
+    @app.get("/api/v1/opencode/models")
+    def opencode_models(ctx: AuthDep) -> dict[str, Any]:
+        client = _opencode_client(ctx)
+        return {"models": _oc(client.list_models)}
+
+    @app.get("/api/v1/opencode/events")
+    def opencode_events(ctx: AuthDep) -> StreamingResponse:
+        client = _opencode_client(ctx)
+
+        def generate():
+            try:
+                for event in client.stream_events(RELAY_EVENT_TYPES):
+                    if event.get("type") == "heartbeat":
+                        yield ": heartbeat\n\n"
+                        continue
+                    data = json.dumps(event, ensure_ascii=False)
+                    yield f"event: {event.get('type', 'message')}\ndata: {data}\n\n"
+            except OpenCodeError as exc:
+                payload = {"error": {"code": exc.code, "message": exc.message}}
+                yield f"event: stream_error\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+        headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        return StreamingResponse(generate(), media_type="text/event-stream", headers=headers)
+
+    @app.get("/api/v1/opencode/subscriptions")
+    def opencode_subscriptions(ctx: AuthDep) -> dict[str, Any]:
+        return {"subscriptions": app.state.watcher.subscriptions_for_device(ctx.user["id"], ctx.device["id"])}
+
+    @app.put("/api/v1/opencode/sessions/{session_id}/subscription")
+    def opencode_subscribe_session(session_id: str, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        session_id = _require_session_id(session_id)
+        result = app.state.watcher.subscribe(ctx.user["id"], ctx.device["id"], session_id)
+        app.state.watcher.start_user(ctx.user["id"], ctx.user["username"])
+        auth.log_audit(
+            "opencode_session_subscribed",
+            user_id=ctx.user["id"],
+            username=ctx.user["username"],
+            remote_addr=_client_ip(request),
+            details={"session_id": session_id, "device_id": ctx.device["id"]},
+        )
+        return result
+
+    @app.delete("/api/v1/opencode/sessions/{session_id}/subscription")
+    def opencode_unsubscribe_session(session_id: str, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        session_id = _require_session_id(session_id)
+        removed = app.state.watcher.unsubscribe(ctx.user["id"], ctx.device["id"], session_id)
+        auth.log_audit(
+            "opencode_session_unsubscribed",
+            user_id=ctx.user["id"],
+            username=ctx.user["username"],
+            remote_addr=_client_ip(request),
+            details={"session_id": session_id, "device_id": ctx.device["id"], "removed": removed},
+        )
+        return {"session_id": session_id, "subscribed": False}
+
+    def _jarvis_api_error(exc: JarvisError, *, voice: bool = False) -> ApiError:
+        mapping = {
+            "unauthorized": (502, "jarvis_auth_failed"),
+            "token_not_configured": (503, "jarvis_not_configured"),
+            "token_permissions": (503, "jarvis_token_unavailable"),
+            "unavailable": (503, "jarvis_unavailable"),
+            "timeout": (504, "jarvis_timeout"),
+            "not_found": (404, "jarvis_not_found"),
+            "conflict": (409, "jarvis_conflict"),
+            "bad_response": (502, "jarvis_bad_response"),
+        }
+        if voice:
+            mapping.update(
+                {
+                    "busy": (409, "jarvis_busy"),
+                    "invalid_audio": (400, "jarvis_invalid_audio"),
+                    "invalid_field": (400, "jarvis_invalid_field"),
+                    "invalid_body": (400, "jarvis_invalid_body"),
+                    "invalid_multipart": (400, "jarvis_invalid_multipart"),
+                    "unsupported_media_type": (415, "jarvis_unsupported_media_type"),
+                    "payload_too_large": (413, "jarvis_payload_too_large"),
+                    "recognition_failed": (422, "jarvis_recognition_failed"),
+                    "voice_failed": (502, "jarvis_voice_failed"),
+                    "tts_unavailable": (503, "jarvis_tts_unavailable"),
+                }
+            )
+        status_code, code = mapping.get(exc.code, (400, "jarvis_bad_request"))
+        return ApiError(status_code, code, exc.message)
+
+    def _jc(call: Callable[[], Any], *, voice: bool = False) -> Any:
+        try:
+            return call()
+        except JarvisError as exc:
+            raise _jarvis_api_error(exc, voice=voice) from exc
+
+    def _jarvis_service_info() -> dict[str, Any]:
+        info: dict[str, Any] = {
+            "unit": "jarvis-voice",
+            "label": "Джарвис",
+            "state": None,
+            "active": None,
+            "error": None,
+        }
+        inspector = getattr(app.state.dashboard, "inspector", None)
+        if inspector is None:
+            info["error"] = "Нет данных о сервисе jarvis-voice"
+            return info
+        try:
+            services = inspector.services()
+        except Exception:  # noqa: BLE001 - источник может упасть любым способом
+            logger.exception("Проверка сервиса jarvis-voice завершилась ошибкой")
+            info["error"] = "Не удалось проверить сервис jarvis-voice"
+            return info
+        items = services.get("items") if isinstance(services, dict) else None
+        item = next(
+            (
+                candidate
+                for candidate in (items or [])
+                if isinstance(candidate, dict) and candidate.get("unit") == "jarvis-voice"
+            ),
+            None,
+        )
+        if item is None:
+            error = services.get("error") if isinstance(services, dict) else None
+            info["error"] = str(error) if error else "Нет данных о сервисе jarvis-voice"
+            return info
+        info["state"] = item.get("state")
+        info["active"] = item.get("active")
+        info["error"] = item.get("error")
+        return info
+
+    def _require_jarvis_reminder_id(reminder_id: str) -> str:
+        if not JARVIS_REMINDER_ID_RE.fullmatch(reminder_id):
+            raise ApiError(404, "jarvis_not_found", "Напоминание не найдено")
+        return reminder_id
+
+    def _jarvis_audit_event(
+        event: str, ctx: SessionContext, request: Request, details: dict[str, Any]
+    ) -> None:
+        auth.log_audit(
+            event,
+            user_id=ctx.user["id"],
+            username=ctx.user["username"],
+            remote_addr=_client_ip(request),
+            details=details,
+        )
+
+    @app.get("/api/v1/jarvis/status")
+    def jarvis_status(_ctx: AuthDep) -> dict[str, Any]:
+        service = _jarvis_service_info()
+        if service["active"] is False:
+            return {
+                "service": service,
+                "available": False,
+                "jarvis": None,
+                "error": None,
+                "error_code": None,
+            }
+        try:
+            payload = app.state.jarvis.status()
+        except JarvisError as exc:
+            logger.warning("Статус Джарвиса недоступен: %s", exc.code)
+            return {
+                "service": service,
+                "available": False,
+                "jarvis": None,
+                "error": exc.message,
+                "error_code": exc.code,
+            }
+        return {
+            "service": service,
+            "available": True,
+            "jarvis": payload,
+            "error": None,
+            "error_code": None,
+        }
+
+    @app.get("/api/v1/jarvis/reminders")
+    def jarvis_reminders(_ctx: AuthDep) -> dict[str, Any]:
+        data = _jc(lambda: app.state.jarvis.list_reminders())
+        items = data.get("items") if isinstance(data, dict) else None
+        return {"items": items if isinstance(items, list) else []}
+
+    @app.post("/api/v1/jarvis/reminders")
+    def jarvis_create_reminder(
+        payload: JarvisReminderCreateRequest, request: Request, ctx: AuthDep
+    ) -> JSONResponse:
+        require_csrf(request, ctx)
+        fields = payload.model_dump(exclude_none=True)
+        data = _jc(lambda: app.state.jarvis.create_reminder(fields))
+        item = data.get("item") if isinstance(data.get("item"), dict) else None
+        created = bool(data.get("created"))
+        _jarvis_audit_event(
+            "jarvis_reminder_created",
+            ctx,
+            request,
+            {"id": item.get("id") if item else None, "created": created},
+        )
+        return JSONResponse(status_code=201 if created else 200, content={"item": item, "created": created})
+
+    @app.put("/api/v1/jarvis/reminders/{reminder_id}")
+    @app.patch("/api/v1/jarvis/reminders/{reminder_id}")
+    def jarvis_update_reminder(
+        reminder_id: str,
+        payload: JarvisReminderUpdateRequest,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        rid = _require_jarvis_reminder_id(reminder_id)
+        fields = payload.model_dump(exclude_unset=True, exclude_none=True)
+        if not fields:
+            raise ApiError(422, "validation_error", "Нужно передать хотя бы одно поле")
+        data = _jc(lambda: app.state.jarvis.update_reminder(rid, fields))
+        item = data.get("item") if isinstance(data.get("item"), dict) else None
+        _jarvis_audit_event("jarvis_reminder_updated", ctx, request, {"id": rid})
+        return {"item": item}
+
+    @app.delete("/api/v1/jarvis/reminders/{reminder_id}")
+    def jarvis_delete_reminder(reminder_id: str, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        rid = _require_jarvis_reminder_id(reminder_id)
+        data = _jc(lambda: app.state.jarvis.delete_reminder(rid))
+        deleted = bool(data.get("deleted"))
+        _jarvis_audit_event("jarvis_reminder_deleted", ctx, request, {"id": rid, "deleted": deleted})
+        return {"id": rid, "deleted": deleted}
+
+    @app.put("/api/v1/jarvis/alarm")
+    def jarvis_set_alarm(payload: JarvisToggleRequest, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        data = _jc(lambda: app.state.jarvis.set_alarm(payload.enabled))
+        _jarvis_audit_event("jarvis_alarm_changed", ctx, request, {"enabled": payload.enabled})
+        return {"alarm": data.get("alarm") if isinstance(data, dict) else None}
+
+    @app.post("/api/v1/jarvis/alarm/test", status_code=202)
+    def jarvis_test_alarm(request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        data = _jc(lambda: app.state.jarvis.test_alarm())
+        _jarvis_audit_event("jarvis_alarm_test", ctx, request, {})
+        return {
+            "scheduled": bool(data.get("scheduled")),
+            "already_scheduled": bool(data.get("already_scheduled")),
+        }
+
+    @app.put("/api/v1/jarvis/settings/opencode")
+    def jarvis_set_opencode(payload: JarvisToggleRequest, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        data = _jc(lambda: app.state.jarvis.set_opencode(payload.enabled))
+        _jarvis_audit_event("jarvis_opencode_toggled", ctx, request, {"enabled": payload.enabled})
+        settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
+        return {"settings": settings}
+
+    @app.post("/api/v1/jarvis/command")
+    def jarvis_command(payload: JarvisCommandRequest, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        text = payload.text.strip()
+        if not text:
+            raise ApiError(422, "validation_error", "Текст команды не может быть пустым")
+        person = payload.person or {"alice": "Алиса", "bob": "Борис"}.get(ctx.user["username"], "Борис")
+        data = _jc(lambda: app.state.jarvis.run_command(text, person))
+        handled = bool(data.get("handled"))
+        _jarvis_audit_event(
+            "jarvis_local_command",
+            ctx,
+            request,
+            {"person": person, "handled": handled, "text_length": len(text)},
+        )
+        result: dict[str, Any] = {
+            "handled": handled,
+            "answer": data.get("answer"),
+            "person": data.get("person") or person,
+            "text": data.get("text") or text,
+        }
+        if data.get("message"):
+            result["message"] = str(data["message"])
+        return result
+
+    @app.post("/api/v1/jarvis/voice")
+    async def jarvis_voice(request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        declared = request.headers.get("content-length")
+        if declared is not None:
+            try:
+                length = int(declared)
+            except ValueError:
+                raise ApiError(400, "jarvis_invalid_body", "Некорректный заголовок Content-Length") from None
+            if length > MAX_VOICE_BODY:
+                raise ApiError(413, "jarvis_payload_too_large", "Аудиофайл больше 8 МБ.")
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > MAX_VOICE_BODY:
+                raise ApiError(413, "jarvis_payload_too_large", "Аудиофайл больше 8 МБ.")
+            chunks.append(chunk)
+        raw_body = b"".join(chunks)
+        content_type = request.headers.get("content-type", "")
+        username = ctx.user["username"]
+
+        def _proxy() -> dict[str, Any]:
+            return _jc(
+                lambda: app.state.voice.handle(content_type, raw_body, username=username),
+                voice=True,
+            )
+
+        result = await run_in_threadpool(_proxy)
+        _jarvis_audit_event(
+            "jarvis_voice_command",
+            ctx,
+            request,
+            {
+                "person": result.get("person"),
+                "handled": bool(result.get("handled")),
+                "text_length": len(str(result.get("text") or "")),
+                "synthesized": result.get("audio") is not None,
+            },
+        )
+        return result
+
+    @app.get("/api/v1/jarvis/audit")
+    def jarvis_audit(
+        _ctx: AuthDep,
+        limit: int = Query(default=50, ge=1, le=MAX_AUDIT_LIMIT),
+        kind: Literal["all", "api", "action"] = "all",
+    ) -> dict[str, Any]:
+        data = _jc(lambda: app.state.jarvis.audit(limit, kind))
+        items = data.get("items") if isinstance(data, dict) else None
+        return {"items": items if isinstance(items, list) else []}
+
+    def _youtrack_api_error(exc: YouTrackError) -> ApiError:
+        if exc.code == "not_found":
+            return ApiError(404, "youtrack_not_found", exc.message)
+        if exc.code == "bad_request":
+            return ApiError(400, "youtrack_bad_request", exc.message)
+        if exc.code == "auth_failed":
+            return ApiError(502, "youtrack_auth_failed", exc.message)
+        if exc.code == "not_configured":
+            return ApiError(503, "youtrack_not_configured", exc.message)
+        return ApiError(502, "youtrack_unavailable", exc.message)
+
+    def _youtrack_client(ctx: SessionContext) -> YouTrackClient:
+        try:
+            return app.state.youtrack_factory(ctx.user["username"])
+        except YouTrackError as exc:
+            raise _youtrack_api_error(exc) from exc
+
+    def _yt(call: Callable[[], Any]) -> Any:
+        try:
+            return call()
+        except YouTrackError as exc:
+            raise _youtrack_api_error(exc) from exc
+
+    @app.get("/api/v1/youtrack/boards")
+    def youtrack_boards(ctx: AuthDep) -> dict[str, Any]:
+        client = _youtrack_client(ctx)
+        return {"boards": _yt(client.list_boards)}
+
+    @app.get("/api/v1/youtrack/boards/{board_id}/issues")
+    def youtrack_board_issues(board_id: str, ctx: AuthDep) -> dict[str, Any]:
+        client = _youtrack_client(ctx)
+        boards = _yt(client.list_boards)
+        board = next((item for item in boards if item["id"] == board_id), None)
+        if board is None:
+            raise ApiError(404, "youtrack_board_not_found", "Доска не найдена")
+        short_names = [project["short_name"] for project in board["projects"]]
+        issues = _yt(lambda: client.list_board_issues(short_names))
+        return {"board": board, "issues": issues}
+
+    @app.get("/api/v1/youtrack/issues/{issue_id}")
+    def youtrack_issue(issue_id: str, ctx: AuthDep) -> dict[str, Any]:
+        client = _youtrack_client(ctx)
+        return {"issue": _yt(lambda: client.get_issue(issue_id))}
+
+    @app.patch("/api/v1/youtrack/issues/{issue_id}")
+    def youtrack_update_issue(
+        issue_id: str, payload: YouTrackIssueUpdateRequest, request: Request, ctx: AuthDep
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        changes: dict[str, Any] = {}
+        fields = payload.model_fields_set
+        if "summary" in fields:
+            if payload.summary is None or not payload.summary.strip():
+                raise ApiError(422, "validation_error", "Заголовок задачи не может быть пустым")
+            changes["summary"] = payload.summary.strip()
+        if "description" in fields:
+            changes["description"] = payload.description or ""
+        if "state" in fields:
+            if payload.state is None or not payload.state.strip():
+                raise ApiError(422, "validation_error", "Статус задачи не может быть пустым")
+            changes["state"] = payload.state.strip()
+        if "assignee_id" in fields:
+            changes["assignee_id"] = (payload.assignee_id or "").strip() or None
+        client = _youtrack_client(ctx)
+        issue = _yt(lambda: client.update_issue(issue_id, **changes))
+        return {"issue": issue}
+
+    @app.post("/api/v1/youtrack/issues/{issue_id}/comments", status_code=201)
+    def youtrack_add_comment(
+        issue_id: str, payload: YouTrackCommentRequest, request: Request, ctx: AuthDep
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        text = payload.text.strip()
+        if not text:
+            raise ApiError(422, "validation_error", "Комментарий не может быть пустым")
+        client = _youtrack_client(ctx)
+        return {"comment": _yt(lambda: client.add_comment(issue_id, text))}
+
+    @app.post("/api/v1/youtrack/issues", status_code=201)
+    def youtrack_create_issue(
+        payload: YouTrackIssueCreateRequest, request: Request, ctx: AuthDep
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        summary = payload.summary.strip()
+        if not summary:
+            raise ApiError(422, "validation_error", "Заголовок задачи не может быть пустым")
+        client = _youtrack_client(ctx)
+        boards = _yt(client.list_boards)
+        allowed_projects = {
+            project["id"] for board in boards for project in board.get("projects", []) if project.get("id")
+        }
+        if payload.project_id not in allowed_projects:
+            raise ApiError(400, "youtrack_project_not_allowed", "Проект недоступен для этой учётной записи")
+        state = (payload.state or "").strip() or None
+        assignee_id = (payload.assignee_id or "").strip() or None
+        issue = _yt(
+            lambda: client.create_issue(
+                payload.project_id,
+                summary,
+                payload.description,
+                state=state,
+                assignee_id=assignee_id,
+            )
+        )
+        return {"issue": issue}
+
+    @app.get("/api/v1/youtrack/my")
+    def youtrack_my_issues(ctx: AuthDep) -> dict[str, Any]:
+        client = _youtrack_client(ctx)
+        return {"issues": _yt(client.my_issues)}
+
+    @app.get("/api/v1/youtrack/search")
+    def youtrack_search(
+        ctx: AuthDep, q: Annotated[str, Query(min_length=1, max_length=200)]
+    ) -> dict[str, Any]:
+        client = _youtrack_client(ctx)
+        query = q.strip()
+        if not query:
+            return {"issues": []}
+        return {"issues": _yt(lambda: client.search(query))}
+
+    @app.get("/api/v1/youtrack/users")
+    def youtrack_users(ctx: AuthDep) -> dict[str, Any]:
+        client = _youtrack_client(ctx)
+        return {"users": _yt(client.list_users)}
+
+    @app.get("/api/v1/youtrack/me")
+    def youtrack_me(ctx: AuthDep) -> dict[str, Any]:
+        client = _youtrack_client(ctx)
+        return {"user": _yt(client.current_user)}
 
     @app.api_route(
         "/api/{rest:path}",

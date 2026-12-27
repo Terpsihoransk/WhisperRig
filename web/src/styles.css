@@ -552,4 +552,9 @@ select {
   .metrics-grid {
     grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   }
+
+  button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

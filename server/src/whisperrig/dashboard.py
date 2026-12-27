@@ -2,9 +2,45 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Callable
 from typing import Any
 
 from .inspector import SystemInspector, now_iso
+
+SERVICE_STATES_RU = {
+    "active": "активен",
+    "inactive": "остановлен",
+    "failed": "ошибка",
+    "activating": "запускается",
+    "deactivating": "останавливается",
+    "unknown": "неизвестно",
+}
+
+DOCKER_STATES_RU = {
+    "running": "запущен",
+    "healthy": "здоров",
+    "unhealthy": "нездоров",
+    "starting": "проверка",
+    "exited": "остановлен",
+    "created": "создан",
+    "paused": "приостановлен",
+    "restarting": "перезапускается",
+    "dead": "остановлен",
+}
+
+
+def _service_state_ru(state: Any) -> str:
+    if not state:
+        return "—"
+    return SERVICE_STATES_RU.get(str(state), "неизвестно")
+
+
+def _docker_state_ru(state: Any) -> str:
+    if not state:
+        return "—"
+    return DOCKER_STATES_RU.get(str(state), "неизвестно")
 
 
 def _service_index(services: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -17,15 +53,37 @@ def _service_error(service: dict[str, Any] | None, unit: str) -> str | None:
     if service.get("error"):
         return str(service["error"])
     if not service.get("active"):
-        return f"Сервис не активен ({service.get('state') or 'неизвестно'})"
+        state = service.get("state")
+        return f"Сервис не активен ({_service_state_ru(state) if state else 'неизвестно'})"
     return None
 
 
 class DashboardService:
-    def __init__(self, inspector: SystemInspector) -> None:
+    def __init__(
+        self,
+        inspector: SystemInspector,
+        *,
+        ttl_seconds: float = 0.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.inspector = inspector
+        self.ttl_seconds = ttl_seconds
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._cache: tuple[float, dict[str, Any]] | None = None
 
     def snapshot(self) -> dict[str, Any]:
+        # Общий снимок для всех клиентов: внешние источники опрашиваются
+        # не чаще ttl_seconds, независимо от числа WS/HTTP запросов.
+        with self._lock:
+            now = self.clock()
+            if self._cache is not None and self.ttl_seconds > 0 and now - self._cache[0] < self.ttl_seconds:
+                return self._cache[1]
+            data = self._collect()
+            self._cache = (now, data)
+            return data
+
+    def _collect(self) -> dict[str, Any]:
         generated_at = now_iso()
         metrics = self.inspector.metrics()
         services = self.inspector.services()
@@ -73,7 +131,7 @@ class DashboardService:
         if summary["stopped"]:
             parts.append(f"остановлено: {summary['stopped']}")
         if summary["unhealthy"]:
-            parts.append(f"unhealthy: {summary['unhealthy']}")
+            parts.append(f"нездоровых: {summary['unhealthy']}")
         status = "error" if (summary["stopped"] or summary["unhealthy"]) else "ok"
         return {"status": status, "summary": ", ".join(parts), "error": None}
 
@@ -99,7 +157,8 @@ class DashboardService:
         )
         last_action = state.get("last_action") if isinstance(state.get("last_action"), dict) else None
         recent_actions = state.get("recent_actions") if isinstance(state.get("recent_actions"), list) else []
-        parts = [f"Сервис: {service.get('state') if service and service.get('state') else '—'}"]
+        service_state = service.get("state") if service else None
+        parts = [f"Сервис: {_service_state_ru(service_state)}"]
         if active_jobs:
             jobs = []
             for job in active_jobs:
@@ -159,21 +218,10 @@ class DashboardService:
         reminders_count = state.get("reminders_count")
         alarm_enabled = state.get("alarm_enabled")
         opencode_enabled = state.get("opencode_enabled")
-
-        def flag(value: bool | None) -> str:
-            if value is None:
-                return "—"
-            return "вкл" if value else "выкл"
-
-        parts = [
-            f"Сервис: {service.get('state') if service and service.get('state') else '—'}",
-            f"Напоминаний: {reminders_count if reminders_count is not None else '—'}",
-            f"Будильник: {flag(alarm_enabled)}",
-            f"OpenCode: {flag(opencode_enabled)}",
-        ]
+        service_state = service.get("state") if service else None
         return {
             "status": "error" if errors else "ok",
-            "summary": " · ".join(parts),
+            "summary": f"Сервис: {_service_state_ru(service_state)}",
             "error": "; ".join(errors) if errors else None,
             "reminders_count": reminders_count,
             "alarm_enabled": alarm_enabled,
@@ -198,7 +246,7 @@ class DashboardService:
                 }
             )
         summary = "Экземпляры OpenCode: " + ", ".join(
-            f"{item['user']} — {item['state'] or '—'}" for item in instances
+            f"{item['user']} — {_service_state_ru(item['state'])}" for item in instances
         )
         return {
             "status": "error" if errors else "ok",
@@ -218,9 +266,9 @@ class DashboardService:
                 errors.append("Контейнер youtrack не найден")
             else:
                 if container["state"] != "running":
-                    errors.append(f"Контейнер youtrack: {container['state']}")
+                    errors.append(f"Контейнер youtrack: {_docker_state_ru(container['state'])}")
                 if container.get("health") == "unhealthy":
-                    errors.append("Контейнер youtrack: unhealthy")
+                    errors.append(f"Контейнер youtrack: {_docker_state_ru('unhealthy')}")
         check = next((item for item in checks["items"] if item["key"] == "youtrack"), None)
         if check is None:
             errors.append("Нет HTTP-проверки YouTrack")
@@ -228,7 +276,7 @@ class DashboardService:
             errors.append(f"HTTP-проверка YouTrack: {check['detail']}")
         parts: list[str] = []
         if container is not None:
-            parts.append(f"Контейнер: {container['state']}")
+            parts.append(f"Контейнер: {_docker_state_ru(container['state'])}")
         if check is not None:
             parts.append(f"HTTP: {check['detail']}")
         if not parts:
@@ -272,7 +320,7 @@ class DashboardService:
                 add(
                     "services",
                     "error",
-                    f"Сервис {item['label']} ({item['unit']}): {item['state']}",
+                    f"Сервис {item['label']} ({item['unit']}): {_service_state_ru(item['state'])}",
                 )
 
         for item in checks.get("items", []):
@@ -286,11 +334,23 @@ class DashboardService:
                 add("docker", "error", "Контейнер youtrack не найден")
             for container in docker.get("containers", []):
                 if container["state"] != "running":
-                    add("docker", "error", f"Контейнер {container['name']}: {container['state']}")
+                    add(
+                        "docker",
+                        "error",
+                        f"Контейнер {container['name']}: {_docker_state_ru(container['state'])}",
+                    )
                 elif container.get("health") == "unhealthy":
-                    add("docker", "error", f"Контейнер {container['name']}: unhealthy")
+                    add(
+                        "docker",
+                        "error",
+                        f"Контейнер {container['name']}: {_docker_state_ru('unhealthy')}",
+                    )
                 elif container.get("health") == "starting":
-                    add("docker", "warning", f"Контейнер {container['name']}: health starting")
+                    add(
+                        "docker",
+                        "warning",
+                        f"Контейнер {container['name']}: {_docker_state_ru('starting')}",
+                    )
 
         if backup.get("error"):
             add("backup", "error", f"Бэкап: {backup['error']}")
@@ -320,6 +380,17 @@ class DashboardService:
                 "warning",
                 f"Диспетчер: ошибок {dispatcher_state['error_count']}",
             )
+        last_job = dispatcher_state.get("last_job")
+        if isinstance(last_job, dict):
+            outcome = str(last_job.get("outcome") or "").strip()
+            if outcome and outcome.lower() != "success":
+                issue = last_job.get("issue") or "—"
+                role = last_job.get("role") or "—"
+                add(
+                    "dispatcher",
+                    "error",
+                    f"Диспетчер: последний запуск {issue} ({role}) завершился: {outcome}",
+                )
         if jarvis_state.get("error"):
             add("jarvis", "error", f"Джарвис: {jarvis_state['error']}")
 

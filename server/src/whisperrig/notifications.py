@@ -8,7 +8,7 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from typing import Any
 
@@ -287,11 +287,15 @@ class NotificationService:
         user_id: int | None = None,
         kind: str = "alert",
         data: dict[str, Any] | None = None,
+        device_ids: Collection[int] | None = None,
     ) -> list[dict[str, Any]]:
         if category not in CATEGORY_KEYS:
             raise ValueError("Неизвестная категория уведомлений")
         if kind not in {"alert", "recovery"}:
             raise ValueError("Недопустимый тип уведомления")
+        allowed_devices = {int(item) for item in device_ids} if device_ids is not None else None
+        if allowed_devices is not None and not allowed_devices:
+            return []
         moment = self._now()
         created_at = self._now_iso(moment)
         encoded_data = json.dumps(data or {}, ensure_ascii=False, sort_keys=True)
@@ -318,6 +322,8 @@ class NotificationService:
                     "SELECT id FROM devices WHERE user_id = ? AND revoked_at IS NULL ORDER BY id",
                     (uid,),
                 ).fetchall()
+                if allowed_devices is not None:
+                    devices = [row for row in devices if int(row["id"]) in allowed_devices]
                 for device_row in devices:
                     did = int(device_row["id"])
                     enabled, _source = self._category_pref(conn, uid, did, category)

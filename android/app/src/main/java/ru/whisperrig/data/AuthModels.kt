@@ -24,6 +24,7 @@ data class DeviceDto(
     val kind: String = "",
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("last_seen_at") val lastSeenAt: String? = null,
+    val current: Boolean = false,
 )
 
 @Serializable
