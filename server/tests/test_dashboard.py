@@ -332,6 +332,24 @@ def test_dashboard_dispatcher_card_shows_active_job_network_and_errors():
     assert result["problems"]["count"] == 0
 
 
+def test_dashboard_failed_last_job_adds_problem():
+    data = _healthy_data()
+    data["dispatcher_state"]["last_job"] = {
+        "issue": "WR-2",
+        "role": "developer",
+        "outcome": "failed",
+    }
+    result = DashboardService(FakeInspector(**data)).snapshot()
+    problems = result["problems"]
+    assert problems["count"] == 1
+    item = problems["items"][0]
+    assert item["source"] == "dispatcher"
+    assert item["severity"] in {"warning", "error"}
+    assert "WR-2" in item["text"]
+    assert "developer" in item["text"]
+    assert "failed" in item["text"]
+
+
 def test_dashboard_container_problems_and_missing_youtrack():
     data = _healthy_data()
     data["docker"] = {

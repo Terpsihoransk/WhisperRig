@@ -356,6 +356,17 @@ class DashboardService:
                 "warning",
                 f"Диспетчер: ошибок {dispatcher_state['error_count']}",
             )
+        last_job = dispatcher_state.get("last_job")
+        if isinstance(last_job, dict):
+            outcome = str(last_job.get("outcome") or "").strip()
+            if outcome and outcome.lower() != "success":
+                issue = last_job.get("issue") or "—"
+                role = last_job.get("role") or "—"
+                add(
+                    "dispatcher",
+                    "error",
+                    f"Диспетчер: последний запуск {issue} ({role}) завершился: {outcome}",
+                )
         if jarvis_state.get("error"):
             add("jarvis", "error", f"Джарвис: {jarvis_state['error']}")
 

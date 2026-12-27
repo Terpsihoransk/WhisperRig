@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from whisperrig.inspector import CommandResult, InspectorSources, SystemInspector
+from whisperrig.inspector import CommandResult, InspectorSources, SystemInspector, http_health_check
 
 
 def _write_metrics_tree(tmp_path: Path) -> tuple[Path, Path]:
@@ -231,12 +231,17 @@ def test_docker_parse_health_and_errors(tmp_path):
 
 def test_checks_http_tcp_and_docker_summary(tmp_path):
     seen: list[str] = []
+    health_seen: list[str] = []
 
     def fake_http(url: str, timeout: float) -> tuple[bool, str]:
         seen.append(url)
         if "3000" in url:
             return False, "HTTP 503"
         return True, "HTTP 200"
+
+    def fake_health(url: str, timeout: float) -> tuple[bool, str]:
+        health_seen.append(url)
+        return True, "status UP"
 
     def fake_tcp(host: str, port: int, timeout: float) -> tuple[bool, str]:
         assert host == "127.0.0.1"
@@ -248,6 +253,7 @@ def test_checks_http_tcp_and_docker_summary(tmp_path):
             proc_root=tmp_path,
             sys_root=tmp_path,
             http_check=fake_http,
+            health_check=fake_health,
             tcp_check=fake_tcp,
         )
     )
@@ -258,7 +264,9 @@ def test_checks_http_tcp_and_docker_summary(tmp_path):
     }
     result = inspector.checks(docker_summary)
     items = {item["key"]: item for item in result["items"]}
+    assert health_seen == ["http://127.0.0.1:5222/actuator/health"]
     assert items["app"]["ok"] is True
+    assert items["app"]["detail"] == "status UP"
     assert items["prometheus"]["ok"] is True
     assert items["grafana"]["ok"] is False
     assert items["grafana"]["error"] == "HTTP 503"
@@ -266,11 +274,93 @@ def test_checks_http_tcp_and_docker_summary(tmp_path):
     assert items["youtrack"]["ok"] is True
     assert items["docker"]["ok"] is False
     assert items["docker"]["error"] == "проблемных контейнеров: 1"
-    assert len(seen) == 4
+    assert len(seen) == 3
+
+
+def test_app_check_fails_when_health_status_down(tmp_path):
+    def fake_http(url: str, timeout: float) -> tuple[bool, str]:
+        return True, "HTTP 200"
+
+    def fake_health(url: str, timeout: float) -> tuple[bool, str]:
+        assert url == "http://127.0.0.1:5222/actuator/health"
+        return False, "status DOWN"
+
+    inspector = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            http_check=fake_http,
+            health_check=fake_health,
+        )
+    )
+    docker_summary = {
+        "error": None,
+        "containers": [],
+        "summary": {"total": 0, "running": 0, "healthy": 0, "unhealthy": 0, "stopped": 0},
+    }
+    items = {item["key"]: item for item in inspector.checks(docker_summary)["items"]}
+    assert items["app"]["ok"] is False
+    assert items["app"]["detail"] == "status DOWN"
+    assert items["app"]["error"] == "status DOWN"
+
+
+def test_http_health_check_requires_http_200_and_status_up(monkeypatch):
+    class FakeResponse:
+        def __init__(self, status: int, body: str) -> None:
+            self.status = status
+            self._body = body
+
+        def read(self) -> bytes:
+            return self._body.encode("utf-8")
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *args: Any) -> bool:
+            return False
+
+    def fake_urlopen(status: int, body: str):
+        def opener(url: str, timeout: float) -> FakeResponse:
+            return FakeResponse(status, body)
+
+        return opener
+
+    monkeypatch.setattr(
+        "whisperrig.inspector.urllib.request.urlopen",
+        fake_urlopen(200, '{"status": "UP", "components": {"db": {"status": "UP"}}}'),
+    )
+    assert http_health_check("http://127.0.0.1:5222/actuator/health", 1.0) == (True, "status UP")
+
+    monkeypatch.setattr(
+        "whisperrig.inspector.urllib.request.urlopen",
+        fake_urlopen(200, '{"status": "DOWN", "components": {"db": {"status": "DOWN"}}}'),
+    )
+    assert http_health_check("http://127.0.0.1:5222/actuator/health", 1.0) == (False, "status DOWN")
+
+    monkeypatch.setattr(
+        "whisperrig.inspector.urllib.request.urlopen",
+        fake_urlopen(200, "not json"),
+    )
+    assert http_health_check("http://127.0.0.1:5222/actuator/health", 1.0) == (
+        False,
+        "некорректный ответ health",
+    )
+
+    def raise_503(url: str, timeout: float) -> Any:
+        raise urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)
+
+    monkeypatch.setattr("whisperrig.inspector.urllib.request.urlopen", raise_503)
+    assert http_health_check("http://127.0.0.1:5222/actuator/health", 1.0) == (
+        False,
+        "HTTP 503",
+    )
 
 
 def test_checks_exceptions_become_errors(tmp_path):
     def failing_http(url: str, timeout: float) -> tuple[bool, str]:
+        raise RuntimeError("boom")
+
+    def failing_health(url: str, timeout: float) -> tuple[bool, str]:
         raise RuntimeError("boom")
 
     def failing_tcp(host: str, port: int, timeout: float) -> tuple[bool, str]:
@@ -281,6 +371,7 @@ def test_checks_exceptions_become_errors(tmp_path):
             proc_root=tmp_path,
             sys_root=tmp_path,
             http_check=failing_http,
+            health_check=failing_health,
             tcp_check=failing_tcp,
         )
     )
