@@ -292,6 +292,9 @@ export function Drawer({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('.overlay .dialog')) {
+        return
+      }
       if (event.key === 'Escape') {
         onClose()
         return

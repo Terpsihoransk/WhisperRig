@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, apiFetch } from './api'
-import { ConfirmDialog, EmptyState, ErrorState, LoadingState } from './ui'
+import { ConfirmDialog, Drawer, EmptyState, ErrorState, LoadingState, QuietStatus, SectionHero, SelectField } from './ui'
 import { dockerStateText, formatTime } from './dashboard'
 import type { ActionResult, Confirmation } from './server'
 import type { DockerContainer, DockerContainersResponse, DockerLogsResponse } from './docker'
 
 const LOG_LINE_OPTIONS = [100, 200, 500] as const
+const DOCKER_LEDE =
+  'Контейнеры, их состояние, логи и остановка через подтверждение. Удаление и exec запрещены.'
 
 const CONTAINER_ACTIONS = [
   { action: 'docker.start', label: 'Запустить' },
@@ -63,7 +65,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   )
 }
 
-export function DockerPage() {
+export function DockerPage({ lede = DOCKER_LEDE }: { lede?: string }) {
   const [containers, setContainers] = useState<DockerContainer[] | null>(null)
   const [containersError, setContainersError] = useState('')
   const [containersLoading, setContainersLoading] = useState(true)
@@ -93,12 +95,9 @@ export function DockerPage() {
       }
       setContainers(data.containers)
       setContainersError('')
-      setSelectedName((current) => {
-        if (current && data.containers.some((item) => item.name === current)) {
-          return current
-        }
-        return data.containers[0]?.name ?? null
-      })
+      setSelectedName((current) =>
+        current && data.containers.some((item) => item.name === current) ? current : null,
+      )
     } catch (err) {
       logsRequest.current += 1
       setContainers([])
@@ -161,22 +160,17 @@ export function DockerPage() {
     setActionResult(null)
   }
 
+  function closeDrawer() {
+    logsRequest.current += 1
+    setSelectedName(null)
+    setLogs(null)
+    setLogsLoading(false)
+  }
+
   function openAction(action: string, label: string, container: string, description: string) {
     setActionError('')
     setActionResult(null)
     setDialog({ action, label, container, description })
-  }
-
-  function requestContainerToggle(container: DockerContainer) {
-    const running = container.state === 'running'
-    openAction(
-      running ? 'docker.stop' : 'docker.start',
-      running ? 'Остановить контейнер?' : 'Запустить контейнер?',
-      container.name,
-      running
-        ? `Остановить контейнер «${container.name}»? Связанный с ним сервис станет недоступен до запуска контейнера; остальные контейнеры продолжат работу.`
-        : `Запустить контейнер «${container.name}»? Он снова начнёт принимать трафик и выполнять свою работу.`,
-    )
   }
 
   async function requestConfirmation() {
@@ -230,6 +224,40 @@ export function DockerPage() {
 
   return (
     <div className="server-page">
+      <SectionHero
+        title="Docker"
+        lede={lede}
+        meta={
+          containers
+            ? `docker ps · healthy ${healthy} · unhealthy ${unhealthy}`
+            : 'docker ps'
+        }
+        metric={
+          containers
+            ? {
+                value: (
+                  <>
+                    {running}
+                    <small>/{containers.length}</small>
+                  </>
+                ),
+                label: 'контейнеров запущено',
+                ariaLabel: `${running} из ${containers.length} контейнеров запущены`,
+              }
+            : undefined
+        }
+        actions={
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => loadContainers()}
+            disabled={containersLoading || busy}
+          >
+            {containersLoading ? 'Обновляем…' : 'Обновить'}
+          </button>
+        }
+      />
+
       {actionError && (
         <p className="banner banner--error" role="alert">
           <span className="banner__text">{actionError}</span>
@@ -244,242 +272,156 @@ export function DockerPage() {
         </p>
       )}
 
-      <div className="cluster">
-        <button
-          type="button"
-          className="btn"
-          onClick={() => loadContainers()}
-          disabled={containersLoading || busy}
-        >
-          {containersLoading ? 'Обновляем…' : 'Обновить'}
-        </button>
-        {containers && (
-          <>
-            <span className="badge badge--ok">Запущено {running}</span>
-            <span className="badge badge--off">Остановлено {stopped}</span>
-            <span className={unhealthy > 0 ? 'badge badge--error' : 'badge badge--off'}>
-              Unhealthy {unhealthy}
-            </span>
-            <span className="badge badge--cyan">Healthy {healthy}</span>
-          </>
+      <section className="panel" aria-labelledby="containers-title">
+        <div className="panel__head">
+          <h2 className="panel__title" id="containers-title">
+            Контейнеры
+          </h2>
+          <span className="panel__meta">
+            {containers
+              ? `docker ps · ${running} из ${containers.length} запущены · остановлено ${stopped}`
+              : 'docker ps'}
+          </span>
+        </div>
+        {containersError && (
+          <ErrorState
+            title="Docker недоступен"
+            text={containersError}
+            actionLabel="Повторить"
+            onAction={() => loadContainers()}
+            busy={containersLoading}
+          />
         )}
-      </div>
-
-      <div className="grid-2">
-        <section className="panel" aria-labelledby="containers-title">
-          <div className="panel__head">
-            <h2 className="panel__title" id="containers-title">
-              Контейнеры
-            </h2>
-            <span className="panel__meta">
-              {containers
-                ? `docker ps · ${running} из ${containers.length} запущены`
-                : 'docker ps'}
-            </span>
-          </div>
-          {containersError && (
-            <ErrorState
-              title="Docker недоступен"
-              text={containersError}
-              actionLabel="Повторить"
-              onAction={() => loadContainers()}
-              busy={containersLoading}
-            />
-          )}
-          {!containersError && containers === null ? (
-            <LoadingState label="Загрузка списка контейнеров…" />
-          ) : !containersError && containers && containers.length === 0 ? (
-            <EmptyState
-              title="Контейнеров нет"
-              text="Docker запущен, но контейнеров пока нет."
-            />
-          ) : !containersError && containers ? (
-            <ul className="svc-list">
-              {containers.map((container) => {
-                const status = containerStatus(container)
-                const isRunning = container.state === 'running'
-                const isSelected = container.name === selectedName
-                return (
-                  <li
-                    key={container.name}
-                    className={isSelected ? 'svc-row svc-row--active' : 'svc-row'}
+        {!containersError && containers === null ? (
+          <LoadingState label="Загрузка списка контейнеров…" />
+        ) : !containersError && containers && containers.length === 0 ? (
+          <EmptyState
+            title="Контейнеров нет"
+            text="Docker запущен, но контейнеров пока нет."
+          />
+        ) : !containersError && containers ? (
+          <ul className="docker-list">
+            {containers.map((container) => {
+              const status = containerStatus(container)
+              const isOpen = container.name === selectedName
+              const ports = container.ports
+                ? container.ports.length > 34
+                  ? `${container.ports.slice(0, 31)}…`
+                  : container.ports
+                : 'порты не опубликованы'
+              return (
+                <li key={container.name}>
+                  <button
+                    type="button"
+                    className={isOpen ? 'docker-row docker-row--active' : 'docker-row'}
+                    onClick={() => selectContainer(container.name)}
+                    aria-label={`Открыть контейнер ${container.name}: ${status.label}, ${ports}`}
+                    aria-pressed={isOpen}
                   >
-                    <span className="svc-row__id">
-                      <span className={`lamp lamp--${status.tone}`} aria-hidden="true" />
-                      <span>
-                        <span className="svc-name">{container.name}</span>
-                        <span className="svc-desc">
-                          {container.image}
-                          {container.ports ? `; ${container.ports}` : '; порты не опубликованы'}
-                          {container.health ? `; ${container.health}` : ''}
-                        </span>
+                    <span className="docker-row__main">
+                      <span className="svc-name">{container.name}</span>
+                      <span className="docker-row__ports" title={container.ports || undefined}>
+                        {ports}
                       </span>
                     </span>
-                    <span className="svc-row__controls">
-                      <span className={`badge badge--${status.tone}`}>{status.label}</span>
-                      <button
-                        type="button"
-                        className="switch"
-                        role="switch"
-                        aria-checked={isRunning}
-                        aria-label={
-                          isRunning
-                            ? `Остановить контейнер ${container.name}`
-                            : `Запустить контейнер ${container.name}`
-                        }
-                        disabled={busy}
-                        onClick={() => requestContainerToggle(container)}
-                      >
-                        <span className="switch__track">
-                          <span className="switch__thumb" />
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--ghost"
-                        disabled={busy}
-                        onClick={() =>
-                          openAction(
-                            'docker.restart',
-                            'Перезапустить контейнер?',
-                            container.name,
-                            `Перезапустить контейнер «${container.name}»? Связанный с ним сервис прервётся на несколько секунд.`,
-                          )
-                        }
-                      >
-                        Перезапустить
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--ghost"
-                        onClick={() => selectContainer(container.name)}
-                        aria-pressed={isSelected}
-                      >
-                        {isSelected ? 'Выбран' : 'Логи'}
-                      </button>
+                    <QuietStatus tone={status.tone}>{status.label}</QuietStatus>
+                    <span className="docker-row__open" aria-hidden="true">
+                      Открыть
                     </span>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : null}
-          <p className="field__hint">
-            Старт, стоп и перезапуск входят в белый список, требуют подтверждения и записываются в
-            журнал действий. Удаление и exec запрещены.
-          </p>
-        </section>
-
-        <div className="side-stack">
-          {selected && (
-            <section className="panel" aria-labelledby="selected-title">
-              <div className="panel__head">
-                <h2 className="panel__title" id="selected-title">
-                  Контейнер: {selected.name}
-                </h2>
-                <span className="panel__meta">{selected.status}</span>
-              </div>
-              <div className="metrics-grid">
-                <Metric label="Образ" value={selected.image} />
-                <Metric label="Состояние" value={dockerStateText(selected.state)} />
-                <Metric label="Health" value={selected.health ?? '—'} />
-                <Metric label="Статус" value={selected.status} />
-                <Metric label="Порты" value={selected.ports || '—'} />
-              </div>
-              <div className="button-row danger-row">
-                {CONTAINER_ACTIONS.map((option) => (
-                  <button
-                    key={option.action}
-                    type="button"
-                    className="btn btn--ghost"
-                    disabled={busy}
-                    onClick={() =>
-                      openAction(
-                        option.action,
-                        `${option.label} контейнер?`,
-                        selected.name,
-                        `${option.label} контейнер «${selected.name}»?`,
-                      )
-                    }
-                  >
-                    {option.label}
                   </button>
-                ))}
-              </div>
-            </section>
-          )}
+                </li>
+              )
+            })}
+          </ul>
+        ) : null}
+        <p className="field__hint">
+          Старт, стоп и перезапуск входят в белый список, требуют подтверждения и записываются в
+          журнал действий. Удаление и exec запрещены. Нажмите на строку, чтобы открыть детали и
+          логи контейнера.
+        </p>
+      </section>
 
-          {selected && (
-            <section className="panel" aria-labelledby="container-logs-title">
-              <div className="panel__head">
-                <h2 className="panel__title" id="container-logs-title">
-                  Логи контейнера
-                </h2>
-                <span className="panel__meta">docker logs --tail</span>
-              </div>
-              <div className="logs-controls">
-                <label className="field">
-                  <span className="field__label">Строк</span>
-                  <select
-                    value={logLineCount}
-                    onChange={(event) => setLogLineCount(Number(event.target.value))}
-                  >
-                    {LOG_LINE_OPTIONS.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  onClick={() => loadLogs(selected.name, logLineCount)}
-                  disabled={logsLoading || busy}
-                >
-                  {logsLoading ? 'Загружаем…' : 'Показать логи'}
-                </button>
-              </div>
-              {logs?.error ? (
-                <p className="tile-error" role="alert">
-                  {logs.error}
-                </p>
-              ) : logs && logs.lines.length > 0 ? (
-                <pre className="log log-view" aria-label={`Логи контейнера ${logs.container}`}>
-                  {logs.lines.join('\n')}
-                </pre>
-              ) : logsLoading ? (
-                <p className="muted" role="status">
-                  Загрузка логов…
-                </p>
-              ) : logs ? (
-                <p className="muted">Строк нет.</p>
-              ) : (
-                <p className="muted">Нажмите «Показать логи», чтобы загрузить журнал контейнера.</p>
-              )}
-            </section>
-          )}
+      {selected && (
+        <Drawer
+          title={selected.name}
+          subtitle={`${selected.image} · ${dockerStateText(selected.state)}`}
+          onClose={closeDrawer}
+        >
+          <div className="metrics-grid">
+            <Metric label="Образ" value={selected.image} />
+            <Metric label="Состояние" value={dockerStateText(selected.state)} />
+            <Metric label="Health" value={selected.health ?? '—'} />
+            <Metric label="Статус" value={selected.status} />
+            <Metric label="Порты" value={selected.ports || '—'} />
+          </div>
 
-          <section className="panel" aria-labelledby="docker-rules-title">
+          <div className="cluster">
+            {CONTAINER_ACTIONS.map((option) => (
+              <button
+                key={option.action}
+                type="button"
+                className={option.action === 'docker.start' ? 'btn btn--primary' : 'btn'}
+                disabled={busy}
+                onClick={() =>
+                  openAction(
+                    option.action,
+                    `${option.label} контейнер?`,
+                    selected.name,
+                    `${option.label} контейнер «${selected.name}»?`,
+                  )
+                }
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          <section aria-labelledby="container-logs-title">
             <div className="panel__head">
-              <h2 className="panel__title" id="docker-rules-title">
-                Что разрешено
-              </h2>
-              <span className="panel__meta">без удаления</span>
+              <h3 className="panel__title" id="container-logs-title">
+                Логи контейнера
+              </h3>
+              <span className="panel__meta">docker logs --tail</span>
             </div>
-            <ul className="data-list">
-              <li className="data-row">
-                <span className="data-row__main">Старт, стоп и перезапуск контейнеров</span>
-              </li>
-              <li className="data-row">
-                <span className="data-row__main">Просмотр логов контейнера</span>
-              </li>
-              <li className="data-row">
-                <span className="data-row__main">Удаление и exec запрещены</span>
-              </li>
-            </ul>
+            <div className="logs-controls">
+              <SelectField
+                label="Строк"
+                value={String(logLineCount)}
+                onChange={(value) => setLogLineCount(Number(value))}
+                options={LOG_LINE_OPTIONS.map((option) => ({
+                  value: String(option),
+                  label: String(option),
+                }))}
+              />
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => loadLogs(selected.name, logLineCount)}
+                disabled={logsLoading || busy}
+              >
+                {logsLoading ? 'Загружаем…' : 'Показать логи'}
+              </button>
+            </div>
+            {logs?.error ? (
+              <p className="tile-error" role="alert">
+                {logs.error}
+              </p>
+            ) : logs && logs.lines.length > 0 ? (
+              <pre className="log log-view" role="region" tabIndex={0} aria-label={`Логи контейнера ${logs.container}`}>
+                {logs.lines.join('\n')}
+              </pre>
+            ) : logsLoading ? (
+              <p className="muted" role="status">
+                Загрузка логов…
+              </p>
+            ) : logs ? (
+              <p className="muted">Строк нет.</p>
+            ) : (
+              <p className="muted">Нажмите «Показать логи», чтобы загрузить журнал контейнера.</p>
+            )}
           </section>
-        </div>
-      </div>
+        </Drawer>
+      )}
 
       {dialog && (
         <ConfirmDialog
@@ -512,4 +454,5 @@ export function DockerPage() {
       )}
     </div>
   )
+
 }
