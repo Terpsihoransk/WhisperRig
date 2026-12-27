@@ -7,6 +7,7 @@ from pathlib import Path
 
 import uvicorn
 
+from .access_log import uvicorn_log_config
 from .app import create_app
 from .auth import AuthService, UserExistsError, UserNotFoundError
 from .config import default_config_path, settings_from_path
@@ -58,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
             port=settings.port,
             log_level="info",
             access_log=True,
+            log_config=uvicorn_log_config(),
         )
         return 0
 
