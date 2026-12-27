@@ -356,6 +356,7 @@
     <string name="more_notifications_subtitle">Разрешения, фоновая работа, автозапуск</string>
     <string name="more_settings_subtitle">Устройства, категории, тихие часы, выход</string>
     <string name="more_youtrack_subtitle">Доски, задача, комментарии, поиск</string>
+    <string name="more_dispatcher_subtitle">Активные задачи, логи, управление службой</string>
 
     <string name="nav_youtrack">YouTrack</string>
     <string name="youtrack_title">YouTrack</string>
