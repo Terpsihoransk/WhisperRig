@@ -64,8 +64,9 @@ cookie-запросов, меняющих состояние (`logout`, `DELETE`
   `delivered`; `last_event_id` — максимальный id доставленного (`delivered`) события
   устройства (курсор для WebSocket), `null` если доставок ещё не было.
 - `GET /api/v1/server/actions` — каталог разрешённых действий: юниты `youtrack-dispatcher`,
-  `jarvis-voice`, `opencode-server`, `opencode-server-stepan`, `opentunnel-default` (без
-  `whisperrig`), старт/стоп/рестарт, старт/стоп/рестарт существующих Docker-контейнеров
+  `jarvis-voice`, `opencode-server`, `opencode-server-stepan`, `opentunnel-default` (старт,
+  стоп, рестарт) и `restart_only_units` — `whisperrig` только для перезапуска; старт/стоп/рестарт
+  существующих Docker-контейнеров
   (`docker.start`/`docker.stop`/`docker.restart`), уборка мусора по белому списку
   `cleanup.py`, отложенная перезагрузка (слово `ПЕРЕЗАГРУЗИТЬ`), TTL подтверждения.
 - `POST /api/v1/server/actions/request` — `{action, unit?, container?}`: проверка белого
