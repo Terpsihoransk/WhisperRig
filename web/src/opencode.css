@@ -53,9 +53,7 @@
   margin: 0;
 }
 
-.oc-root button,
-.oc-root select,
-.oc-root textarea {
+.oc-root :where(button, select, textarea) {
   font: inherit;
   color: inherit;
 }
@@ -296,6 +294,12 @@
   opacity: 0.55;
   cursor: not-allowed;
   transform: none;
+}
+
+/* Ослабление 0.55 снижает контраст тёмной надписи на цветных кнопках ниже 4.5:1. */
+.oc-btn--primary:disabled,
+.oc-btn--danger:disabled {
+  opacity: 0.8;
 }
 
 .oc-btn--primary {
