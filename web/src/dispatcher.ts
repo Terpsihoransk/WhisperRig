@@ -78,6 +78,8 @@ export type DispatcherStatus = {
 
 export type DispatcherLogsResponse = {
   items: DispatcherLog[]
+  total: number
+  limit: number
   error: string | null
 }
 

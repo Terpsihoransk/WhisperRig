@@ -594,9 +594,13 @@ def create_app(
     @app.post("/api/v1/server/actions/confirm")
     def server_action_confirm(payload: ActionConfirmBody, request: Request, ctx: AuthDep) -> dict[str, Any]:
         require_csrf(request, ctx)
-        return app.state.actions.confirm(
+        result = app.state.actions.confirm(
             ctx, payload.confirmation_id, payload.word, remote_addr=_client_ip(request)
         )
+        invalidate = getattr(app.state.dispatcher, "invalidate_cache", None)
+        if callable(invalidate):
+            invalidate()
+        return result
 
     @app.get("/api/v1/server/logs")
     def server_logs(
@@ -625,13 +629,13 @@ def create_app(
         return {"items": app.state.actions.audit_items(limit)}
 
     @app.get("/api/v1/dispatcher/status")
-    def dispatcher_status(_ctx: AuthDep) -> dict[str, Any]:
-        return app.state.dispatcher.status()
+    def dispatcher_status(_ctx: AuthDep, fresh: bool = Query(default=False)) -> dict[str, Any]:
+        return app.state.dispatcher.status(fresh=fresh)
 
     @app.get("/api/v1/dispatcher/logs")
     def dispatcher_logs(
         _ctx: AuthDep,
-        limit: int = Query(default=100, ge=1, le=500),
+        limit: int = Query(default=100, ge=1, le=100),
     ) -> dict[str, Any]:
         return app.state.dispatcher.logs(limit)
 

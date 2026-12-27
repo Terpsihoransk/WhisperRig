@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -22,6 +23,7 @@ DISPATCHER_LABEL = "Диспетчер YouTrack"
 DEFAULT_STATE_DIR = Path("~/.local/state/youtrack-dispatcher")
 DEFAULT_STATUS_SCRIPT = Path("/home/user/opencode-dispatcher/status.py")
 MAX_LOG_LINES = 1000
+MAX_LOG_LIST = 100
 MAX_TAIL_BYTES = 4 * 1024 * 1024
 TAIL_CHUNK_BYTES = 64 * 1024
 LOG_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.log$")
@@ -128,8 +130,16 @@ def _pick_actions(value: Any) -> list[dict[str, Any]]:
 
 
 class DispatcherService:
-    def __init__(self, sources: DispatcherSources | None = None) -> None:
+    def __init__(
+        self,
+        sources: DispatcherSources | None = None,
+        *,
+        cache_ttl: float = 5.0,
+    ) -> None:
         self.sources = sources or DispatcherSources()
+        self._status_cache_ttl = max(0.0, float(cache_ttl))
+        self._status_cache: tuple[float, dict[str, Any]] | None = None
+        self._status_lock = threading.Lock()
 
     @staticmethod
     def _read_json(path: Path, kind: str, missing: str) -> tuple[dict[str, Any] | None, str | None]:
@@ -215,14 +225,8 @@ class DispatcherService:
             "role": match.group(2) if match else None,
         }
 
-    def list_logs(self, limit: int = 100) -> list[dict[str, Any]]:
-        if limit <= 0:
-            return []
-        runs_dir = self.sources.runs_dir
-        try:
-            entries = list(runs_dir.iterdir())
-        except OSError:
-            return []
+    def _collect_logs(self, limit: int) -> tuple[list[dict[str, Any]], int]:
+        entries = list(self.sources.runs_dir.iterdir())
         logs: list[tuple[float, str, dict[str, Any]]] = []
         for path in entries:
             if not path.is_file() or not is_valid_log_name(path.name):
@@ -235,17 +239,36 @@ class DispatcherService:
             if meta is not None:
                 logs.append((mtime, path.name, meta))
         logs.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return [item[2] for item in logs[:limit]]
+        total = len(logs)
+        return [item[2] for item in logs[:limit]], total
 
-    def logs(self, limit: int = 100) -> dict[str, Any]:
+    def list_logs(self, limit: int = MAX_LOG_LIST) -> list[dict[str, Any]]:
+        if limit <= 0 or not self.sources.runs_dir.is_dir():
+            return []
+        items, _total = self._collect_logs(limit)
+        return items
+
+    def logs(self, limit: int = MAX_LOG_LIST) -> dict[str, Any]:
+        limit = max(1, min(int(limit), MAX_LOG_LIST))
         runs_dir = self.sources.runs_dir
         if not runs_dir.is_dir():
-            return {"items": [], "error": "Каталог логов запусков не найден"}
+            return {
+                "items": [],
+                "total": 0,
+                "limit": limit,
+                "error": "Каталог логов запусков не найден",
+            }
         try:
-            return {"items": self.list_logs(limit), "error": None}
+            items, total = self._collect_logs(limit)
         except OSError as exc:
             logger.warning("Список логов диспетчера: %s", type(exc).__name__)
-            return {"items": [], "error": f"Не удалось прочитать каталог логов: {type(exc).__name__}"}
+            return {
+                "items": [],
+                "total": 0,
+                "limit": limit,
+                "error": f"Не удалось прочитать каталог логов: {type(exc).__name__}",
+            }
+        return {"items": items, "total": total, "limit": limit, "error": None}
 
     def _resolve_log(self, name: str) -> Path:
         if not is_valid_log_name(name):
@@ -392,7 +415,22 @@ class DispatcherService:
             )
         return result
 
-    def status(self) -> dict[str, Any]:
+    def invalidate_cache(self) -> None:
+        with self._status_lock:
+            self._status_cache = None
+
+    def status(self, *, fresh: bool = False) -> dict[str, Any]:
+        now = self.sources.clock()
+        with self._status_lock:
+            if not fresh and self._status_cache_ttl > 0 and self._status_cache is not None:
+                cached_at, payload = self._status_cache
+                if now - cached_at < self._status_cache_ttl:
+                    return payload
+            payload = self._collect_status()
+            self._status_cache = (now, payload)
+            return payload
+
+    def _collect_status(self) -> dict[str, Any]:
         warnings: list[str] = []
         raw_status, status_error = self._read_json(
             self.sources.status_file,
@@ -415,9 +453,15 @@ class DispatcherService:
         service = self._service_state(status_py, warnings)
 
         runs_dir = self.sources.runs_dir
+        logs: list[dict[str, Any]] = []
         if not runs_dir.is_dir():
             warnings.append("Каталог логов запусков не найден")
-        logs = self.list_logs(limit=200) if runs_dir.is_dir() else []
+        else:
+            try:
+                logs, _logs_total = self._collect_logs(MAX_LOG_LIST)
+            except OSError as exc:
+                logger.warning("Список логов диспетчера: %s", type(exc).__name__)
+                warnings.append(f"Не удалось прочитать каталог логов: {type(exc).__name__}")
         log_by_name = {item["name"]: item for item in logs}
 
         raw_jobs = raw_status.get("active_jobs") if raw_status else None
@@ -569,6 +613,6 @@ class DispatcherService:
                 100,
             ),
             "projects": self._projects(raw_status, raw_state),
-            "logs": logs[:50],
+            "logs": logs,
             "warnings": warnings,
         }

@@ -8,12 +8,15 @@ import {
 import type {
   DispatcherErrorEntry,
   DispatcherJobDetail,
+  DispatcherLog,
   DispatcherLogResponse,
+  DispatcherLogsResponse,
   DispatcherStatus,
 } from './dispatcher'
 import type { ActionResult, Confirmation } from './server'
 
 const LOG_LINE_OPTIONS = [100, 200, 500] as const
+const LOG_DISPLAY_OPTIONS = [10, 50, 100] as const
 const SERVICE_UNIT = 'youtrack-dispatcher'
 
 const SERVICE_ACTIONS = [
@@ -106,17 +109,23 @@ export function DispatcherPage() {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [actionResult, setActionResult] = useState<{ ok: boolean; message: string } | null>(null)
+  const [logDisplayLimit, setLogDisplayLimit] = useState<number>(10)
+  const [logList, setLogList] = useState<DispatcherLog[]>([])
+  const [logListTotal, setLogListTotal] = useState<number>(0)
+  const [logListError, setLogListError] = useState('')
+  const [logListLoading, setLogListLoading] = useState(false)
   const [logLineCount, setLogLineCount] = useState<number>(200)
   const [selectedLog, setSelectedLog] = useState<string | null>(null)
   const [logData, setLogData] = useState<DispatcherLogResponse | null>(null)
   const [logLoading, setLogLoading] = useState(false)
 
-  const loadStatus = useCallback(async (showSpinner = false) => {
+  const loadStatus = useCallback(async (showSpinner = false, fresh = false) => {
     if (showSpinner) {
       setLoading(true)
     }
     try {
-      const data = await apiFetch<DispatcherStatus>('/api/v1/dispatcher/status')
+      const url = fresh ? '/api/v1/dispatcher/status?fresh=true' : '/api/v1/dispatcher/status'
+      const data = await apiFetch<DispatcherStatus>(url)
       setStatus(data)
       setError('')
     } catch (err) {
@@ -125,6 +134,24 @@ export function DispatcherPage() {
       if (showSpinner) {
         setLoading(false)
       }
+    }
+  }, [])
+
+  const loadLogList = useCallback(async (limit: number) => {
+    setLogListLoading(true)
+    try {
+      const data = await apiFetch<DispatcherLogsResponse>(
+        `/api/v1/dispatcher/logs?limit=${encodeURIComponent(String(limit))}`,
+      )
+      setLogList(data.items)
+      setLogListTotal(data.total ?? data.items.length)
+      setLogListError(data.error ?? '')
+    } catch (err) {
+      setLogList([])
+      setLogListTotal(0)
+      setLogListError(errorMessage(err, 'Не удалось загрузить список логов'))
+    } finally {
+      setLogListLoading(false)
     }
   }, [])
 
@@ -137,6 +164,16 @@ export function DispatcherPage() {
     }, 5000)
     return () => window.clearInterval(timer)
   }, [loadStatus])
+
+  useEffect(() => {
+    // Список логов запрашивается с выбранным лимитом (10 по умолчанию / 50 / 100).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadLogList(logDisplayLimit)
+    const timer = window.setInterval(() => {
+      void loadLogList(logDisplayLimit)
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [loadLogList, logDisplayLimit])
 
   const loadLog = useCallback(async (name: string, lines: number) => {
     setSelectedLog(name)
@@ -247,7 +284,10 @@ export function DispatcherPage() {
             <button
               type="button"
               className="secondary small-button"
-              onClick={() => loadStatus(true)}
+              onClick={() => {
+                void loadStatus(true, true)
+                void loadLogList(logDisplayLimit)
+              }}
               disabled={loading || busy}
             >
               {loading ? 'Обновляем…' : 'Обновить'}
@@ -492,44 +532,77 @@ export function DispatcherPage() {
           <section className="card server-card">
             <header className="tile-header">
               <h2>Логи запусков</h2>
-              <span className="muted small">runs/*.log</span>
-            </header>
-            {status.logs.length === 0 ? (
-              <p className="muted">Логов запусков нет.</p>
-            ) : (
-              <ul className="service-actions-list">
-                {status.logs.map((log) => (
-                  <li
-                    key={log.name}
-                    className={log.name === selectedLog ? 'log-item-active' : undefined}
+              <div className="button-row">
+                <span className="muted small">runs/*.log</span>
+                <label className="muted small">
+                  Показывать{' '}
+                  <select
+                    value={logDisplayLimit}
+                    onChange={(event) => setLogDisplayLimit(Number(event.target.value))}
+                    aria-label="Сколько последних логов показывать"
+                    disabled={logListLoading && logList.length === 0}
                   >
-                    <div className="service-action-head">
-                      <span className="status-name">
-                        <span className={`dot dot-${log.name === selectedLog ? 'ok' : 'unknown'}`} />
-                        {log.name}
-                      </span>
-                      <span className="muted small">
-                        {formatLogDate(log.modified_at)} · {log.size_kb} КБ
-                      </span>
-                    </div>
-                    <div className="muted small">
-                      {log.issue ? `Задача: ${log.issue}` : 'Задача не определена'}
-                      {log.role ? ` · роль: ${log.role}` : ''}
-                    </div>
-                    <div className="button-row">
-                      <button
-                        type="button"
-                        className="secondary small-button"
-                        onClick={() => loadLog(log.name, logLineCount)}
-                        disabled={logLoading || busy}
-                      >
-                        {log.name === selectedLog ? 'Открыт' : 'Открыть'}
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+                    {LOG_DISPLAY_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </header>
+            {logListError ? (
+              <p className="tile-error" role="alert">
+                {logListError}
+              </p>
+            ) : null}
+            {!logListError && logListLoading && logList.length === 0 ? (
+              <p className="muted">Загрузка списка логов…</p>
+            ) : !logListError && logList.length === 0 ? (
+              <p className="muted">Логов запусков нет.</p>
+            ) : logList.length > 0 ? (
+              <>
+                <p className="muted small" role="status">
+                  {logListTotal > logList.length
+                    ? `Показаны последние ${logList.length} из ${logListTotal}`
+                    : `Записей: ${logList.length}`}
+                </p>
+                <ul className="service-actions-list">
+                  {logList.map((log) => (
+                    <li
+                      key={log.name}
+                      className={log.name === selectedLog ? 'log-item-active' : undefined}
+                    >
+                      <div className="service-action-head">
+                        <span className="status-name">
+                          <span
+                            className={`dot dot-${log.name === selectedLog ? 'ok' : 'unknown'}`}
+                          />
+                          {log.name}
+                        </span>
+                        <span className="muted small">
+                          {formatLogDate(log.modified_at)} · {log.size_kb} КБ
+                        </span>
+                      </div>
+                      <div className="muted small">
+                        {log.issue ? `Задача: ${log.issue}` : 'Задача не определена'}
+                        {log.role ? ` · роль: ${log.role}` : ''}
+                      </div>
+                      <div className="button-row">
+                        <button
+                          type="button"
+                          className="secondary small-button"
+                          onClick={() => loadLog(log.name, logLineCount)}
+                          disabled={logLoading || busy}
+                        >
+                          {log.name === selectedLog ? 'Открыт' : 'Открыть'}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
           </section>
         </>
       )}
