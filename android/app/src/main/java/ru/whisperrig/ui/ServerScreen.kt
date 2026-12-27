@@ -32,6 +32,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.whisperrig.R
@@ -126,6 +128,7 @@ fun ServerScreen(
 
             ServicesCard(
                 state = state,
+                onRetry = onRefresh,
                 onOpenAction = onOpenAction,
             )
 
@@ -301,6 +304,7 @@ private fun MetricsContent(data: DashboardData) {
 @Composable
 private fun ServicesCard(
     state: ServerUiState,
+    onRetry: () -> Unit,
     onOpenAction: (action: String, label: String, unit: String?, description: String) -> Unit,
 ) {
     val catalog = state.catalog
@@ -330,12 +334,29 @@ private fun ServicesCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 catalog == null -> {
-                    state.catalogError?.let { ErrorBanner(it) }
-                    Text(
-                        text = stringResource(R.string.server_catalog_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val error = state.catalogError
+                    if (error != null) {
+                        ErrorBanner(error)
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = onRetry,
+                            enabled = !state.catalogLoading,
+                            shape = MaterialTheme.shapes.large,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.common_retry))
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(R.string.server_catalog_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 else -> ServicesContent(catalog, state.snapshot, state.actionBusy, onOpenAction)
             }
@@ -435,6 +456,10 @@ private fun ServicesContent(
                     ) { Text(stringResource(R.string.server_restart_service)) }
                 }
                 val checked = service?.active == true || service?.state == "active"
+                val switchDescription = stringResource(
+                    R.string.a11y_service_switch,
+                    unit.label.ifBlank { unit.unit },
+                )
                 Switch(
                     checked = checked,
                     onCheckedChange = { turnOn ->
@@ -445,6 +470,7 @@ private fun ServicesContent(
                         }
                     },
                     enabled = !actionBusy && (startOption != null || stopOption != null),
+                    modifier = Modifier.semantics { contentDescription = switchDescription },
                 )
             }
         }
@@ -500,10 +526,10 @@ private fun ServicesContent(
 }
 
 @Composable
-private fun serviceStateText(state: String?): String = when {
+internal fun serviceStateText(state: String?): String = when {
     state == null -> stringResource(R.string.server_service_unknown)
     state == "active" -> stringResource(R.string.server_service_active)
-    else -> state
+    else -> stringResource(R.string.server_service_inactive)
 }
 
 @Composable
