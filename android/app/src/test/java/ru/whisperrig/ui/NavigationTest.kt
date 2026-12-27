@@ -30,6 +30,7 @@ class NavigationTest {
         assertEquals(Routes.SERVER, bottomBarActiveRoute(Routes.SERVER))
         assertEquals(Routes.MORE, bottomBarActiveRoute(Routes.MORE))
         assertEquals(Routes.MORE, bottomBarActiveRoute(Routes.DISPATCHER))
+        assertEquals(Routes.MORE, bottomBarActiveRoute(Routes.AGENTS))
         assertEquals(Routes.MORE, bottomBarActiveRoute(Routes.JARVIS))
     }
 
@@ -38,7 +39,8 @@ class NavigationTest {
         assertEquals(
             setOf(
                 Routes.DASHBOARD, Routes.YOUTRACK, Routes.OPENCODE, Routes.SERVER,
-                Routes.DOCKER, Routes.DISPATCHER, Routes.JARVIS, Routes.NOTIFICATIONS, Routes.SETTINGS,
+                Routes.DOCKER, Routes.DISPATCHER, Routes.AGENTS, Routes.JARVIS,
+                Routes.NOTIFICATIONS, Routes.SETTINGS,
             ),
             railItems.map { it.route }.toSet(),
         )

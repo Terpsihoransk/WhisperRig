@@ -6,6 +6,7 @@ export type PageId =
   | 'youtrack'
   | 'opencode'
   | 'jarvis'
+  | 'agents'
   | 'settings'
 
 export const NAV_ITEMS: ReadonlyArray<{ id: PageId; index: string; label: string }> = [
@@ -16,5 +17,6 @@ export const NAV_ITEMS: ReadonlyArray<{ id: PageId; index: string; label: string
   { id: 'youtrack', index: '05', label: 'YouTrack' },
   { id: 'opencode', index: '06', label: 'OpenCode' },
   { id: 'jarvis', index: '07', label: 'Джарвис' },
-  { id: 'settings', index: '08', label: 'Настройки' },
+  { id: 'agents', index: '08', label: 'Агенты' },
+  { id: 'settings', index: '09', label: 'Настройки' },
 ]

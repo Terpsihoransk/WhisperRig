@@ -22,6 +22,13 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
 from .actions import ActionError, ActionRegistry
+from .agents import (
+    ENVIRONMENT_TITLES,
+    AgentCatalog,
+    AgentCatalogError,
+    AgentCatalogSources,
+    AgentEnvironment,
+)
 from .auth import AuthService, SessionContext
 from .config import Settings, settings_from_path
 from .control import ServiceControl
@@ -257,6 +264,7 @@ def create_app(
     opencode_factory: Callable[[str], OpenCodeClient] | None = None,
     jarvis: Any | None = None,
     youtrack_factory: Callable[[str], YouTrackClient] | None = None,
+    agent_catalog: Any | None = None,
 ) -> FastAPI:
     settings = settings or settings_from_path()
     db = Database(settings.db_path)
@@ -326,6 +334,21 @@ def create_app(
     )
     app.state.opencode_factory = opencode_factory or _default_opencode_factory(settings)
     app.state.youtrack_factory = youtrack_factory or _default_youtrack_factory(settings)
+    if agent_catalog is None:
+        agent_environments = {
+            name: AgentEnvironment(
+                id=name,
+                title=ENVIRONMENT_TITLES.get(name, name.capitalize()),
+                config_dir=Path(instance.service_file).expanduser().parent,
+                port=instance.port,
+            )
+            for name, instance in settings.opencode_instances.items()
+        }
+        agent_catalog = AgentCatalog(
+            AgentCatalogSources(environments=agent_environments),
+            dispatcher_status=app.state.dispatcher.status,
+        )
+    app.state.agents = agent_catalog
     app.state.jarvis = jarvis or JarvisClient(settings.jarvis_url, settings.jarvis_token_file)
     app.state.voice = VoiceProxy(app.state.jarvis)
     app.state.watcher = SessionWatcher(
@@ -647,6 +670,33 @@ def create_app(
         lines: int = Query(default=200, ge=1, le=1000),
     ) -> dict[str, Any]:
         return app.state.actions.read_dispatcher_log(ctx, name, lines, remote_addr=_client_ip(request))
+
+    def _agents_call(call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        try:
+            return call()
+        except AgentCatalogError as exc:
+            raise ApiError(exc.status_code, exc.code, exc.message) from exc
+
+    @app.get("/api/v1/agents/overview")
+    def agents_overview(_ctx: AuthDep) -> dict[str, Any]:
+        return _agents_call(app.state.agents.overview)
+
+    @app.get("/api/v1/agents/{environment}/agents/{name}")
+    def agent_detail(environment: str, name: str, _ctx: AuthDep) -> dict[str, Any]:
+        return _agents_call(lambda: app.state.agents.agent_detail(environment, name))
+
+    @app.get("/api/v1/agents/{environment}/skills/{name}")
+    def skill_detail(environment: str, name: str, _ctx: AuthDep) -> dict[str, Any]:
+        return _agents_call(lambda: app.state.agents.skill_detail(environment, name))
+
+    @app.get("/api/v1/agents/{environment}/skills/{name}/file")
+    def skill_file(
+        environment: str,
+        name: str,
+        _ctx: AuthDep,
+        path: str = Query(min_length=1, max_length=300),
+    ) -> dict[str, Any]:
+        return _agents_call(lambda: app.state.agents.skill_file(environment, name, path))
 
     @app.websocket("/api/v1/ws")
     async def ws_dashboard(websocket: WebSocket) -> None:

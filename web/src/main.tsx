@@ -7,6 +7,7 @@ import './tokens.css'
 import './base.css'
 import './components.css'
 import './styles.css'
+import './agents.css'
 
 applyTheme(readStoredTheme())
 

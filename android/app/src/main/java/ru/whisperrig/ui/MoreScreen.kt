@@ -27,6 +27,7 @@ fun MoreScreen(
     onOpenYouTrack: () -> Unit,
     onOpenOpenCode: () -> Unit,
     onOpenDispatcher: () -> Unit,
+    onOpenAgents: () -> Unit,
     onOpenJarvis: () -> Unit,
     onOpenDocker: () -> Unit,
     onOpenNotifications: () -> Unit,
@@ -60,6 +61,11 @@ fun MoreScreen(
                         title = stringResource(R.string.nav_dispatcher),
                         subtitle = stringResource(R.string.more_dispatcher_subtitle),
                         onClick = onOpenDispatcher,
+                    )
+                    MoreRow(
+                        title = stringResource(R.string.nav_agents),
+                        subtitle = stringResource(R.string.more_agents_subtitle),
+                        onClick = onOpenAgents,
                     )
                     MoreRow(
                         title = stringResource(R.string.nav_jarvis),

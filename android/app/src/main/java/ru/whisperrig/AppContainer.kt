@@ -1,7 +1,9 @@
 package ru.whisperrig
 
 import android.os.Build
+import ru.whisperrig.data.AgentsRepository
 import ru.whisperrig.data.AuthRepository
+import ru.whisperrig.data.DefaultAgentsRepository
 import ru.whisperrig.data.DashboardRepository
 import ru.whisperrig.data.DefaultAuthRepository
 import ru.whisperrig.data.DefaultDashboardRepository
@@ -69,6 +71,7 @@ class AppContainer(context: android.content.Context) {
     val serverRepository: ServerRepository = DefaultServerRepository(api, authRepository)
     val dockerRepository: DockerRepository = DefaultDockerRepository(api, authRepository)
     val dispatcherRepository: DispatcherRepository = DefaultDispatcherRepository(api, authRepository)
+    val agentsRepository: AgentsRepository = DefaultAgentsRepository(api, authRepository)
     val settingsRepository: SettingsRepository = DefaultSettingsRepository(api, authRepository)
     val youTrackRepository: YouTrackRepository = DefaultYouTrackRepository(api, authRepository)
     val jarvisRepository: JarvisRepository = DefaultJarvisRepository(api, authRepository)
