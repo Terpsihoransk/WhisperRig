@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import threading
+import uuid
 from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from typing import Any
@@ -99,11 +100,22 @@ class DeviceHub:
 
     def __init__(self) -> None:
         self._connections: dict[int, set[DeviceConnection]] = {}
+        self._delivery_locks: dict[int, asyncio.Lock] = {}
         self._lock = threading.Lock()
 
     def register(self, connection: DeviceConnection) -> None:
         with self._lock:
             self._connections.setdefault(connection.device_id, set()).add(connection)
+
+    def delivery_lock(self, device_id: int) -> asyncio.Lock:
+        # Доставка pending-событий на устройство идёт строго по одному циклу,
+        # чтобы несколько WS-подключений не отправили одно событие дважды.
+        with self._lock:
+            lock = self._delivery_locks.get(device_id)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._delivery_locks[device_id] = lock
+            return lock
 
     def unregister(self, connection: DeviceConnection) -> None:
         with self._lock:
@@ -475,6 +487,17 @@ class NotificationService:
             )
         return items
 
+    def last_delivered_event_id(self, device_id: int) -> int | None:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT MAX(event_id) AS last_id FROM notification_deliveries "
+                "WHERE device_id = ? AND status = 'delivered'",
+                (device_id,),
+            ).fetchone()
+        if row is None or row["last_id"] is None:
+            return None
+        return int(row["last_id"])
+
     # --- Наблюдатели: сравнение снимков дашборда ---
 
     @staticmethod
@@ -570,8 +593,14 @@ class NotificationService:
         jarvis: dict[str, Any] | None = None
         jarvis_section = sections.get("jarvis") if isinstance(sections, dict) else None
         if isinstance(jarvis_section, dict):
+            jarvis_service = services.get("jarvis-voice") if services is not None else None
+            service_down = jarvis_service is not None and not jarvis_service["ok"]
             ok = jarvis_section.get("status") != "error" and not jarvis_section.get("error")
             detail = jarvis_section.get("error") or jarvis_section.get("summary") or "работает"
+            if service_down:
+                # Падение jarvis-voice уже отслеживает категория service.
+                ok = True
+                detail = "падение сервиса отслеживает категория service"
             jarvis = {"ok": ok, "detail": str(detail)}
         return {
             "services": services,
@@ -586,28 +615,24 @@ class NotificationService:
     def _fresh_state(current: dict[str, Any]) -> dict[str, Any]:
         services = None
         if current["services"] is not None:
-            services = {unit: {**data, "episode": 0} for unit, data in current["services"].items()}
+            services = {unit: dict(data) for unit, data in current["services"].items()}
         docker = None
         if current["docker"] is not None:
-            docker = {name: {**data, "episode": 0} for name, data in current["docker"].items()}
+            docker = {name: dict(data) for name, data in current["docker"].items()}
         dispatcher = None
         if current["dispatcher"] is not None:
             dispatcher = {
                 **current["dispatcher"],
-                "service_episode": 0,
-                "poll_episode": 0,
-                "section_error_episode": 0,
                 "last_job_key": NotificationService._job_key(current["dispatcher"]["last_job"]),
-                "failed_episode": 0,
-                "failed_active": 0,
+                "failed_pending": False,
             }
         backup = None
         if current["backup"] is not None:
-            backup = {**current["backup"], "episode": 0}
-        usage = {key: {**data, "episode": 0} for key, data in current["usage"].items()}
+            backup = dict(current["backup"])
+        usage = {key: dict(data) for key, data in current["usage"].items()}
         jarvis = None
         if current["jarvis"] is not None:
-            jarvis = {**current["jarvis"], "episode": 0}
+            jarvis = dict(current["jarvis"])
         return {
             "services": services,
             "docker": docker,
@@ -616,6 +641,12 @@ class NotificationService:
             "usage": usage,
             "jarvis": jarvis,
         }
+
+    @staticmethod
+    def _transition_key(base: str) -> str:
+        # Уникальный id перехода: ключ дедупликации не должен совпасть
+        # с событием прошлого инцидента после перезапуска сервиса.
+        return f"{base}:{uuid.uuid4().hex}"
 
     def evaluate_snapshot(self, snapshot: dict[str, Any]) -> list[dict[str, Any]]:
         if not isinstance(snapshot, dict):
@@ -656,17 +687,16 @@ class NotificationService:
                     for unit, cur in current["services"].items():
                         old = prev_services.get(unit)
                         if old is None:
-                            prev_services[unit] = {**cur, "episode": 0}
+                            prev_services[unit] = dict(cur)
                             continue
                         if old["ok"] and not cur["ok"]:
-                            old["episode"] += 1
                             old["ok"] = False
                             old["detail"] = cur["detail"]
                             add_spec(
                                 category="service",
                                 title="Сервис недоступен",
                                 body=f"{cur['label']} ({unit}): {cur['detail']}",
-                                dedup_key=f"service:{unit}:down:{old['episode']}",
+                                dedup_key=self._transition_key(f"service:{unit}:down"),
                                 kind="alert",
                                 data={"section": "server", "unit": unit, "state": cur["detail"]},
                             )
@@ -677,7 +707,7 @@ class NotificationService:
                                 category="service",
                                 title="Сервис восстановлен",
                                 body=f"{cur['label']} ({unit}) снова активен",
-                                dedup_key=f"service:{unit}:recovery:{old['episode']}",
+                                dedup_key=self._transition_key(f"service:{unit}:recovery"),
                                 kind="recovery",
                                 data={"section": "server", "unit": unit},
                             )
@@ -697,17 +727,16 @@ class NotificationService:
                     for name, cur in cur_docker.items():
                         old = prev_docker.get(name)
                         if old is None:
-                            prev_docker[name] = {**cur, "episode": 0}
+                            prev_docker[name] = dict(cur)
                             continue
                         if old["ok"] and not cur["ok"]:
-                            old["episode"] += 1
                             old["ok"] = False
                             old["detail"] = cur["detail"]
                             add_spec(
                                 category="service",
                                 title="Контейнер остановлен",
                                 body=f"Контейнер {name}: {cur['detail']}",
-                                dedup_key=f"container:{name}:down:{old['episode']}",
+                                dedup_key=self._transition_key(f"container:{name}:down"),
                                 kind="alert",
                                 data={"section": "docker", "container": name, "state": cur["detail"]},
                             )
@@ -718,7 +747,7 @@ class NotificationService:
                                 category="service",
                                 title="Контейнер восстановлен",
                                 body=f"Контейнер {name} снова работает",
-                                dedup_key=f"container:{name}:recovery:{old['episode']}",
+                                dedup_key=self._transition_key(f"container:{name}:recovery"),
                                 kind="recovery",
                                 data={"section": "docker", "container": name},
                             )
@@ -732,13 +761,12 @@ class NotificationService:
                     old = state["dispatcher"]
                     cur = current["dispatcher"]
                     if old["service_ok"] and not cur["service_ok"]:
-                        old["service_episode"] += 1
                         old["service_ok"] = False
                         add_spec(
                             category="dispatcher",
                             title="Диспетчер недоступен",
                             body="Сервис youtrack-dispatcher не активен",
-                            dedup_key=f"dispatcher:service:down:{old['service_episode']}",
+                            dedup_key=self._transition_key("dispatcher:service:down"),
                             kind="alert",
                             data={"section": "dispatcher"},
                         )
@@ -748,18 +776,17 @@ class NotificationService:
                             category="dispatcher",
                             title="Диспетчер восстановлен",
                             body="Сервис youtrack-dispatcher снова активен",
-                            dedup_key=f"dispatcher:service:recovery:{old['service_episode']}",
+                            dedup_key=self._transition_key("dispatcher:service:recovery"),
                             kind="recovery",
                             data={"section": "dispatcher"},
                         )
                     if cur["service_ok"] and cur["section_error"] != old["section_error"]:
                         if cur["section_error"]:
-                            old["section_error_episode"] += 1
                             add_spec(
                                 category="dispatcher",
                                 title="Ошибка диспетчера",
                                 body=cur["section_error"],
-                                dedup_key=f"dispatcher:source:alert:{old['section_error_episode']}",
+                                dedup_key=self._transition_key("dispatcher:source:alert"),
                                 kind="alert",
                                 data={"section": "dispatcher"},
                             )
@@ -768,40 +795,43 @@ class NotificationService:
                                 category="dispatcher",
                                 title="Ошибка диспетчера устранена",
                                 body="Источники статуса диспетчера снова доступны",
-                                dedup_key=f"dispatcher:source:recovery:{old['section_error_episode']}",
+                                dedup_key=self._transition_key("dispatcher:source:recovery"),
                                 kind="recovery",
                                 data={"section": "dispatcher"},
                             )
                         old["section_error"] = cur["section_error"]
                     if cur["error_count"] > old["error_count"]:
-                        old["error_count"] = cur["error_count"]
-                        old["last_error"] = cur["last_error"]
                         body = cur["last_error"] or f"Ошибок: {cur['error_count']}"
                         add_spec(
                             category="dispatcher",
                             title="Ошибка диспетчера",
                             body=body,
-                            dedup_key=f"dispatcher:error:{cur['error_count']}",
+                            dedup_key=self._transition_key(f"dispatcher:error:{cur['error_count']}"),
                             kind="alert",
                             data={"section": "dispatcher", "error_count": cur["error_count"]},
                         )
+                    # Счётчики и тексты ошибок запоминаем и при уменьшении/сбросе,
+                    # иначе новые сбои с меньшим номером не уведомят.
+                    old["error_count"] = cur["error_count"]
+                    old["last_error"] = cur["last_error"]
                     if cur["network_error_count"] > old["network_error_count"]:
-                        old["network_error_count"] = cur["network_error_count"]
-                        old["last_network_error"] = cur["last_network_error"]
                         body = cur["last_network_error"] or f"Сетевых сбоев: {cur['network_error_count']}"
                         add_spec(
                             category="dispatcher",
                             title="Сетевой обрыв диспетчера",
                             body=body,
-                            dedup_key=f"dispatcher:network:{cur['network_error_count']}",
+                            dedup_key=self._transition_key(
+                                f"dispatcher:network:{cur['network_error_count']}"
+                            ),
                             kind="alert",
                             data={
                                 "section": "dispatcher",
                                 "network_error_count": cur["network_error_count"],
                             },
                         )
+                    old["network_error_count"] = cur["network_error_count"]
+                    old["last_network_error"] = cur["last_network_error"]
                     if cur["consecutive_poll_failures"] > 0 and old["consecutive_poll_failures"] == 0:
-                        old["poll_episode"] += 1
                         old["consecutive_poll_failures"] = cur["consecutive_poll_failures"]
                         body = (
                             cur["last_network_error"]
@@ -812,7 +842,7 @@ class NotificationService:
                             category="dispatcher",
                             title="Сбои опроса диспетчера",
                             body=body,
-                            dedup_key=f"dispatcher:poll:down:{old['poll_episode']}",
+                            dedup_key=self._transition_key("dispatcher:poll:down"),
                             kind="alert",
                             data={"section": "dispatcher"},
                         )
@@ -822,7 +852,7 @@ class NotificationService:
                             category="dispatcher",
                             title="Связь диспетчера восстановлена",
                             body="YouTrack снова опрашивается без ошибок",
-                            dedup_key=f"dispatcher:poll:recovery:{old['poll_episode']}",
+                            dedup_key=self._transition_key("dispatcher:poll:recovery"),
                             kind="recovery",
                             data={"section": "dispatcher"},
                         )
@@ -837,24 +867,24 @@ class NotificationService:
                         role = (job or {}).get("role") or "—"
                         finished_at = (job or {}).get("finished_at")
                         if outcome and outcome not in AGENT_SUCCESS_OUTCOMES:
-                            old["failed_episode"] += 1
-                            old["failed_active"] = old["failed_episode"]
+                            old["failed_pending"] = True
                             add_spec(
                                 category="agent_job",
                                 title="Запуск агента завершился с ошибкой",
                                 body=f"{issue} ({role}): {outcome}",
-                                dedup_key=f"agent_job:{issue}:{role}:{finished_at}:{outcome}",
+                                dedup_key=self._transition_key(
+                                    f"agent_job:{issue}:{role}:{finished_at}:{outcome}"
+                                ),
                                 kind="alert",
                                 data={"section": "dispatcher", "issue": issue, "role": role},
                             )
-                        elif outcome and outcome in AGENT_SUCCESS_OUTCOMES and old["failed_active"]:
-                            episode = old["failed_active"]
-                            old["failed_active"] = 0
+                        elif outcome and outcome in AGENT_SUCCESS_OUTCOMES and old["failed_pending"]:
+                            old["failed_pending"] = False
                             add_spec(
                                 category="agent_job",
                                 title="Следующий запуск агента успешен",
                                 body=f"{issue} ({role}): {outcome}",
-                                dedup_key=f"agent_job:recovery:{episode}",
+                                dedup_key=self._transition_key("agent_job:recovery"),
                                 kind="recovery",
                                 data={"section": "dispatcher", "issue": issue, "role": role},
                             )
@@ -866,14 +896,13 @@ class NotificationService:
                     old = state["backup"]
                     cur = current["backup"]
                     if old["ok"] and not cur["ok"]:
-                        old["episode"] += 1
                         old["ok"] = False
                         old["detail"] = cur["detail"]
                         add_spec(
                             category="backup",
                             title="Пропущенный бэкап PostgreSQL",
                             body=f"Бэкап: {cur['detail']}",
-                            dedup_key=f"backup:down:{old['episode']}",
+                            dedup_key=self._transition_key("backup:down"),
                             kind="alert",
                             data={"section": "server", "detail": cur["detail"]},
                         )
@@ -884,7 +913,7 @@ class NotificationService:
                             category="backup",
                             title="Бэкап PostgreSQL восстановлен",
                             body=f"Свежий дамп на месте: {cur['detail']}",
-                            dedup_key=f"backup:recovery:{old['episode']}",
+                            dedup_key=self._transition_key("backup:recovery"),
                             kind="recovery",
                             data={"section": "server"},
                         )
@@ -894,10 +923,9 @@ class NotificationService:
             for key, cur in current["usage"].items():
                 old = state["usage"].get(key)
                 if old is None:
-                    state["usage"][key] = {**cur, "episode": 0}
+                    state["usage"][key] = dict(cur)
                     continue
                 if cur["level"] > old["level"]:
-                    old["episode"] += 1
                     old["level"] = cur["level"]
                     old["label"] = cur["label"]
                     old["used_percent"] = cur["used_percent"]
@@ -910,7 +938,7 @@ class NotificationService:
                             else "Порог лимита подписки OpenCode Go"
                         ),
                         body=f"{cur['label']}: использовано {cur['used_percent']}%",
-                        dedup_key=f"subscription:{key}:{cur['level']}:{old['episode']}",
+                        dedup_key=self._transition_key(f"subscription:{key}:{cur['level']}"),
                         kind="alert",
                         data={
                             "section": "server",
@@ -928,7 +956,7 @@ class NotificationService:
                             category="subscription",
                             title="Лимит подписки OpenCode Go снизился",
                             body=f"{cur['label']}: использовано {cur['used_percent']}%",
-                            dedup_key=f"subscription:{key}:recovery:{old['episode']}",
+                            dedup_key=self._transition_key(f"subscription:{key}:recovery"),
                             kind="recovery",
                             data={"section": "server", "meter": key},
                         )
@@ -943,14 +971,13 @@ class NotificationService:
                     old = state["jarvis"]
                     cur = current["jarvis"]
                     if old["ok"] and not cur["ok"]:
-                        old["episode"] += 1
                         old["ok"] = False
                         old["detail"] = cur["detail"]
                         add_spec(
                             category="jarvis",
                             title="Проблема Джарвиса",
                             body=f"Джарвис: {cur['detail']}",
-                            dedup_key=f"jarvis:down:{old['episode']}",
+                            dedup_key=self._transition_key("jarvis:down"),
                             kind="alert",
                             data={"section": "jarvis"},
                         )
@@ -961,7 +988,7 @@ class NotificationService:
                             category="jarvis",
                             title="Джарвис восстановлен",
                             body="Сервис jarvis-voice работает",
-                            dedup_key=f"jarvis:recovery:{old['episode']}",
+                            dedup_key=self._transition_key("jarvis:recovery"),
                             kind="recovery",
                             data={"section": "jarvis"},
                         )
