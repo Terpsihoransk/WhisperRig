@@ -55,10 +55,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import ru.whisperrig.R
+import ru.whisperrig.data.BackupDto
 import ru.whisperrig.data.DashboardData
 import ru.whisperrig.data.NotificationSection
 import ru.whisperrig.data.JobDto
 import ru.whisperrig.data.TileStatus
+import ru.whisperrig.data.allBackups
 import ru.whisperrig.data.formatBytes
 import ru.whisperrig.data.formatMillisTime
 import ru.whisperrig.data.formatNumber
@@ -305,6 +307,7 @@ private fun DashboardContent(
         add("shift")
         add("server-metrics")
         add("sections")
+        add("backups")
         add("problems")
         add("snapshot")
     }
@@ -328,6 +331,7 @@ private fun DashboardContent(
                 "shift" -> ShiftCard(data = data)
                 "server-metrics" -> ServerMetricsCard(data = data)
                 "sections" -> SectionListCard(data = data, highlightSection = highlightSection)
+                "backups" -> BackupsCard(data = data)
                 "problems" -> ProblemsCard(data = data)
                 "snapshot" -> Text(
                     text = stringResource(R.string.dashboard_snapshot_time, formatServerTime(data.generatedAt)),
@@ -740,6 +744,59 @@ private fun SectionRow(row: DashboardSectionRow, highlighted: Boolean) {
             }
         }
         StatusBadge(row.status)
+    }
+}
+
+@Composable
+private fun BackupsCard(data: DashboardData) {
+    val backups = data.allBackups()
+    if (backups.isEmpty()) return
+    WhisperCard {
+        Text(
+            text = stringResource(R.string.dashboard_backups_title),
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Spacer(Modifier.height(4.dp))
+        backups.forEach { (label, backup) ->
+            BackupRow(label = label, backup = backup)
+        }
+    }
+}
+
+@Composable
+private fun BackupRow(label: String, backup: BackupDto) {
+    val status = parseTileStatus(backup.status)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            val detail = backup.error ?: listOfNotNull(
+                backup.detail,
+                backup.latestFile?.let { "· $it" },
+            ).joinToString(" ").ifBlank { null }
+            if (!detail.isNullOrBlank()) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (backup.error != null) {
+                        statusContentColor(TileStatus.ERROR)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        StatusBadge(status)
     }
 }
 

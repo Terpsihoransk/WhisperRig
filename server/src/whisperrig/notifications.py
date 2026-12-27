@@ -23,7 +23,7 @@ CATEGORIES: tuple[tuple[str, str], ...] = (
     ("service", "Падение или перезапуск сервиса и контейнера"),
     ("dispatcher", "Ошибка или сетевой обрыв Диспетчера"),
     ("agent_job", "Упавший запуск агента"),
-    ("backup", "Пропущенный бэкап PostgreSQL"),
+    ("backup", "Пропущенный бэкап БД"),
     ("subscription", "Порог лимита подписки OpenCode Go"),
     ("jarvis", "Проблемы Джарвиса"),
 )
@@ -594,12 +594,37 @@ class NotificationService:
                 "last_job": last_job,
             }
         backup: dict[str, Any] | None = None
-        raw_backup = snapshot.get("backup")
-        if isinstance(raw_backup, dict) and ("status" in raw_backup or "error" in raw_backup):
-            status = raw_backup.get("status")
-            ok = status == "ok" and not raw_backup.get("error")
-            detail = raw_backup.get("error") or raw_backup.get("detail") or status or "нет данных"
-            backup = {"ok": ok, "detail": str(detail)}
+        backup_items: list[tuple[str, bool, str]] = []
+        raw_backups = snapshot.get("backups")
+        if isinstance(raw_backups, dict) and raw_backups:
+            for key, label in (
+                ("postgresql", "PostgreSQL"),
+                ("youtrack", "YouTrack"),
+                ("whisperrig", "WhisperRig"),
+            ):
+                item = raw_backups.get(key)
+                if not isinstance(item, dict) or not ("status" in item or "error" in item):
+                    continue
+                status = item.get("status")
+                ok = status == "ok" and not item.get("error")
+                detail = item.get("error") or item.get("detail") or status or "нет данных"
+                backup_items.append((label, ok, str(detail)))
+        if not backup_items:
+            raw_backup = snapshot.get("backup")
+            if isinstance(raw_backup, dict) and ("status" in raw_backup or "error" in raw_backup):
+                status = raw_backup.get("status")
+                ok = status == "ok" and not raw_backup.get("error")
+                detail = raw_backup.get("error") or raw_backup.get("detail") or status or "нет данных"
+                backup_items.append(("PostgreSQL", ok, str(detail)))
+        if backup_items:
+            bad = [(label, detail) for label, ok, detail in backup_items if not ok]
+            if bad:
+                backup = {
+                    "ok": False,
+                    "detail": "; ".join(f"{label}: {detail}" for label, detail in bad),
+                }
+            else:
+                backup = {"ok": True, "detail": "все бэкапы свежие"}
         usage: dict[str, Any] = {}
         raw_usage = snapshot.get("opencode_go")
         if isinstance(raw_usage, dict) and isinstance(raw_usage.get("meters"), list):
@@ -935,7 +960,7 @@ class NotificationService:
                         old["detail"] = cur["detail"]
                         add_spec(
                             category="backup",
-                            title="Пропущенный бэкап PostgreSQL",
+                            title="Пропущенный бэкап БД",
                             body=f"Бэкап: {cur['detail']}",
                             dedup_key=self._transition_key("backup:down"),
                             kind="alert",
@@ -946,8 +971,8 @@ class NotificationService:
                         old["detail"] = cur["detail"]
                         add_spec(
                             category="backup",
-                            title="Бэкап PostgreSQL восстановлен",
-                            body=f"Свежий дамп на месте: {cur['detail']}",
+                            title="Бэкап БД восстановлен",
+                            body=f"Свежие бэкапы на месте: {cur['detail']}",
                             dedup_key=self._transition_key("backup:recovery"),
                             kind="recovery",
                             data={"section": "server"},

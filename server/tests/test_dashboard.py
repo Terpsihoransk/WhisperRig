@@ -93,6 +93,32 @@ def _healthy_data() -> dict[str, Any]:
             "checked_path": "/mnt/router-backup/backup-server/pg",
             "detail": "1 дн назад",
         },
+        "backups": {
+            "postgresql": {
+                "error": None,
+                "status": "ok",
+                "latest_file": "spending_tracker-2026-12-25.dump",
+                "age_seconds": 86400,
+                "checked_path": "/mnt/router-backup/backup-server/pg",
+                "detail": "1 дн назад",
+            },
+            "youtrack": {
+                "error": None,
+                "status": "ok",
+                "latest_file": "2026-12-26-04-30-00.tar.gz",
+                "age_seconds": 3600,
+                "checked_path": "/mnt/router-backup/backup-server/youtrack",
+                "detail": "1 ч назад",
+            },
+            "whisperrig": {
+                "error": None,
+                "status": "ok",
+                "latest_file": "whisperrig-2026-12-26.db",
+                "age_seconds": 3600,
+                "checked_path": "/mnt/router-backup/backup-server/bd-whisperring",
+                "detail": "1 ч назад",
+            },
+        },
         "opencode_go": {
             "error": None,
             "plan": "OpenCode Go Plus",
@@ -146,6 +172,9 @@ class FakeInspector:
     def backup(self) -> dict[str, Any]:
         return self.data["backup"]
 
+    def backups(self) -> dict[str, dict[str, Any]]:
+        return self.data["backups"]
+
     def opencode_go(self) -> dict[str, Any]:
         return self.data["opencode_go"]
 
@@ -185,6 +214,9 @@ def test_dashboard_healthy_snapshot():
         "summary": "Контейнер: запущен · HTTP: HTTP 200",
         "error": None,
     }
+    assert set(data["backups"]) == {"postgresql", "youtrack", "whisperrig"}
+    assert data["backups"]["youtrack"]["latest_file"].endswith(".tar.gz")
+    assert data["backups"]["whisperrig"]["latest_file"].endswith(".db")
 
 
 def test_dashboard_sections_and_problems_on_failures():
@@ -216,6 +248,15 @@ def test_dashboard_sections_and_problems_on_failures():
         "age_seconds": 5 * 86400,
         "checked_path": "/mnt/router-backup/backup-server/pg",
         "detail": "5 дн назад",
+    }
+    data["backups"]["postgresql"] = dict(data["backup"])
+    data["backups"]["whisperrig"] = {
+        "error": None,
+        "status": "ok",
+        "latest_file": "whisperrig-2026-12-26.db",
+        "age_seconds": 3600,
+        "checked_path": "/mnt/router-backup/backup-server/bd-whisperring",
+        "detail": "1 ч назад",
     }
     data["opencode_go"]["meters"] = [
         {

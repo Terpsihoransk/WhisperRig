@@ -173,8 +173,10 @@ YouTrack: URL и токены пользователей задаются в `co
 - `GET /api/v1/dashboard` — сводка дашборда: метрики сервера (CPU, load average, частота,
   RAM/swap, диск `/`, температуры k10temp/amdgpu/nvme, сеть `enp2s0`/`wlp3s0`, uptime),
   статусы пользовательских сервисов, ключевые проверки (приложение :5222 через `/actuator/health`,
-  Prometheus, Grafana, PostgreSQL, YouTrack, Docker-контейнеры), Docker-контейнеры, бэкап
-  PostgreSQL и лимит подписки OpenCode Go (только чтение), плитки разделов и список проблем
+  Prometheus, Grafana, PostgreSQL, YouTrack, Docker-контейнеры), Docker-контейнеры, бэкапы
+  PostgreSQL, YouTrack и WhisperRig (`backups.postgresql`, `.youtrack`, `.whisperrig`; поле
+  `backup` — совместимый алиас PostgreSQL) и лимит подписки OpenCode Go (только чтение),
+  плитки разделов и список проблем
   (включая упавший последний job диспетчера). Недоступный источник отдаёт `error` и `null`
   вместо выдуманных значений.
 - `GET /api/v1/settings/notifications` — категории уведомлений и тихие часы для текущего
@@ -182,7 +184,8 @@ YouTrack: URL и токены пользователей задаются в `co
   `opencode_reply` (ответ в отслеживаемой сессии OpenCode), `service` (сервис или
   контейнер перешёл в неактивное/нездоровое состояние; перезапуск короче интервала опроса
   не фиксируется), `dispatcher` (ошибка/сетевой обрыв диспетчера), `agent_job`
-  (упавший запуск агента), `backup` (пропущенный бэкап PostgreSQL), `subscription` (порог
+  (упавший запуск агента), `backup` (пропущенный бэкап БД: PostgreSQL, YouTrack или
+  WhisperRig), `subscription` (порог
   лимита подписки OpenCode Go), `jarvis` (проблемы Джарвиса). У события есть
   `severity`: `critical` у падения и восстановления сервисов/контейнеров и службы
   `youtrack-dispatcher`, `warning` у остальных событий (ошибки и сетевые обрывы

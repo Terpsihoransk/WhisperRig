@@ -475,11 +475,13 @@ def test_evaluate_snapshot_backup_subscription_dispatcher_agent_job_jarvis(tmp_p
     stale = clone_snapshot(snapshot)
     stale["backup"]["status"] = "warning"
     stale["backup"]["detail"] = "5 дн назад"
+    stale["backups"]["postgresql"]["status"] = "warning"
+    stale["backups"]["postgresql"]["detail"] = "5 дн назад"
     created = h.service.evaluate_snapshot(stale)
     assert len(created) == 1
     assert created[0]["category"] == "backup"
     assert created[0]["kind"] == "alert"
-    assert created[0]["title"] == "Пропущенный бэкап PostgreSQL"
+    assert created[0]["title"] == "Пропущенный бэкап БД"
     assert h.service.evaluate_snapshot(stale) == []
     created = h.service.evaluate_snapshot(clone_snapshot(snapshot))
     assert len(created) == 1
@@ -632,11 +634,12 @@ def _run_incident_cycle(service: NotificationService) -> list[dict[str, Any]]:
 
     stale = clone_snapshot(snapshot)
     stale["backup"]["status"] = "warning"
+    stale["backups"]["postgresql"]["status"] = "warning"
     batch = service.evaluate_snapshot(stale)
-    assert [item["title"] for item in batch] == ["Пропущенный бэкап PostgreSQL"]
+    assert [item["title"] for item in batch] == ["Пропущенный бэкап БД"]
     created.extend(batch)
     batch = service.evaluate_snapshot(clone_snapshot(snapshot))
-    assert [item["title"] for item in batch] == ["Бэкап PostgreSQL восстановлен"]
+    assert [item["title"] for item in batch] == ["Бэкап БД восстановлен"]
     created.extend(batch)
 
     usage = clone_snapshot(snapshot)

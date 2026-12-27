@@ -49,6 +49,32 @@ def healthy_snapshot() -> dict[str, Any]:
             "checked_path": "/mnt/router-backup/backup-server/pg",
             "detail": "1 ч назад",
         },
+        "backups": {
+            "postgresql": {
+                "error": None,
+                "status": "ok",
+                "latest_file": "spending_tracker-2026-12-25.dump",
+                "age_seconds": 3600,
+                "checked_path": "/mnt/router-backup/backup-server/pg",
+                "detail": "1 ч назад",
+            },
+            "youtrack": {
+                "error": None,
+                "status": "ok",
+                "latest_file": "2026-12-26-04-30-00.tar.gz",
+                "age_seconds": 3600,
+                "checked_path": "/mnt/router-backup/backup-server/youtrack",
+                "detail": "1 ч назад",
+            },
+            "whisperrig": {
+                "error": None,
+                "status": "ok",
+                "latest_file": "whisperrig-2026-12-26.db",
+                "age_seconds": 3600,
+                "checked_path": "/mnt/router-backup/backup-server/bd-whisperring",
+                "detail": "1 ч назад",
+            },
+        },
         "opencode_go": {
             "error": None,
             "plan": "OpenCode Go",

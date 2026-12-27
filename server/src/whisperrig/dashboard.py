@@ -89,7 +89,8 @@ class DashboardService:
         services = self.inspector.services()
         docker = self.inspector.docker()
         checks = self.inspector.checks(docker)
-        backup = self.inspector.backup()
+        backups = self.inspector.backups()
+        backup = backups.get("postgresql") or self.inspector.backup()
         usage = self.inspector.opencode_go()
         dispatcher_state = self.inspector.dispatcher_status()
         jarvis_state = self.inspector.jarvis_state()
@@ -106,7 +107,7 @@ class DashboardService:
             services=services,
             checks=checks,
             docker=docker,
-            backup=backup,
+            backups=backups,
             usage=usage,
             dispatcher_state=dispatcher_state,
             jarvis_state=jarvis_state,
@@ -118,6 +119,7 @@ class DashboardService:
             "checks": checks,
             "docker": docker,
             "backup": backup,
+            "backups": backups,
             "opencode_go": usage,
             "sections": sections,
             "problems": {"count": len(problems), "items": problems},
@@ -294,7 +296,7 @@ class DashboardService:
         services: dict[str, Any],
         checks: dict[str, Any],
         docker: dict[str, Any],
-        backup: dict[str, Any],
+        backups: dict[str, dict[str, Any]],
         usage: dict[str, Any],
         dispatcher_state: dict[str, Any],
         jarvis_state: dict[str, Any],
@@ -352,12 +354,20 @@ class DashboardService:
                         f"Контейнер {container['name']}: {_docker_state_ru('starting')}",
                     )
 
-        if backup.get("error"):
-            add("backup", "error", f"Бэкап: {backup['error']}")
-        elif backup.get("status") == "warning":
-            add("backup", "warning", f"Бэкап: последний дамп {backup.get('detail')}")
-        elif backup.get("status") == "error":
-            add("backup", "error", f"Бэкап: последний дамп {backup.get('detail')} (устарел)")
+        for key, label in (
+            ("postgresql", "PostgreSQL"),
+            ("youtrack", "YouTrack"),
+            ("whisperrig", "WhisperRig"),
+        ):
+            backup = backups.get(key)
+            if not isinstance(backup, dict):
+                continue
+            if backup.get("error"):
+                add("backup", "error", f"Бэкап {label}: {backup['error']}")
+            elif backup.get("status") == "warning":
+                add("backup", "warning", f"Бэкап {label}: последний дамп {backup.get('detail')}")
+            elif backup.get("status") == "error":
+                add("backup", "error", f"Бэкап {label}: последний дамп {backup.get('detail')} (устарел)")
 
         if usage.get("error"):
             add("opencode_go", "warning", f"Подписка OpenCode Go: {usage['error']}")
