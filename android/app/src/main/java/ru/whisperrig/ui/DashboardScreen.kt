@@ -760,7 +760,7 @@ private fun ProblemsCard(data: DashboardData) {
             )
             if (items.isNotEmpty()) {
                 Text(
-                    text = pluralStringResource(R.plurals.dashboard_problems_plural, items.size),
+                    text = pluralStringResource(R.plurals.dashboard_problems_plural, items.size, items.size),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
