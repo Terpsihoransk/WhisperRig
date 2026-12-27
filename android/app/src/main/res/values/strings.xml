@@ -1,5 +1,85 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">WhisperRig</string>
-    <string name="placeholder">Каркас приложения. Экраны появятся в следующих задачах.</string>
+    <string name="login_subtitle">Вход в панель управления сервером</string>
+    <string name="login_server_label">Адрес сервера</string>
+    <string name="login_username_label">Логин</string>
+    <string name="login_password_label">Пароль</string>
+    <string name="login_remember">Запомнить это устройство</string>
+    <string name="login_submit">Войти</string>
+    <string name="login_submitting">Входим…</string>
+    <string name="login_hint">После пяти неудачных попыток вход блокируется на 15 минут. Токен устройства хранится в Android Keystore.</string>
+    <string name="login_error_server_url_required">Укажите адрес сервера</string>
+    <string name="login_error_server_url_invalid">Некорректный адрес сервера. Нужен http:// или https://</string>
+    <string name="login_error_credentials_required">Введите логин и пароль</string>
+    <string name="login_error_network">Не удалось подключиться к серверу. Проверьте адрес и соединение.</string>
+    <string name="login_error_unknown">Не удалось выполнить вход</string>
+
+    <string name="dashboard_title">Дашборд</string>
+    <string name="dashboard_logout">Выйти</string>
+    <string name="dashboard_logging_out">Выходим…</string>
+    <string name="action_refresh">Обновить</string>
+    <string name="connection_online">Онлайн</string>
+    <string name="connection_connecting">Подключение…</string>
+    <string name="connection_reconnecting">Нет соединения</string>
+    <string name="dashboard_loading">Загрузка снимка сервера и статусов служб…</string>
+    <string name="dashboard_error_title">Не удалось получить снимок</string>
+    <string name="dashboard_error_network">Сервер не ответил. Проверьте соединение и попробуйте снова.</string>
+    <string name="dashboard_error_refresh">Не удалось обновить: %1$s</string>
+    <string name="dashboard_retry">Повторить</string>
+    <string name="dashboard_offline_banner">Связь прервана. Переподключаемся; последний снимок получен в %1$s.</string>
+    <string name="dashboard_offline_no_snapshot">Связь прервана. Переподключаемся к серверу…</string>
+    <string name="dashboard_snapshot_time">Снимок %1$s</string>
+    <string name="dashboard_shift_active">Смена идёт</string>
+    <string name="dashboard_shift_idle">Нет активных задач</string>
+    <string name="dashboard_active_job_details">%1$s · %2$s · с %3$s</string>
+    <string name="dashboard_active_job_simple">%1$s · %2$s</string>
+    <string name="dashboard_no_active_jobs">Диспетчер сейчас не запускает агентов</string>
+    <string name="dashboard_last_job">Последняя: %1$s · %2$s · %3$s</string>
+    <string name="dashboard_last_job_no_outcome">Последняя: %1$s · %2$s</string>
+    <string name="dashboard_server_metrics">Сервер</string>
+    <string name="dashboard_metric_cpu">Процессор</string>
+    <string name="dashboard_metric_memory">Память</string>
+    <string name="dashboard_metric_disk">Диск</string>
+    <string name="dashboard_metric_temperature">Температуры</string>
+    <string name="dashboard_metric_temperature_value">CPU %1$s · GPU %2$s · NVMe %3$s</string>
+    <string name="dashboard_metric_uptime">Uptime</string>
+    <string name="dashboard_metric_load">Нагрузка</string>
+    <string name="dashboard_metric_of">%1$s из %2$s</string>
+    <string name="dashboard_metric_not_available">—</string>
+    <string name="dashboard_metrics_errors">Ошибки метрик: %1$s</string>
+    <string name="dashboard_sections_title">Разделы</string>
+    <string name="section_server">Сервер</string>
+    <string name="section_docker">Docker</string>
+    <string name="section_dispatcher">Диспетчер</string>
+    <string name="section_youtrack">YouTrack</string>
+    <string name="section_opencode">OpenCode</string>
+    <string name="section_jarvis">Джарвис</string>
+    <string name="status_ok">Норма</string>
+    <string name="status_warning">Внимание</string>
+    <string name="status_error">Ошибка</string>
+    <string name="status_unknown">Нет данных</string>
+    <string name="dashboard_problems_title">Проблемы</string>
+    <string name="dashboard_problems_empty_title">Проблем нет</string>
+    <string name="dashboard_problems_empty_text">Службы, контейнеры, бэкап и подписка без замечаний.</string>
+    <string name="dashboard_problems_count">%1$d</string>
+    <string name="dashboard_problem_warning">Внимание</string>
+    <string name="dashboard_problem_error">Ошибка</string>
+    <string name="dashboard_section_empty">Нет данных раздела</string>
+
+    <string name="dashboard_reconnecting_badge">Переподключение</string>
+    <string name="dashboard_source_errors">Ошибки: %1$s</string>
+
+    <plurals name="dashboard_active_jobs">
+        <item quantity="one">задача в работе</item>
+        <item quantity="few">задачи в работе</item>
+        <item quantity="many">задач в работе</item>
+        <item quantity="other">задач в работе</item>
+    </plurals>
+    <plurals name="dashboard_problems_plural">
+        <item quantity="one">%1$d проблема</item>
+        <item quantity="few">%1$d проблемы</item>
+        <item quantity="many">%1$d проблем</item>
+        <item quantity="other">%1$d проблем</item>
+    </plurals>
 </resources>

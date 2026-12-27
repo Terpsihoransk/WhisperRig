@@ -1,0 +1,141 @@
+package ru.whisperrig.data
+
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Сервер живёт в UTC+7; время на экране показывается в его часовом поясе. */
+val SERVER_ZONE: ZoneOffset = ZoneOffset.ofHours(7)
+
+private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(SERVER_ZONE)
+private val SHORT_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(SERVER_ZONE)
+private val RU_LOCALE: Locale = Locale.forLanguageTag("ru-RU")
+
+private const val KIB = 1024.0
+private const val MIB = KIB * 1024.0
+private const val GIB = MIB * 1024.0
+
+private fun formatUnit(value: Double): String =
+    if (abs(value - value.roundToInt()) < 0.05) {
+        value.roundToInt().toString()
+    } else {
+        String.format(RU_LOCALE, "%.1f", value)
+    }
+
+fun formatBytes(bytes: Double?): String {
+    if (bytes == null) return "—"
+    return when {
+        bytes >= GIB -> "${formatUnit(bytes / GIB)} ГиБ"
+        bytes >= MIB -> "${formatUnit(bytes / MIB)} МиБ"
+        bytes >= KIB -> "${formatUnit(bytes / KIB)} КиБ"
+        else -> "${bytes.roundToInt()} Б"
+    }
+}
+
+fun formatPercent(value: Double?): String =
+    if (value == null) "—" else String.format(RU_LOCALE, "%.1f%%", value)
+
+fun formatNumber(value: Double?, digits: Int = 1): String =
+    if (value == null) "—" else String.format(RU_LOCALE, "%.${digits}f", value)
+
+fun formatTemperature(temperature: TemperatureDto?): String {
+    val celsius = temperature?.celsius ?: return "—"
+    return if (abs(celsius - celsius.roundToInt()) < 0.05) {
+        "${celsius.roundToInt()} °C"
+    } else {
+        String.format(RU_LOCALE, "%.1f °C", celsius)
+    }
+}
+
+fun formatUptime(seconds: Long?): String {
+    if (seconds == null) return "—"
+    val days = seconds / 86_400
+    val hours = (seconds % 86_400) / 3_600
+    val minutes = (seconds % 3_600) / 60
+    return when {
+        days > 0 -> "$days д $hours ч $minutes м"
+        hours > 0 -> "$hours ч $minutes м"
+        else -> "$minutes м"
+    }
+}
+
+fun formatServerTime(iso: String?): String {
+    if (iso.isNullOrBlank()) return "—"
+    return runCatching {
+        TIME_FORMAT.format(OffsetDateTime.parse(iso).toInstant())
+    }.getOrElse { "—" }
+}
+
+fun formatServerShortTime(iso: String?): String {
+    if (iso.isNullOrBlank()) return "—"
+    return runCatching {
+        SHORT_TIME_FORMAT.format(OffsetDateTime.parse(iso).toInstant())
+    }.getOrElse { "—" }
+}
+
+fun formatMillisTime(millis: Long?): String {
+    if (millis == null) return "—"
+    return TIME_FORMAT.format(Instant.ofEpochMilli(millis))
+}
+
+enum class TileStatus { OK, WARNING, ERROR, UNKNOWN }
+
+fun parseTileStatus(status: String?): TileStatus = when (status) {
+    "ok" -> TileStatus.OK
+    "warning" -> TileStatus.WARNING
+    "error" -> TileStatus.ERROR
+    else -> TileStatus.UNKNOWN
+}
+
+fun DashboardData.serverStatus(): TileStatus {
+    val servicesBroken = services.error != null ||
+        services.items.any { it.active != true || it.error != null }
+    val checksBroken = checks.items.any { !it.ok }
+    if (servicesBroken || checksBroken) return TileStatus.ERROR
+    val backup = backup
+    val usage = opencodeGo
+    if (backup?.error != null || backup?.status == "error") return TileStatus.ERROR
+    if (usage?.meters?.any { it.exhausted } == true) return TileStatus.ERROR
+    if (metrics.errors.isNotEmpty() || backup?.status == "warning" || usage?.error != null) {
+        return TileStatus.WARNING
+    }
+    return TileStatus.OK
+}
+
+fun DashboardData.problemsStatus(): TileStatus {
+    if (problems.items.any { it.severity == "error" }) return TileStatus.ERROR
+    if (problems.items.isNotEmpty()) return TileStatus.WARNING
+    return TileStatus.OK
+}
+
+fun DashboardData.serverSummary(): String {
+    val parts = buildList {
+        val memory = metrics.memory
+        if (memory != null) {
+            val total = memory.totalBytes
+            val used = memory.usedBytes
+            val usedText = if (used != null && total != null) {
+                val unit = when {
+                    total >= GIB -> GIB
+                    total >= MIB -> MIB
+                    total >= KIB -> KIB
+                    else -> 1.0
+                }
+                formatUnit(used / unit)
+            } else {
+                formatBytes(used)
+            }
+            add("память $usedText из ${formatBytes(total)}")
+        }
+        val cpuTemperature = metrics.temperatures?.cpu
+        if (cpuTemperature?.celsius != null) {
+            add("процессор ${formatTemperature(cpuTemperature)}")
+        }
+        add("uptime ${formatUptime(metrics.uptimeSeconds)}")
+    }
+    return parts.joinToString(", ")
+}

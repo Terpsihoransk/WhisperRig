@@ -1,0 +1,701 @@
+package ru.whisperrig.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import ru.whisperrig.R
+import ru.whisperrig.data.DashboardData
+import ru.whisperrig.data.JobDto
+import ru.whisperrig.data.TileStatus
+import ru.whisperrig.data.formatBytes
+import ru.whisperrig.data.formatMillisTime
+import ru.whisperrig.data.formatNumber
+import ru.whisperrig.data.formatPercent
+import ru.whisperrig.data.formatServerTime
+import ru.whisperrig.data.formatTemperature
+import ru.whisperrig.data.formatUptime
+import ru.whisperrig.data.parseTileStatus
+import ru.whisperrig.data.problemsStatus
+import ru.whisperrig.data.serverStatus
+import ru.whisperrig.data.serverSummary
+import ru.whisperrig.ui.theme.MonoTextStyle
+import ru.whisperrig.ui.theme.WhisperTheme
+
+@Composable
+fun DashboardScreen(
+    state: DashboardUiState,
+    username: String,
+    onStart: () -> Unit,
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    androidx.compose.runtime.LaunchedEffect(Unit) { onStart() }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding(),
+    ) {
+        DashboardTopBar(
+            username = username,
+            state = state,
+            onRefresh = onRefresh,
+            onLogout = onLogout,
+        )
+        val data = state.data
+        when {
+            data != null -> DashboardContent(data = data, state = state)
+            state.error != null -> DashboardErrorState(
+                error = state.error,
+                connection = state.connection,
+                refreshing = state.refreshing,
+                onRetry = onRefresh,
+            )
+            else -> DashboardLoadingState()
+        }
+    }
+}
+
+@Composable
+private fun DashboardTopBar(
+    username: String,
+    state: DashboardUiState,
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.dashboard_title),
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (username.isNotBlank()) {
+                Text(
+                    text = username,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        ConnectionBadge(state.connection)
+        IconButton(
+            onClick = onRefresh,
+            enabled = !state.refreshing && !state.loading,
+        ) {
+            if (state.refreshing) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = stringResource(R.string.action_refresh),
+                )
+            }
+        }
+        TextButton(
+            onClick = onLogout,
+            enabled = !state.loggingOut,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    if (state.loggingOut) R.string.dashboard_logging_out else R.string.dashboard_logout,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DashboardLoadingState() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(24.dp),
+        ) {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.dashboard_loading),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DashboardErrorState(
+    error: DashboardError,
+    connection: ConnectionState,
+    refreshing: Boolean,
+    onRetry: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.dashboard_error_title),
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = errorMessage(error),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (connection == ConnectionState.Reconnecting) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.dashboard_offline_no_snapshot),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = onRetry,
+                enabled = !refreshing,
+                shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                if (refreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(stringResource(R.string.dashboard_retry))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardContent(
+    data: DashboardData,
+    state: DashboardUiState,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (state.connection == ConnectionState.Reconnecting) {
+            item(key = "offline") {
+                OfflineBanner(generatedAt = data.generatedAt)
+            }
+        }
+        val error = state.error
+        if (error != null && state.connection != ConnectionState.Reconnecting) {
+            item(key = "warning") {
+                WarningBanner(error = error)
+            }
+        }
+        item(key = "shift") { ShiftCard(data = data) }
+        item(key = "server-metrics") { ServerMetricsCard(data = data) }
+        item(key = "sections") { SectionListCard(data = data) }
+        item(key = "problems") { ProblemsCard(data = data) }
+        item(key = "snapshot") {
+            Text(
+                text = stringResource(R.string.dashboard_snapshot_time, formatServerTime(data.generatedAt)),
+                style = MonoTextStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineBanner(generatedAt: String) {
+    val colors = WhisperTheme.statusColors
+    Surface(
+        color = colors.warnContainer,
+        contentColor = colors.warn,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                color = colors.warn,
+                contentColor = colors.warnContainer,
+                shape = RoundedCornerShape(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.dashboard_reconnecting_badge),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            Text(
+                text = stringResource(
+                    R.string.dashboard_offline_banner,
+                    formatServerTime(generatedAt),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WarningBanner(error: DashboardError) {
+    val colors = WhisperTheme.statusColors
+    Surface(
+        color = colors.errorContainer,
+        contentColor = colors.error,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = stringResource(R.string.dashboard_error_refresh, errorMessage(error)),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(12.dp),
+        )
+    }
+}
+
+@Composable
+private fun ShiftCard(data: DashboardData) {
+    val dispatcher = data.sections.dispatcher
+    val jobs = dispatcher.activeJobs
+    WhisperCard(
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Text(
+            text = stringResource(
+                if (jobs.isEmpty()) R.string.dashboard_shift_idle else R.string.dashboard_shift_active,
+            ),
+            style = MaterialTheme.typography.headlineMedium,
+        )
+        if (jobs.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = jobs.size.toString(),
+                    style = MaterialTheme.typography.displayLarge,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = pluralStringResource(R.plurals.dashboard_active_jobs, jobs.size),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            jobs.take(3).forEach { job ->
+                Text(
+                    text = activeJobLine(job),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(vertical = 2.dp),
+                )
+            }
+        } else {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.dashboard_no_active_jobs),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            val last = dispatcher.lastJob
+            if (last != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = lastJobLine(last),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun activeJobLine(job: JobDto): String {
+    val issue = job.issue?.takeIf { it.isNotBlank() } ?: "—"
+    val role = listOfNotNull(job.role, job.agent)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+        .ifBlank { "—" }
+    val startedAt = job.startedAt
+    return if (startedAt != null) {
+        stringResource(R.string.dashboard_active_job_details, issue, role, formatMillisTime(startedAt))
+    } else {
+        stringResource(R.string.dashboard_active_job_simple, issue, role)
+    }
+}
+
+@Composable
+private fun lastJobLine(job: JobDto): String {
+    val issue = job.issue?.takeIf { it.isNotBlank() } ?: "—"
+    val role = listOfNotNull(job.role, job.agent)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+        .ifBlank { "—" }
+    val outcome = job.outcome?.takeIf { it.isNotBlank() }
+    return if (outcome != null) {
+        stringResource(R.string.dashboard_last_job, issue, role, outcome)
+    } else {
+        stringResource(R.string.dashboard_last_job_no_outcome, issue, role)
+    }
+}
+
+@Composable
+private fun ServerMetricsCard(data: DashboardData) {
+    val metrics = data.metrics
+    val status = data.serverStatus()
+    WhisperCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.dashboard_server_metrics),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
+            StatusBadge(status)
+        }
+        Spacer(Modifier.height(8.dp))
+        MetricRow(
+            label = stringResource(R.string.dashboard_metric_cpu),
+            value = formatPercent(metrics.cpuPercent),
+        )
+        val memory = metrics.memory
+        MetricRow(
+            label = stringResource(R.string.dashboard_metric_memory),
+            value = if (memory != null) {
+                val amount = stringResource(
+                    R.string.dashboard_metric_of,
+                    formatBytes(memory.usedBytes),
+                    formatBytes(memory.totalBytes),
+                )
+                "$amount · ${formatPercent(memory.percent)}"
+            } else {
+                stringResource(R.string.dashboard_metric_not_available)
+            },
+        )
+        val disk = metrics.disk
+        MetricRow(
+            label = stringResource(R.string.dashboard_metric_disk),
+            value = if (disk != null) {
+                val amount = stringResource(
+                    R.string.dashboard_metric_of,
+                    formatBytes(disk.usedBytes),
+                    formatBytes(disk.totalBytes),
+                )
+                "$amount · ${formatPercent(disk.percent)}"
+            } else {
+                stringResource(R.string.dashboard_metric_not_available)
+            },
+        )
+        val temperatures = metrics.temperatures
+        MetricRow(
+            label = stringResource(R.string.dashboard_metric_temperature),
+            value = if (temperatures == null) {
+                stringResource(R.string.dashboard_metric_not_available)
+            } else {
+                stringResource(
+                    R.string.dashboard_metric_temperature_value,
+                    formatTemperature(temperatures.cpu),
+                    formatTemperature(temperatures.gpu),
+                    formatTemperature(temperatures.nvme),
+                )
+            },
+        )
+        MetricRow(
+            label = stringResource(R.string.dashboard_metric_uptime),
+            value = formatUptime(metrics.uptimeSeconds),
+        )
+        val loadAverage = metrics.loadAverage
+        MetricRow(
+            label = stringResource(R.string.dashboard_metric_load),
+            value = if (loadAverage != null && loadAverage.isNotEmpty()) {
+                loadAverage.joinToString(" / ") { formatNumber(it, 2) }
+            } else {
+                stringResource(R.string.dashboard_metric_not_available)
+            },
+        )
+        val errors = buildList {
+            addAll(metrics.errors)
+            data.services.error?.let { add(it) }
+            data.checks.error?.let { add(it) }
+            data.backup?.error?.let { add(it) }
+            data.opencodeGo?.error?.let { add(it) }
+        }.filter { it.isNotBlank() }
+        if (errors.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.dashboard_source_errors, errors.joinToString("; ")),
+                style = MaterialTheme.typography.bodySmall,
+                color = statusContentColor(status),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetricRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1.4f),
+        )
+    }
+}
+
+private data class DashboardSectionRow(
+    val title: String,
+    val status: TileStatus,
+    val summary: String,
+)
+
+@Composable
+private fun SectionListCard(data: DashboardData) {
+    val sections = data.sections
+    val rows = listOf(
+        DashboardSectionRow(
+            title = stringResource(R.string.section_server),
+            status = data.serverStatus(),
+            summary = data.serverSummary(),
+        ),
+        buildSectionRow(
+            title = stringResource(R.string.section_docker),
+            rawStatus = sections.docker.status,
+            rawSummary = sections.docker.summary,
+            rawError = sections.docker.error,
+        ),
+        buildSectionRow(
+            title = stringResource(R.string.section_dispatcher),
+            rawStatus = sections.dispatcher.status,
+            rawSummary = sections.dispatcher.summary,
+            rawError = sections.dispatcher.error,
+        ),
+        buildSectionRow(
+            title = stringResource(R.string.section_youtrack),
+            rawStatus = sections.youtrack.status,
+            rawSummary = sections.youtrack.summary,
+            rawError = sections.youtrack.error,
+        ),
+        buildSectionRow(
+            title = stringResource(R.string.section_opencode),
+            rawStatus = sections.opencode.status,
+            rawSummary = sections.opencode.summary,
+            rawError = sections.opencode.error,
+        ),
+        buildSectionRow(
+            title = stringResource(R.string.section_jarvis),
+            rawStatus = sections.jarvis.status,
+            rawSummary = sections.jarvis.summary,
+            rawError = sections.jarvis.error,
+        ),
+    )
+    WhisperCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+        rows.forEachIndexed { index, row ->
+            if (index > 0) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            SectionRow(row)
+        }
+    }
+}
+
+@Composable
+private fun buildSectionRow(
+    title: String,
+    rawStatus: String?,
+    rawSummary: String?,
+    rawError: String?,
+): DashboardSectionRow {
+    val summary = rawSummary?.takeIf { it.isNotBlank() }
+        ?: rawError?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.dashboard_section_empty)
+    return DashboardSectionRow(
+        title = title,
+        status = parseTileStatus(rawStatus),
+        summary = summary,
+    )
+}
+
+@Composable
+private fun SectionRow(row: DashboardSectionRow) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        StatusLamp(row.status)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = row.title,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (row.summary.isNotBlank()) {
+                Text(
+                    text = row.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        StatusBadge(row.status)
+    }
+}
+
+@Composable
+private fun ProblemsCard(data: DashboardData) {
+    val items = data.problems.items
+    val status = data.problemsStatus()
+    WhisperCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.dashboard_problems_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
+            if (items.isNotEmpty()) {
+                Text(
+                    text = pluralStringResource(R.plurals.dashboard_problems_plural, items.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            StatusBadge(status)
+        }
+        if (items.isEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.dashboard_problems_empty_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(R.string.dashboard_problems_empty_text),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Spacer(Modifier.height(8.dp))
+            items.forEach { problem ->
+                val severity = if (problem.severity == "error") TileStatus.ERROR else TileStatus.WARNING
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StatusLamp(status = severity, modifier = Modifier.padding(top = 5.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(
+                                if (severity == TileStatus.ERROR) R.string.dashboard_problem_error
+                                else R.string.dashboard_problem_warning,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = statusContentColor(severity),
+                        )
+                        Text(
+                            text = problem.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
