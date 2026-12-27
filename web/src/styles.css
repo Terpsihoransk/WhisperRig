@@ -704,9 +704,7 @@
 }
 
 /* --- формы и кнопки старых экранов --- */
-input:not([type='checkbox']):not([type='radio']),
-select,
-textarea {
+:where(input:not([type='checkbox']):not([type='radio']), select, textarea) {
   width: 100%;
   min-height: var(--control-h);
   padding: 0 var(--space-12);
@@ -756,7 +754,7 @@ label {
   color: var(--ink-2);
 }
 
-button:not(.btn):not(.rail-link):not(.bottom-nav__link) {
+:where(button:not(.btn):not(.rail-link):not(.bottom-nav__link)) {
   min-height: var(--control-h);
   padding: 0 var(--space-16);
   border: 1px solid var(--line-strong);
@@ -774,11 +772,11 @@ button:not(.btn):not(.rail-link):not(.bottom-nav__link) {
     color var(--dur-fast) var(--ease-out);
 }
 
-button:not(.btn):not(.rail-link):not(.bottom-nav__link):hover {
+:where(button:not(.btn):not(.rail-link):not(.bottom-nav__link)):hover {
   background: var(--panel-2);
 }
 
-button:not(.btn):not(.rail-link):not(.bottom-nav__link):disabled,
+:where(button:not(.btn):not(.rail-link):not(.bottom-nav__link)):disabled,
 button.btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;

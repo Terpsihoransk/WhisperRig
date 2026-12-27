@@ -640,7 +640,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const auditLines = audit.map((item) => JSON.stringify(item)).join('\n')
 
   return (
-    <div className="jr-root">
+    <main className="jr-root" id="main">
       <header className="jr-page-head">
         <div className="jr-page-head__text">
           <h1>Джарвис</h1>
@@ -1268,6 +1268,6 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
         </span>
         <span>секреты и токены не показываются</span>
       </footer>
-    </div>
+    </main>
   )
 }

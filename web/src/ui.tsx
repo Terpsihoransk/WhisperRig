@@ -10,7 +10,7 @@ export function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () =>
       type="button"
       className="btn btn--ghost theme-btn"
       onClick={onToggle}
-      aria-pressed={theme === 'light'}
+      aria-label={theme === 'light' ? 'Переключить на тёмную тему' : 'Переключить на светлую тему'}
     >
       <svg
         width="16"
@@ -163,17 +163,53 @@ export function ConfirmDialog({
 }) {
   const titleId = useId()
   const textId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const [word, setWord] = useState('')
 
   useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     cancelRef.current?.focus()
+    return () => {
+      if (previous?.isConnected) {
+        previous.focus()
+      }
+    }
   }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !busy) {
         onCancel()
+        return
+      }
+      if (event.key !== 'Tab') {
+        return
+      }
+      const dialog = dialogRef.current
+      if (!dialog) {
+        return
+      }
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      )
+      if (focusable.length === 0) {
+        event.preventDefault()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const active = document.activeElement
+      if (event.shiftKey) {
+        if (active === first || !dialog.contains(active)) {
+          event.preventDefault()
+          last.focus()
+        }
+      } else if (active === last || !dialog.contains(active)) {
+        event.preventDefault()
+        first.focus()
       }
     }
     document.addEventListener('keydown', onKeyDown)
@@ -193,6 +229,7 @@ export function ConfirmDialog({
       }}
     >
       <div
+        ref={dialogRef}
         className="dialog"
         role="dialog"
         aria-modal="true"

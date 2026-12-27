@@ -9,7 +9,6 @@ import {
   formatMsTime,
   formatNumber,
   formatPercent,
-  formatTime,
   formatUptime,
   problemTileStatus,
   serverTileStatus,
@@ -52,6 +51,19 @@ const TIME_FORMAT = new Intl.DateTimeFormat('ru-RU', {
   minute: '2-digit',
   hour12: false,
 })
+
+const SNAPSHOT_TIME_FORMAT = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Asia/Novosibirsk',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+})
+
+function formatSnapshotTime(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : SNAPSHOT_TIME_FORMAT.format(date)
+}
 
 const SECTION_LEDES: Record<'server' | 'docker' | 'dispatcher' | 'settings', string> = {
   server: 'Метрики сервера, службы и действия из белого списка. Опасные операции требуют подтверждения и пишутся в журнал.',
@@ -603,7 +615,7 @@ export function Dashboard({
   const [revokeDevice, setRevokeDevice] = useState<Device | null>(null)
   const clock = usePageClock()
   const currentSection = NAV_ITEMS.find((item) => item.id === page) ?? NAV_ITEMS[0]
-  const snapshotTime = dashboard ? formatTime(dashboard.generated_at) : null
+  const snapshotTime = dashboard ? formatSnapshotTime(dashboard.generated_at) : null
   const activeJobs = dashboard?.sections.dispatcher.active_jobs.length
   const userInitial = (me.user.username.trim()[0] ?? '?').toUpperCase()
   const deviceKind = me.device.kind === 'android' ? 'Android' : 'Веб'
@@ -711,11 +723,11 @@ export function Dashboard({
             <OpenCodePage onUnauthorized={onUnauthorized} />
           </div>
         ) : page === 'jarvis' ? (
-          <div className="shell-embed" id="main">
+          <div className="shell-embed">
             <JarvisPage onUnauthorized={onUnauthorized} />
           </div>
         ) : page === 'youtrack' ? (
-          <div className="shell-embed" id="main">
+          <div className="shell-embed">
             <YouTrackPage onUnauthorized={onUnauthorized} />
           </div>
         ) : (
