@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { ApiError, apiFetch } from './api'
 import { MAX_VOICE_SECONDS, base64ToBlob, recordingToWav } from './audio'
 import { sendJarvisVoice } from './voice'
@@ -147,6 +147,109 @@ function Switch({
   )
 }
 
+function JarvisModal({
+  titleId,
+  busy,
+  onClose,
+  children,
+}: {
+  titleId: string
+  busy: boolean
+  onClose: () => void
+  children: ReactNode
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const dialog = dialogRef.current
+    if (!dialog) {
+      return
+    }
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+      ),
+    )
+    if (focusable.length > 0) {
+      focusable[0].focus()
+    } else {
+      dialog.focus()
+    }
+    return () => {
+      if (previous?.isConnected) {
+        previous.focus()
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        if (!busy) {
+          event.preventDefault()
+          onClose()
+        }
+        return
+      }
+      if (event.key !== 'Tab') {
+        return
+      }
+      const dialog = dialogRef.current
+      if (!dialog) {
+        return
+      }
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      )
+      if (focusable.length === 0) {
+        event.preventDefault()
+        dialog.focus()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const active = document.activeElement
+      if (event.shiftKey) {
+        if (active === first || !dialog.contains(active)) {
+          event.preventDefault()
+          last.focus()
+        }
+      } else if (active === last || !dialog.contains(active)) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [busy, onClose])
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) {
+          onClose()
+        }
+      }}
+    >
+      <div
+        ref={dialogRef}
+        className="modal jr-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
 export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [status, setStatus] = useState<JarvisStatusResponse | null>(null)
   const [audit, setAudit] = useState<JarvisAuditItem[]>([])
@@ -251,6 +354,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const available = Boolean(status?.available)
   const jarvis = status?.jarvis ?? null
   const serviceActive = service?.active === true
+  const serviceKnown = typeof service?.active === 'boolean'
   const reminders = jarvis?.reminders.items ?? []
 
   function releaseRecorder() {
@@ -621,6 +725,9 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   }
 
   let lede = 'Состояние Джарвиса загружается.'
+  if (!status && error) {
+    lede = `Не удалось загрузить состояние Джарвиса: ${error}`
+  }
   if (status) {
     if (serviceActive && available && jarvis) {
       const alarmText = jarvis.alarm.enabled
@@ -632,8 +739,12 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       lede = `Служба ${SERVICE_UNIT} активна. ${alarmText}${lastFired}. Напоминаний и таймеров ${jarvis.reminders.count}, поход в OpenCode ${jarvis.settings.opencode_enabled ? 'включён' : 'выключен'}.`
     } else if (serviceActive) {
       lede = `Служба ${SERVICE_UNIT} активна, но управляющий API недоступен: ${status.error ?? 'нет ответа'}.`
-    } else {
+    } else if (serviceKnown) {
       lede = `Служба ${SERVICE_UNIT} остановлена${service?.state ? ` (${service.state})` : ''}. Запустите её, чтобы управлять напоминаниями, будильником и OpenCode.`
+    } else if (service) {
+      lede = `Не удалось определить состояние службы ${SERVICE_UNIT}${service.error ? `: ${service.error}` : ''}.`
+    } else {
+      lede = `Состояние службы ${SERVICE_UNIT} неизвестно.`
     }
   }
 
@@ -685,11 +796,9 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
 
       <div className="jr-cluster">
         <span
-          className={`jr-badge ${
-            serviceActive ? 'jr-badge--ok' : service ? 'jr-badge--off' : 'jr-badge--off'
-          }`}
+          className={`jr-badge ${serviceActive ? 'jr-badge--ok' : 'jr-badge--off'}`}
         >
-          {serviceActive ? 'Активна' : service ? 'Остановлена' : 'Нет данных'}
+          {serviceActive ? 'Активна' : serviceKnown ? 'Остановлена' : 'Нет данных'}
         </span>
         <span className="jr-meta">
           {SERVICE_UNIT}
@@ -715,7 +824,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
               Остановить
             </button>
           </>
-        ) : (
+        ) : serviceKnown ? (
           <button
             type="button"
             className="jr-btn jr-btn--primary"
@@ -724,7 +833,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           >
             Запустить службу
           </button>
-        )}
+        ) : null}
       </div>
 
       <div className="jr-grid-2">
@@ -765,7 +874,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                     <Switch
                       checked={jarvis.alarm.enabled}
                       onChange={toggleAlarm}
-                      label={jarvis.alarm.enabled ? 'Будильник включён' : 'Будильник выключен'}
+                      label="Будильник"
                       disabled={!available || busy}
                     />
                   </span>
@@ -801,11 +910,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                     <Switch
                       checked={jarvis.settings.opencode_enabled}
                       onChange={toggleOpenCode}
-                      label={
-                        jarvis.settings.opencode_enabled
-                          ? 'Поход в OpenCode включён'
-                          : 'Поход в OpenCode выключен'
-                      }
+                      label="Ходить в OpenCode"
                       disabled={!available || busy}
                     />
                   </span>
@@ -967,9 +1072,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                   <Switch
                     checked={synthesize}
                     onChange={() => setSynthesize((value) => !value)}
-                    label={
-                      synthesize ? 'Озвучивание ответа включено' : 'Озвучивание ответа выключено'
-                    }
+                    label="Озвучивать ответ"
                     disabled={!available || voiceState !== 'idle'}
                   />
                   <span>Озвучивать ответ</span>
@@ -1096,14 +1199,12 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       </section>
 
       {reminderDialog && (
-        <div className="modal-backdrop" role="presentation">
-          <form
-            className="modal jr-modal"
-            onSubmit={submitReminder}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="jr-reminder-title"
-          >
+        <JarvisModal
+          titleId="jr-reminder-title"
+          busy={busy}
+          onClose={() => setReminderDialog(null)}
+        >
+          <form onSubmit={submitReminder}>
             <h2 id="jr-reminder-title">
               {reminderDialog.mode === 'create' ? 'Создать напоминание' : 'Изменить напоминание'}
             </h2>
@@ -1175,17 +1276,15 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
               </button>
             </div>
           </form>
-        </div>
+        </JarvisModal>
       )}
 
       {deleteTarget && (
-        <div className="modal-backdrop" role="presentation">
-          <div
-            className="modal jr-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="jr-delete-title"
-          >
+        <JarvisModal
+          titleId="jr-delete-title"
+          busy={busy}
+          onClose={() => setDeleteTarget(null)}
+        >
             <h2 id="jr-delete-title">Удалить напоминание?</h2>
             <p>
               «{deleteTarget.text || kindLabel(deleteTarget.kind)}» на {formatDue(deleteTarget.due)}{' '}
@@ -1209,18 +1308,15 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                 {busy ? 'Удаляем…' : 'Удалить'}
               </button>
             </div>
-          </div>
-        </div>
+        </JarvisModal>
       )}
 
       {serviceDialog && (
-        <div className="modal-backdrop" role="presentation">
-          <div
-            className="modal jr-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="jr-service-dialog-title"
-          >
+        <JarvisModal
+          titleId="jr-service-dialog-title"
+          busy={busy}
+          onClose={() => setServiceDialog(null)}
+        >
             <h2 id="jr-service-dialog-title">{serviceDialog.label}</h2>
             <p>{serviceDialog.description}</p>
             <div className="modal-actions">
@@ -1241,18 +1337,15 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                 {busy ? 'Запрос…' : 'Продолжить'}
               </button>
             </div>
-          </div>
-        </div>
+        </JarvisModal>
       )}
 
       {pending && (
-        <div className="modal-backdrop" role="presentation">
-          <div
-            className="modal jr-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="jr-confirm-title"
-          >
+        <JarvisModal
+          titleId="jr-confirm-title"
+          busy={busy}
+          onClose={() => setPending(null)}
+        >
             <h2 id="jr-confirm-title">Подтверждение: {pending.label}</h2>
             <p className="muted small">
               {SERVICE_UNIT} · подтверждение действует до {formatAuditTime(pending.expires_at)}
@@ -1275,8 +1368,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                 {busy ? 'Выполняем…' : 'Подтвердить'}
               </button>
             </div>
-          </div>
-        </div>
+        </JarvisModal>
       )}
 
       <footer className="jr-foot">
