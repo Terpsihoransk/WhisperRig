@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -35,6 +36,9 @@ SERVICE_ACTION_LABELS = {
 }
 MAX_LOG_LINES = 1000
 REBOOT_DELAY_SECONDS = 12
+# Диспетчер при остановке ждёт завершения активного job (TimeoutStopSec=3700).
+SERVICE_STOP_TIMEOUT_SECONDS = 600
+SERVICE_ACTION_TIMEOUT_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -93,8 +97,24 @@ class ServiceControl:
                 "restart",
                 f"{unit}.service",
             ]
+        timeout = SERVICE_STOP_TIMEOUT_SECONDS if action == "stop" else SERVICE_ACTION_TIMEOUT_SECONDS
         try:
-            result = self._run(args, timeout=30)
+            result = self._run(args, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if action == "stop":
+                logger.warning("Остановка %s продолжается после %s с", unit, timeout)
+                return ControlResult(
+                    True,
+                    f"Остановка продолжается: {CONTROL_UNITS[unit]}. "
+                    "Если выполняется задача, дождитесь её завершения",
+                    {"unit": unit, "service_action": action, "in_progress": True},
+                )
+            logger.warning("Действие %s над %s: TimeoutExpired", action, unit)
+            return ControlResult(
+                False,
+                "Не удалось выполнить команду systemctl",
+                {"unit": unit, "service_action": action},
+            )
         except Exception as exc:  # noqa: BLE001 - systemctl может отсутствовать
             logger.warning("Действие %s над %s: %s", action, unit, type(exc).__name__)
             return ControlResult(

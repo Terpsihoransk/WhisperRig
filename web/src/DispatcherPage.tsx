@@ -311,10 +311,14 @@ export function DispatcherPage({
   function openAction(action: string, label: string) {
     setActionError('')
     setActionResult(null)
+    const stopNote =
+      action === 'service.stop'
+        ? ' Если сейчас выполняется задача, диспетчер дождётся её завершения — остановка может занять до 60 минут.'
+        : ''
     setDialog({
       action,
       label,
-      description: `${label} службу «Диспетчер YouTrack» (${SERVICE_UNIT}.service)? Действие входит в белый список и попадёт в журнал действий.`,
+      description: `${label} службу «Диспетчер YouTrack» (${SERVICE_UNIT}.service)? Действие входит в белый список и попадёт в журнал действий.${stopNote}`,
     })
   }
 
@@ -362,6 +366,7 @@ export function DispatcherPage({
     }
   }
 
+  const stoppingDispatcher = pending?.action === 'service.stop' && pending.unit === SERVICE_UNIT
   const service = status?.service
   const dispatcherErrors = status?.dispatcher_errors
   const activeJobs = status?.active_jobs ?? []
@@ -857,9 +862,17 @@ export function DispatcherPage({
         <ConfirmDialog
           title={`Подтверждение: ${pending.label}`}
           text={`${SERVICE_UNIT} · подтверждение действует до ${formatTime(pending.expires_at)}`}
-          context={<span>Действие входит в белый список и записывается в журнал.</span>}
+          context={
+            <span>
+              {busy && stoppingDispatcher
+                ? 'Диспетчер останавливается: если сейчас выполняется задача, он дождётся её завершения (до 60 минут).'
+                : 'Действие входит в белый список и записывается в журнал.'}
+            </span>
+          }
           className="dialog--compact"
-          confirmLabel={busy ? 'Выполняем…' : 'Подтвердить'}
+          confirmLabel={
+            busy ? (stoppingDispatcher ? 'Останавливается…' : 'Выполняем…') : 'Подтвердить'
+          }
           busy={busy}
           onCancel={() => setPending(null)}
           onConfirm={() => {

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.whisperrig.R
 import ru.whisperrig.data.ConfirmationDto
+import ru.whisperrig.data.DISPATCHER_UNIT
 import ru.whisperrig.data.formatServerTime
 import ru.whisperrig.ui.theme.MonoTextStyle
 import ru.whisperrig.ui.theme.WhisperTheme
@@ -273,6 +274,8 @@ fun ActionFlowDialogs(
         )
     }
     if (pending != null) {
+        val stoppingDispatcher =
+            actionBusy && pending.action == "service.stop" && pending.unit == DISPATCHER_UNIT
         AlertDialog(
             onDismissRequest = { if (!actionBusy) onDismissPending() },
             title = {
@@ -302,6 +305,13 @@ fun ActionFlowDialogs(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (stoppingDispatcher) {
+                        Text(
+                            text = stringResource(R.string.action_dispatcher_stopping),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     if (pending.requiresWord) {
                         OutlinedTextField(
                             value = word,
@@ -329,7 +339,11 @@ fun ActionFlowDialogs(
                 ) {
                     Text(
                         stringResource(
-                            if (actionBusy) R.string.common_confirming else R.string.common_confirm,
+                            when {
+                                !actionBusy -> R.string.common_confirm
+                                stoppingDispatcher -> R.string.action_dispatcher_stopping_button
+                                else -> R.string.common_confirming
+                            },
                         ),
                     )
                 }

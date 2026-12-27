@@ -210,7 +210,11 @@ private fun DispatcherServiceCard(
     val stopLabel = stringResource(R.string.dispatcher_action_stop)
     val restartLabel = stringResource(R.string.dispatcher_action_restart)
     val startDescription = stringResource(R.string.dispatcher_action_description, startLabel, DISPATCHER_UNIT)
-    val stopDescription = stringResource(R.string.dispatcher_action_description, stopLabel, DISPATCHER_UNIT)
+    val stopDescription = stringResource(
+        R.string.dispatcher_action_stop_description,
+        stopLabel,
+        DISPATCHER_UNIT,
+    )
     val restartDescription = stringResource(R.string.dispatcher_action_description, restartLabel, DISPATCHER_UNIT)
     SectionCard {
         Column {

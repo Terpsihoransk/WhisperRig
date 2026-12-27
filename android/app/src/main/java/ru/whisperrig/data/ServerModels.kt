@@ -43,6 +43,9 @@ data class ServerCatalogDto(
     @SerialName("ttl_seconds") val ttlSeconds: Double = 0.0,
 )
 
+// Остановка диспетчера может ждать завершения job до 10 минут (TimeoutStopSec=3700).
+const val ACTION_CONFIRM_TIMEOUT_MS = 620_000L
+
 @Serializable
 data class ConfirmationDto(
     @SerialName("confirmation_id") val confirmationId: String = "",
