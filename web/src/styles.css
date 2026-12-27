@@ -1072,3 +1072,256 @@ button.small-button.btn {
     padding: var(--space-16);
   }
 }
+
+/* --- WR-27: приборные блоки в разделах «Сервер» и «Docker» --- */
+.grid-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 0.55fr);
+  gap: var(--space-16);
+  align-items: start;
+  min-width: 0;
+}
+
+.side-stack {
+  display: grid;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.gauges {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+.gauge-card {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-8);
+  padding: var(--space-20) var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  min-width: 0;
+}
+
+.gauge-card svg {
+  width: 100%;
+  max-width: 220px;
+  height: auto;
+}
+
+.gauge-card figcaption {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  text-align: center;
+}
+
+.gauge-svg .g-track {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 10;
+  stroke-linecap: round;
+}
+
+.gauge-svg .g-value {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 10;
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--dur-med) var(--ease-out);
+}
+
+.gauge-card--warn .g-value {
+  stroke: var(--warn);
+}
+
+.gauge-card--error .g-value {
+  stroke: var(--error);
+}
+
+.gauge-card--off .g-value {
+  stroke: var(--off);
+}
+
+.gauge-card--warn .g-hub {
+  fill: var(--warn);
+}
+
+.gauge-card--error .g-hub {
+  fill: var(--error);
+}
+
+.gauge-card--off .g-hub {
+  fill: var(--off);
+}
+
+.gauge-svg .g-tick {
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+
+.gauge-svg .g-needle {
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.gauge-svg .g-hub {
+  fill: var(--accent);
+}
+
+.gauge-svg .g-num {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  fill: var(--ink);
+}
+
+.gauge-svg .g-unit {
+  font-family: var(--font-body);
+  font-size: 12px;
+  fill: var(--ink-3);
+}
+
+.gauge-title {
+  display: block;
+  font-family: var(--font-display);
+  font-size: var(--text-16);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.gauge-cap {
+  display: block;
+  font-size: var(--text-12);
+  color: var(--ink-3);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.metric-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-12);
+}
+
+.metric-cell {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-12);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-sm);
+  background: var(--bg-2);
+  min-width: 0;
+}
+
+.metric-cell__value {
+  font-family: var(--font-display);
+  font-size: var(--text-18);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.metric-cell__label {
+  font-size: var(--text-12);
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+
+.svc-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.svc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+  min-height: 56px;
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--line-soft);
+  min-width: 0;
+}
+
+.svc-row:last-child {
+  border-bottom: 0;
+}
+
+.svc-row--active {
+  border-left: 2px solid var(--accent);
+  padding-left: var(--space-12);
+}
+
+.svc-row__id {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.svc-name {
+  font-size: var(--text-14);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.svc-desc {
+  display: block;
+  font-size: var(--text-12);
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+
+.svc-row__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-left: auto;
+  min-width: 0;
+}
+
+.svc-row__controls .btn {
+  min-height: var(--control-h);
+  padding: 0 var(--space-12);
+}
+
+@media (max-width: 980px) {
+  .grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .gauges {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gauge-card svg {
+    max-width: 240px;
+  }
+
+  .metric-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .svc-row__controls {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 460px) {
+  .metric-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

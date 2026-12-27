@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiFetch } from './api'
-import { ConfirmDialog } from './ui'
+import { ConfirmDialog, ErrorState, LoadingState } from './ui'
 import {
+  backupItems,
   formatBytes,
   formatNumber,
   formatPercent,
   formatTime,
   formatUptime,
+  serviceStateText,
 } from './dashboard'
 import type { DashboardData } from './dashboard'
 import type {
@@ -18,9 +20,16 @@ import type {
   ServerCatalog,
 } from './server'
 
-const TEMPERATURE_KEYS = ['cpu', 'gpu', 'nvme'] as const
 const LOG_LINE_OPTIONS = [100, 200, 500] as const
 const DEFAULT_LOG_UNIT = 'youtrack-dispatcher'
+
+const SERVICE_ACTION_VERBS: Record<string, string> = {
+  'service.start': 'Запустить',
+  'service.stop': 'Остановить',
+  'service.restart': 'Перезапустить',
+}
+
+type GaugeTone = 'ok' | 'warn' | 'error' | 'off'
 
 type DialogState = {
   action: string
@@ -90,13 +99,6 @@ function unitName(catalog: ServerCatalog | null, unit: string | null): string {
   return catalog?.units.find((item) => item.unit === unit)?.label ?? unit
 }
 
-function serviceTone(state: string | null | undefined, error: string | null | undefined): string {
-  if (error || !state) {
-    return 'error'
-  }
-  return state === 'active' ? 'ok' : 'error'
-}
-
 function auditResultText(item: AuditItem): string {
   if (item.event === 'action_executed') {
     return item.result === 'success' ? 'успешно' : 'ошибка'
@@ -129,72 +131,276 @@ function auditTitle(item: AuditItem, catalog: ServerCatalog | null): string {
   return `${base}: ${actionName(catalog, item.action)}${target ? ` · ${target}` : ''}`
 }
 
-function Metrics({ data }: { data: DashboardData }) {
-  const metrics = data.metrics
-  const temperatures = TEMPERATURE_KEYS.map((key) => ({ key, ...metrics.temperatures[key] }))
+function sectionTone(status: string | null | undefined, hasError = false): GaugeTone {
+  if (hasError || status === 'error') {
+    return 'error'
+  }
+  if (status === 'warning') {
+    return 'warn'
+  }
+  if (status === 'ok') {
+    return 'ok'
+  }
+  return 'off'
+}
+
+function statusWord(tone: GaugeTone): string {
+  switch (tone) {
+    case 'ok':
+      return 'Норма'
+    case 'warn':
+      return 'Внимание'
+    case 'error':
+      return 'Ошибка'
+    default:
+      return 'Нет данных'
+  }
+}
+
+function metricTone(value: number | null, warn: number, error: number): GaugeTone {
+  if (value === null) {
+    return 'off'
+  }
+  if (value >= error) {
+    return 'error'
+  }
+  if (value >= warn) {
+    return 'warn'
+  }
+  return 'ok'
+}
+
+function splitBytes(bytes: number): { value: string; unit: string } {
+  if (bytes >= 1024 ** 3) {
+    return {
+      value: new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(bytes / 1024 ** 3),
+      unit: 'ГиБ',
+    }
+  }
+  if (bytes >= 1024 ** 2) {
+    return {
+      value: new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(bytes / 1024 ** 2),
+      unit: 'МиБ',
+    }
+  }
+  return {
+    value: new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(bytes / 1024),
+    unit: 'КиБ',
+  }
+}
+
+function formatCelsius(value: number | null): string {
+  return value === null ? '—' : `${value.toFixed(0)} °C`
+}
+
+function Gauge({
+  title,
+  value,
+  unit,
+  caption,
+  percent,
+  tone,
+  ariaLabel,
+}: {
+  title: string
+  value: string
+  unit: string
+  caption: string
+  percent: number | null
+  tone: GaugeTone
+  ariaLabel: string
+}) {
+  const clamped = percent === null ? 0 : Math.max(0, Math.min(100, percent))
+  const angle = (150 + (clamped / 100) * 240) * (Math.PI / 180)
+  const needleX = 110 + 62 * Math.cos(angle)
+  const needleY = 100 + 62 * Math.sin(angle)
+  const arc = 'M42.5 139 A78 78 0 1 1 177.5 139'
+
   return (
-    <div className="metrics-grid">
-      <Metric label="Uptime" value={formatUptime(metrics.uptime_seconds)} />
-      <Metric label="CPU" value={formatPercent(metrics.cpu_percent)} />
-      <Metric
-        label="Load average"
-        value={metrics.load_average ? metrics.load_average.map((v) => v.toFixed(2)).join(' ') : '—'}
-      />
-      <Metric
-        label="Частота"
-        value={metrics.cpu_freq_ghz === null ? '—' : `${metrics.cpu_freq_ghz.toFixed(2)} GHz`}
-      />
-      <Metric label="GPU" value={metrics.gpu_busy_percent === null ? '—' : `${metrics.gpu_busy_percent}%`} />
-      <Metric
-        label="Память"
-        value={
-          metrics.memory
-            ? `${formatBytes(metrics.memory.used_bytes)} / ${formatBytes(metrics.memory.total_bytes)} (${formatPercent(metrics.memory.percent)})`
-            : '—'
-        }
-      />
-      <Metric
-        label="Swap"
-        value={
-          metrics.swap
-            ? `${formatBytes(metrics.swap.used_bytes)} / ${formatBytes(metrics.swap.total_bytes)} (${formatPercent(metrics.swap.percent)})`
-            : '—'
-        }
-      />
-      <Metric
-        label={`Диск ${metrics.disk?.mount ?? '/'}`}
-        value={
-          metrics.disk
-            ? `${formatPercent(metrics.disk.percent)} · свободно ${formatBytes(metrics.disk.free_bytes)}`
-            : '—'
-        }
-      />
-      {temperatures.map((item) => (
-        <Metric
-          key={item.key}
-          label={item.label}
-          value={item.celsius === null ? '—' : `${item.celsius.toFixed(1)}°C`}
+    <figure className={`gauge-card gauge-card--${tone}`} role="img" aria-label={ariaLabel}>
+      <svg className="gauge-svg" viewBox="0 0 220 160" aria-hidden="true">
+        <path className="g-track" d={arc} />
+        {clamped > 0 && (
+          <path
+            className="g-value"
+            d={arc}
+            pathLength={100}
+            strokeDasharray={`${clamped} 100`}
+          />
+        )}
+        <path
+          className="g-tick"
+          d="M35.5 143 L28.6 147 M35.5 57 L28.6 53 M110 14 L110 6 M184.5 57 L191.4 53 M184.5 143 L191.4 147"
         />
-      ))}
-      {metrics.network.map((item) => (
-        <Metric
-          key={item.interface}
-          label={`Сеть ${item.interface}`}
-          value={`↓ ${formatNumber(item.rx_kib_per_s)} KiB/s · ↑ ${formatNumber(item.tx_kib_per_s)} KiB/s`}
-        />
-      ))}
-      {metrics.errors.length > 0 && <p className="tile-error">Нет части метрик: {metrics.errors.join('; ')}</p>}
+        <line className="g-needle" x1="110" y1="100" x2={needleX} y2={needleY} />
+        <circle className="g-hub" cx="110" cy="100" r="5" />
+        <text className="g-num" x="110" y="128" textAnchor="middle">
+          {value}
+        </text>
+        <text className="g-unit" x="110" y="144" textAnchor="middle">
+          {unit}
+        </text>
+      </svg>
+      <figcaption>
+        <span className="gauge-title">{title}</span>
+        <span className="gauge-cap">{caption}</span>
+        <span className={`badge badge--${tone}`}>{statusWord(tone)}</span>
+      </figcaption>
+    </figure>
+  )
+}
+
+function MetricCell({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="metric-cell">
+      <span className="metric-cell__value">{value}</span>
+      <span className="metric-cell__label">{label}</span>
     </div>
   )
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function ServerGauges({ data }: { data: DashboardData }) {
+  const { metrics } = data
+  const memory = metrics.memory
+  const disk = metrics.disk
+  const swap = metrics.swap
+  const cpuTemp = metrics.temperatures.cpu.celsius
+  const gpuTemp = metrics.temperatures.gpu.celsius
+  const nvmeTemp = metrics.temperatures.nvme.celsius
+
+  const memoryTone = metricTone(memory?.percent ?? null, 80, 90)
+  const diskTone = metricTone(disk?.percent ?? null, 80, 90)
+  const cpuTone = metricTone(cpuTemp, 70, 85)
+
+  const memoryUsed = memory ? splitBytes(memory.used_bytes) : null
+  const memoryTotal = memory ? splitBytes(memory.total_bytes) : null
+  const memoryCaption = memory
+    ? `свободно ${formatBytes(Math.max(0, memory.total_bytes - memory.used_bytes))} · подкачка ${
+        swap ? `${formatBytes(swap.used_bytes)} из ${formatBytes(swap.total_bytes)}` : '—'
+      }`
+    : 'Метрика памяти недоступна'
+
+  const diskUsed = disk ? splitBytes(disk.used_bytes) : null
+  const diskTotal = disk ? splitBytes(disk.total_bytes) : null
+  const diskCaption = disk
+    ? `свободно ${formatBytes(disk.free_bytes)} · занято ${formatPercent(disk.percent)}`
+    : 'Метрика диска недоступна'
+
+  const cpuCaption =
+    cpuTemp === null
+      ? 'Датчик температуры недоступен'
+      : `видеокарта ${formatCelsius(gpuTemp)} · NVMe ${formatCelsius(nvmeTemp)}`
+
+  const load = metrics.load_average
+    ? metrics.load_average.map((item) => item.toFixed(2)).join(' / ')
+    : '—'
+
   return (
-    <div className="metric">
-      <span className="metric-label">{label}</span>
-      <span className="metric-value">{value}</span>
-    </div>
+    <>
+      <section aria-labelledby="server-gauges-title">
+        <div className="section-head">
+          <h2 id="server-gauges-title">Приборы</h2>
+          <p>Живые значения из дашборда · шкалы 0–100% и 0–100 °C, время UTC+7</p>
+        </div>
+        <div className="gauges">
+          <Gauge
+            title="Память"
+            value={memoryUsed?.value ?? '—'}
+            unit={memoryUsed && memoryTotal ? `${memoryUsed.unit} из ${memoryTotal.value} ${memoryTotal.unit}` : 'нет данных'}
+            caption={memoryCaption}
+            percent={memory?.percent ?? null}
+            tone={memoryTone}
+            ariaLabel={
+              memory
+                ? `Память: ${statusWord(memoryTone)}, занято ${formatBytes(memory.used_bytes)} из ${formatBytes(memory.total_bytes)}, ${formatPercent(memory.percent)}; ${memoryCaption}`
+                : 'Память: нет данных'
+            }
+          />
+          <Gauge
+            title={`Диск ${disk?.mount ?? ''}`.trim()}
+            value={diskUsed?.value ?? '—'}
+            unit={diskUsed && diskTotal ? `${diskUsed.unit} из ${diskTotal.value} ${diskTotal.unit}` : 'нет данных'}
+            caption={diskCaption}
+            percent={disk?.percent ?? null}
+            tone={diskTone}
+            ariaLabel={
+              disk
+                ? `Диск ${disk.mount}: ${statusWord(diskTone)}, занято ${formatBytes(disk.used_bytes)} из ${formatBytes(disk.total_bytes)}, ${formatPercent(disk.percent)}; ${diskCaption}`
+                : 'Диск: нет данных'
+            }
+          />
+          <Gauge
+            title="Температура CPU"
+            value={cpuTemp === null ? '—' : formatNumber(cpuTemp, 0)}
+            unit="°C · шкала 0–100"
+            caption={cpuCaption}
+            percent={cpuTemp}
+            tone={cpuTone}
+            ariaLabel={
+              cpuTemp === null
+                ? 'Температура CPU: нет данных'
+                : `Температура CPU: ${statusWord(cpuTone)}, ${formatNumber(cpuTemp, 1)} °C; видеокарта ${formatCelsius(gpuTemp)}, NVMe ${formatCelsius(nvmeTemp)}`
+            }
+          />
+        </div>
+      </section>
+
+      <section className="metric-strip" aria-label="Текущие показатели сервера">
+        <MetricCell value={load} label="нагрузка за 1, 5 и 15 мин" />
+        <MetricCell
+          value={metrics.gpu_busy_percent === null ? '—' : `${metrics.gpu_busy_percent}%`}
+          label={`загрузка GPU${gpuTemp === null ? '' : `, ${formatCelsius(gpuTemp)}`}`}
+        />
+        <MetricCell
+          value={swap ? `${formatBytes(swap.used_bytes)} из ${formatBytes(swap.total_bytes)}` : '—'}
+          label="подкачка"
+        />
+        <MetricCell value={formatUptime(metrics.uptime_seconds)} label="uptime сервера" />
+        <MetricCell
+          value={metrics.cpu_freq_ghz === null ? '—' : `${metrics.cpu_freq_ghz.toFixed(2)} GHz`}
+          label="частота CPU"
+        />
+        {metrics.network.map((item) => (
+          <MetricCell
+            key={item.interface}
+            value={`↓ ${formatNumber(item.rx_kib_per_s)} · ↑ ${formatNumber(item.tx_kib_per_s)} KiB/s`}
+            label={`сеть ${item.interface}`}
+          />
+        ))}
+      </section>
+      {metrics.errors.length > 0 && (
+        <p className="tile-error" role="alert">
+          Нет части метрик: {metrics.errors.join('; ')}
+        </p>
+      )}
+    </>
   )
+}
+
+function serviceBadge(
+  status: DashboardData['services']['items'][number] | undefined,
+): { tone: GaugeTone; label: string; desc: string } {
+  if (!status) {
+    return { tone: 'off', label: 'Нет данных', desc: 'нет данных' }
+  }
+  const stateText = serviceStateText(status.state)
+  const desc = status.error ? `${stateText} · ${status.error}` : stateText
+  if (status.error) {
+    return { tone: 'error', label: 'Ошибка', desc }
+  }
+  if (status.state === 'active') {
+    return { tone: 'ok', label: 'Активна', desc }
+  }
+  if (status.state === 'activating' || status.state === 'reloading') {
+    return { tone: 'warn', label: 'Запускается', desc }
+  }
+  if (status.state === 'deactivating') {
+    return { tone: 'warn', label: 'Останавливается', desc }
+  }
+  if (status.state === 'inactive' || status.state === 'dead') {
+    return { tone: 'off', label: 'Остановлена', desc }
+  }
+  return { tone: 'error', label: 'Ошибка', desc }
 }
 
 export function ServerPage({
@@ -273,6 +479,16 @@ export function ServerPage({
     setDialog({ action, label, unit, description })
   }
 
+  function requestServiceAction(action: string, unit: string, unitLabel: string) {
+    const verb = SERVICE_ACTION_VERBS[action] ?? action
+    openAction(
+      action,
+      `${verb} службу`,
+      unit,
+      `${verb} службу «${unitLabel}» (${unit}.service)? Действие входит в белый список, требует подтверждения и записывается в журнал.`,
+    )
+  }
+
   async function requestConfirmation() {
     if (!dialog) {
       return
@@ -331,139 +547,306 @@ export function ServerPage({
     }
   }
 
-  const serviceStates = new Map(
-    dashboard?.services.items.map((item) => [item.unit, item]) ?? [],
-  )
+  const serviceStates = new Map(dashboard?.services.items.map((item) => [item.unit, item]) ?? [])
+  const serviceRows: Array<{ unit: string; label: string; allowed: boolean }> = []
+  const seenUnits = new Set<string>()
+  for (const unit of catalog?.units ?? []) {
+    serviceRows.push({ unit: unit.unit, label: unit.label, allowed: true })
+    seenUnits.add(unit.unit)
+  }
+  for (const item of dashboard?.services.items ?? []) {
+    if (!seenUnits.has(item.unit)) {
+      serviceRows.push({ unit: item.unit, label: item.label, allowed: false })
+      seenUnits.add(item.unit)
+    }
+  }
+  const activeServices = (dashboard?.services.items ?? []).filter((item) => item.active === true).length
+  const totalServices = dashboard?.services.items.length ?? 0
   const auditByUnit = catalog?.log_units ?? []
+
   return (
     <div className="server-page">
       {actionError && (
-        <p className="banner banner-error" role="alert">
-          {actionError}
+        <p className="banner banner--error" role="alert">
+          <span className="banner__text">{actionError}</span>
         </p>
       )}
       {actionResult && (
         <p
-          className={actionResult.ok ? 'banner banner-ok' : 'banner banner-error'}
+          className={actionResult.ok ? 'banner banner--ok' : 'banner banner--error'}
           role="status"
         >
-          {actionResult.message}
+          <span className="banner__text">{actionResult.message}</span>
         </p>
       )}
 
-      <section className="card server-card">
-        <header className="tile-header">
-          <h2>Метрики сервера</h2>
-          {dashboard && <span className="muted small">Данные: {formatTime(dashboard.generated_at)}</span>}
-        </header>
-        {dashboardError && (
-          <p className="tile-error" role="alert">
-            {dashboardError}
-          </p>
-        )}
-        {dashboard ? (
-          <Metrics data={dashboard} />
-        ) : (
-          <p className="muted">{dashboardLoading ? 'Загрузка метрик…' : 'Нет данных метрик.'}</p>
-        )}
-      </section>
-
-      <section className="card server-card">
-        <header className="tile-header">
-          <h2>Сервисы и действия</h2>
-          <span className="muted small">Только белый список</span>
-        </header>
-        {catalogError && (
-          <p className="tile-error" role="alert">
-            {catalogError}
-          </p>
-        )}
-        {!catalog ? (
-          <p className="muted">Загрузка списка действий…</p>
-        ) : (
+      <div className="cluster">
+        <button
+          type="button"
+          className="btn"
+          onClick={onRefresh}
+          disabled={dashboardLoading || busy}
+        >
+          {dashboardLoading ? 'Обновляем…' : 'Обновить'}
+        </button>
+        {catalog && (
           <>
-            <ul className="service-actions-list">
-              {catalog.units.map((unit) => {
-                const status = serviceStates.get(unit.unit)
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() =>
+                openAction(
+                  catalog.cleanup.action,
+                  'Убрать мусор?',
+                  null,
+                  'Уборка пройдёт только по белому списку: временные каталоги, кэши пакетов и неиспользуемые образы Docker. Файлы проектов и базы данных не затрагиваются.',
+                )
+              }
+            >
+              {catalog.cleanup.label}
+            </button>
+            <button
+              type="button"
+              className="btn btn--danger"
+              disabled={busy}
+              onClick={() =>
+                openAction(
+                  catalog.reboot.action,
+                  'Перезагрузить сервер?',
+                  null,
+                  `Перезагрузить whisperrig-server через ${catalog.reboot.delay_seconds} с после подтверждения? Потребуется ввести слово «${catalog.reboot.word}».`,
+                )
+              }
+            >
+              {catalog.reboot.label}
+            </button>
+          </>
+        )}
+      </div>
+
+      {dashboardError && (
+        <p className="banner banner--error" role="alert">
+          <span className="banner__text">{dashboardError}</span>
+        </p>
+      )}
+
+      {dashboardLoading && !dashboard ? (
+        <section className="panel">
+          <LoadingState label="Загрузка метрик и служб сервера…" />
+        </section>
+      ) : dashboard ? (
+        <ServerGauges data={dashboard} />
+      ) : (
+        <section className="panel">
+          <ErrorState
+            title="Нет данных сервера"
+            text={dashboardError || 'Снимок дашборда ещё не получен.'}
+            actionLabel="Повторить"
+            onAction={onRefresh}
+            busy={dashboardLoading}
+          />
+        </section>
+      )}
+
+      <div className="grid-2">
+        <section className="panel" aria-labelledby="services-title">
+          <div className="panel__head">
+            <h2 className="panel__title" id="services-title">
+              Службы
+            </h2>
+            <span className="panel__meta">
+              {dashboard && totalServices > 0
+                ? `systemctl --user · ${activeServices} из ${totalServices} активны`
+                : 'systemctl --user · белый список'}
+            </span>
+          </div>
+          {catalogError && (
+            <p className="tile-error" role="alert">
+              {catalogError}
+            </p>
+          )}
+          {serviceRows.length === 0 ? (
+            dashboardLoading ? (
+              <p className="muted">Загрузка списка служб…</p>
+            ) : (
+              <p className="muted">Службы недоступны.</p>
+            )
+          ) : (
+            <ul className="svc-list">
+              {serviceRows.map((row) => {
+                const status = serviceStates.get(row.unit)
+                const badge = serviceBadge(status)
+                const checked = status?.state === 'active'
                 return (
-                  <li key={unit.unit}>
-                    <div className="service-action-head">
-                      <span className="status-name">
-                        <span className={`dot dot-${serviceTone(status?.state, status?.error)}`} />
-                        {unit.label}
+                  <li className="svc-row" key={row.unit}>
+                    <span className="svc-row__id">
+                      <span className={`lamp lamp--${badge.tone}`} aria-hidden="true" />
+                      <span>
+                        <span className="svc-name">{row.unit}</span>
+                        <span className="svc-desc">
+                          {row.label} · {badge.desc}
+                        </span>
                       </span>
-                      <span className="muted small">
-                        {unit.unit} · {status?.error ?? status?.state ?? 'нет данных'}
-                      </span>
-                    </div>
-                    <div className="button-row">
-                      {catalog.service_actions.map((option) => (
+                    </span>
+                    <span className="svc-row__controls">
+                      <span className={`badge badge--${badge.tone}`}>{badge.label}</span>
+                      <button
+                        type="button"
+                        className="switch"
+                        role="switch"
+                        aria-checked={checked}
+                        aria-label={
+                          row.allowed
+                            ? `${checked ? 'Остановить' : 'Запустить'} службу ${row.label}`
+                            : `Служба ${row.label} вне белого списка`
+                        }
+                        disabled={!row.allowed || busy}
+                        onClick={() =>
+                          requestServiceAction(
+                            checked ? 'service.stop' : 'service.start',
+                            row.unit,
+                            row.label,
+                          )
+                        }
+                      >
+                        <span className="switch__track">
+                          <span className="switch__thumb" />
+                        </span>
+                      </button>
+                      {row.allowed && (
                         <button
-                          key={option.action}
                           type="button"
-                          className="secondary small-button"
+                          className="btn btn--ghost"
                           disabled={busy}
                           onClick={() =>
-                            openAction(
-                              option.action,
-                              `${option.label} сервис`,
-                              unit.unit,
-                              `${option.label} «${unit.label}» (${unit.unit}.service)?`,
-                            )
+                            requestServiceAction('service.restart', row.unit, row.label)
                           }
                         >
-                          {option.label}
+                          Перезапустить
                         </button>
-                      ))}
-                    </div>
+                      )}
+                    </span>
                   </li>
                 )
               })}
             </ul>
-            <div className="button-row danger-row">
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() =>
-                  openAction(
-                    catalog.cleanup.action,
-                    catalog.cleanup.label,
-                    null,
-                    'Убрать мусор по согласованному белому списку (старые /tmp/opencode, тестовые остатки, кэши npm/pnpm/pip/uv, миниатюры, корзина, кэш Firefox, Docker prune)?',
-                  )
-                }
-              >
-                {catalog.cleanup.label}
-              </button>
-              <button
-                type="button"
-                className="danger"
-                disabled={busy}
-                onClick={() =>
-                  openAction(
-                    catalog.reboot.action,
-                    catalog.reboot.label,
-                    null,
-                    `Перезагрузить whisperrig-server через ${catalog.reboot.delay_seconds} с после подтверждения? Потребуется ввести слово «${catalog.reboot.word}».`,
-                  )
-                }
-              >
-                {catalog.reboot.label}
-              </button>
-            </div>
-          </>
-        )}
-      </section>
+          )}
+          {catalog && (
+            <p className="field__hint">
+              Действия доступны только для служб из белого списка; запрос, результат и отказ
+              записываются в журнал аудита.
+            </p>
+          )}
+        </section>
 
-      <section className="card server-card">
-        <header className="tile-header">
-          <h2>Логи сервиса</h2>
-          <span className="muted small">journalctl --user</span>
-        </header>
+        <div className="side-stack">
+          <section className="panel" aria-labelledby="white-title">
+            <div className="panel__head">
+              <h2 className="panel__title" id="white-title">
+                Белый список действий
+              </h2>
+              <span className="panel__meta">подтверждение и аудит</span>
+            </div>
+            <ul className="data-list">
+              <li className="data-row">
+                <span className="data-row__main">Запуск, остановка и перезапуск пяти служб</span>
+              </li>
+              <li className="data-row">
+                <span className="data-row__main">Старт, стоп и перезапуск контейнеров</span>
+              </li>
+              <li className="data-row">
+                <span className="data-row__main">Уборка мусора по белому списку</span>
+              </li>
+              <li className="data-row">
+                <span className="data-row__main">Отложенная перезагрузка сервера</span>
+              </li>
+              <li className="data-row">
+                <span className="data-row__main">Чтение журналов и логов</span>
+              </li>
+            </ul>
+            <p className="field__hint">
+              Операции вне белого списка недоступны; повторная перезагрузка требует ввода слова
+              подтверждения.
+            </p>
+          </section>
+
+          <section className="panel" aria-labelledby="backup-title">
+            <div className="panel__head">
+              <h2 className="panel__title" id="backup-title">
+                Бэкап и подписка
+              </h2>
+              <span className="panel__meta">только чтение</span>
+            </div>
+            {dashboard ? (
+              <ul className="data-list">
+                {backupItems(dashboard).map(({ key, label, backup }) => {
+                  const tone = sectionTone(backup.status, Boolean(backup.error))
+                  return (
+                    <li className="data-row" key={key}>
+                      <span className="data-row__main">
+                        <span>Бэкап {label}</span>
+                        <span className={`badge badge--${tone}`}>{statusWord(tone)}</span>
+                      </span>
+                      <span className="data-row__end">
+                        {backup.error ?? backup.detail ?? '—'}
+                      </span>
+                    </li>
+                  )
+                })}
+                <li className="data-row">
+                  <span className="data-row__main">
+                    <span>Подписка OpenCode Go</span>
+                    <span
+                      className={`badge badge--${
+                        dashboard.opencode_go.error
+                          ? 'error'
+                          : dashboard.opencode_go.meters.some((meter) => meter.exhausted)
+                            ? 'error'
+                            : dashboard.opencode_go.meters.some(
+                                  (meter) => meter.used_percent >= 90,
+                                )
+                              ? 'warn'
+                              : dashboard.opencode_go.meters.length === 0
+                                ? 'off'
+                                : 'ok'
+                      }`}
+                    >
+                      {dashboard.opencode_go.error
+                        ? 'Ошибка'
+                        : dashboard.opencode_go.meters.some((meter) => meter.exhausted)
+                          ? 'Исчерпан'
+                          : dashboard.opencode_go.meters.length === 0
+                            ? 'Нет данных'
+                            : 'Норма'}
+                    </span>
+                  </span>
+                  <span className="data-row__end">
+                    {dashboard.opencode_go.error
+                      ? dashboard.opencode_go.error
+                      : dashboard.opencode_go.meters.length > 0
+                        ? `${Math.max(...dashboard.opencode_go.meters.map((meter) => meter.used_percent))}%`
+                        : (dashboard.opencode_go.note ?? '—')}
+                  </span>
+                </li>
+              </ul>
+            ) : (
+              <p className="muted">Нет данных снимка.</p>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <section className="panel" aria-labelledby="logs-title">
+        <div className="panel__head">
+          <h2 className="panel__title" id="logs-title">
+            Логи сервиса
+          </h2>
+          <span className="panel__meta">journalctl --user</span>
+        </div>
         <div className="logs-controls">
-          <label>
-            Сервис
+          <label className="field">
+            <span className="field__label">Сервис</span>
             <select value={logUnit} onChange={(event) => setLogUnit(event.target.value)}>
               {auditByUnit.map((unit) => (
                 <option key={unit.unit} value={unit.unit}>
@@ -472,8 +855,8 @@ export function ServerPage({
               ))}
             </select>
           </label>
-          <label>
-            Строк
+          <label className="field">
+            <span className="field__label">Строк</span>
             <select
               value={logLineCount}
               onChange={(event) => setLogLineCount(Number(event.target.value))}
@@ -487,6 +870,7 @@ export function ServerPage({
           </label>
           <button
             type="button"
+            className="btn btn--primary"
             onClick={() => loadLogs(logUnit, logLineCount)}
             disabled={logsLoading || busy}
           >
@@ -499,21 +883,26 @@ export function ServerPage({
           </p>
         )}
         {logs && logs.lines.length > 0 ? (
-          <pre className="log-view" aria-label={`Логи ${logs.label}`}>
+          <pre className="log log-view" aria-label={`Логи ${logs.label}`}>
             {logs.lines.join('\n')}
           </pre>
         ) : (
           <p className="muted">{logsLoading ? 'Загрузка логов…' : 'Строк нет.'}</p>
         )}
+        <p className="field__hint">
+          Показываются только журналы разрешённых юнитов; токены и пароли в строки не попадают.
+        </p>
       </section>
 
-      <section className="card server-card">
-        <header className="tile-header">
-          <h2>Журнал действий</h2>
-          <button type="button" className="secondary small-button" onClick={() => loadAudit()}>
+      <section className="panel" aria-labelledby="audit-title">
+        <div className="panel__head">
+          <h2 className="panel__title" id="audit-title">
+            Журнал действий
+          </h2>
+          <button type="button" className="btn btn--ghost" onClick={() => loadAudit()}>
             Обновить
           </button>
-        </header>
+        </div>
         {auditError && (
           <p className="tile-error" role="alert">
             {auditError}
