@@ -1092,7 +1092,24 @@ def create_app(
                     "tts_unavailable": (503, "jarvis_tts_unavailable"),
                 }
             )
-        status_code, code = mapping.get(exc.code, (400, "jarvis_bad_request"))
+        if exc.code in mapping:
+            status_code, code = mapping[exc.code]
+        else:
+            upstream = exc.status_code or 0
+            if upstream >= 500:
+                status_code, code = 502, "jarvis_upstream_error"
+            elif upstream in (401, 403):
+                status_code, code = 502, "jarvis_auth_failed"
+            elif upstream == 413:
+                status_code, code = 413, "jarvis_payload_too_large"
+            elif upstream == 415:
+                status_code, code = 415, "jarvis_unsupported_media_type"
+            elif upstream == 404:
+                status_code, code = 404, "jarvis_not_found"
+            elif upstream == 409:
+                status_code, code = 409, "jarvis_conflict"
+            else:
+                status_code, code = 400, "jarvis_bad_request"
         return ApiError(status_code, code, exc.message)
 
     def _jc(call: Callable[[], Any], *, voice: bool = False) -> Any:
@@ -1141,6 +1158,11 @@ def create_app(
         if not JARVIS_REMINDER_ID_RE.fullmatch(reminder_id):
             raise ApiError(404, "jarvis_not_found", "Напоминание не найдено")
         return reminder_id
+
+    def _ensure_jarvis_active() -> None:
+        service = _jarvis_service_info()
+        if service.get("active") is False:
+            raise ApiError(503, "jarvis_unavailable", "Служба jarvis-voice остановлена")
 
     def _jarvis_audit_event(
         event: str, ctx: SessionContext, request: Request, details: dict[str, Any]
@@ -1194,6 +1216,7 @@ def create_app(
         payload: JarvisReminderCreateRequest, request: Request, ctx: AuthDep
     ) -> JSONResponse:
         require_csrf(request, ctx)
+        _ensure_jarvis_active()
         fields = payload.model_dump(exclude_none=True)
         data = _jc(lambda: app.state.jarvis.create_reminder(fields))
         item = data.get("item") if isinstance(data.get("item"), dict) else None
@@ -1215,6 +1238,7 @@ def create_app(
         ctx: AuthDep,
     ) -> dict[str, Any]:
         require_csrf(request, ctx)
+        _ensure_jarvis_active()
         rid = _require_jarvis_reminder_id(reminder_id)
         fields = payload.model_dump(exclude_unset=True, exclude_none=True)
         if not fields:
@@ -1227,6 +1251,7 @@ def create_app(
     @app.delete("/api/v1/jarvis/reminders/{reminder_id}")
     def jarvis_delete_reminder(reminder_id: str, request: Request, ctx: AuthDep) -> dict[str, Any]:
         require_csrf(request, ctx)
+        _ensure_jarvis_active()
         rid = _require_jarvis_reminder_id(reminder_id)
         data = _jc(lambda: app.state.jarvis.delete_reminder(rid))
         deleted = bool(data.get("deleted"))
@@ -1236,6 +1261,7 @@ def create_app(
     @app.put("/api/v1/jarvis/alarm")
     def jarvis_set_alarm(payload: JarvisToggleRequest, request: Request, ctx: AuthDep) -> dict[str, Any]:
         require_csrf(request, ctx)
+        _ensure_jarvis_active()
         data = _jc(lambda: app.state.jarvis.set_alarm(payload.enabled))
         _jarvis_audit_event("jarvis_alarm_changed", ctx, request, {"enabled": payload.enabled})
         return {"alarm": data.get("alarm") if isinstance(data, dict) else None}
@@ -1243,6 +1269,7 @@ def create_app(
     @app.post("/api/v1/jarvis/alarm/test", status_code=202)
     def jarvis_test_alarm(request: Request, ctx: AuthDep) -> dict[str, Any]:
         require_csrf(request, ctx)
+        _ensure_jarvis_active()
         data = _jc(lambda: app.state.jarvis.test_alarm())
         _jarvis_audit_event("jarvis_alarm_test", ctx, request, {})
         return {
@@ -1253,6 +1280,7 @@ def create_app(
     @app.put("/api/v1/jarvis/settings/opencode")
     def jarvis_set_opencode(payload: JarvisToggleRequest, request: Request, ctx: AuthDep) -> dict[str, Any]:
         require_csrf(request, ctx)
+        _ensure_jarvis_active()
         data = _jc(lambda: app.state.jarvis.set_opencode(payload.enabled))
         _jarvis_audit_event("jarvis_opencode_toggled", ctx, request, {"enabled": payload.enabled})
         settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
@@ -1261,6 +1289,7 @@ def create_app(
     @app.post("/api/v1/jarvis/command")
     def jarvis_command(payload: JarvisCommandRequest, request: Request, ctx: AuthDep) -> dict[str, Any]:
         require_csrf(request, ctx)
+        _ensure_jarvis_active()
         text = payload.text.strip()
         if not text:
             raise ApiError(422, "validation_error", "Текст команды не может быть пустым")
@@ -1286,6 +1315,7 @@ def create_app(
     @app.post("/api/v1/jarvis/voice")
     async def jarvis_voice(request: Request, ctx: AuthDep) -> dict[str, Any]:
         require_csrf(request, ctx)
+        _ensure_jarvis_active()
         declared = request.headers.get("content-length")
         if declared is not None:
             try:

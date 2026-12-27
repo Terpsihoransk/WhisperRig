@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import ssl
 from pathlib import Path
 
 import httpx
@@ -22,7 +23,7 @@ def _token_file(tmp_path: Path, token: str = SECRET, mode: int = 0o600) -> Path:
 
 def _client(handler, tmp_path: Path) -> JarvisClient:
     http = httpx.Client(transport=httpx.MockTransport(handler))
-    return JarvisClient("http://jarvis.test", _token_file(tmp_path), http_client=http)
+    return JarvisClient("http://127.0.0.1:8788", _token_file(tmp_path), http_client=http)
 
 
 def test_status_reminders_alarm_settings_command_and_audit(tmp_path):
@@ -123,7 +124,7 @@ def test_status_reminders_alarm_settings_command_and_audit(tmp_path):
 def test_token_file_missing_empty_and_permissions(tmp_path: Path, caplog):
     caplog.set_level(logging.DEBUG)
     missing = tmp_path / "missing"
-    client = JarvisClient("http://jarvis.test", missing)
+    client = JarvisClient("http://127.0.0.1:8788", missing)
     with pytest.raises(JarvisError) as exc_info:
         client.status()
     assert exc_info.value.code == "token_not_configured"
@@ -132,12 +133,12 @@ def test_token_file_missing_empty_and_permissions(tmp_path: Path, caplog):
     empty.write_text("  \n", encoding="utf-8")
     empty.chmod(0o600)
     with pytest.raises(JarvisError) as exc_info:
-        JarvisClient("http://jarvis.test", empty).status()
+        JarvisClient("http://127.0.0.1:8788", empty).status()
     assert exc_info.value.code == "token_not_configured"
 
     wide = _token_file(tmp_path, mode=0o644)
     with pytest.raises(JarvisError) as exc_info:
-        JarvisClient("http://jarvis.test", wide).status()
+        JarvisClient("http://127.0.0.1:8788", wide).status()
     assert exc_info.value.code == "token_permissions"
     assert SECRET not in str(exc_info.value)
     assert SECRET not in caplog.text
@@ -214,3 +215,68 @@ def test_settings_parse_jarvis_section(tmp_path: Path):
     config.write_text('[jarvis]\nurl = ""\n', encoding="utf-8")
     with pytest.raises(ValueError):
         settings_from_path(config)
+
+
+def test_non_loopback_url_is_rejected(tmp_path: Path):
+    for url in ("http://jarvis.test", "http://example.com:8788", "http://192.168.1.5:8788"):
+        with pytest.raises(JarvisError) as exc_info:
+            JarvisClient(url, _token_file(tmp_path))
+        assert exc_info.value.code == "invalid_url"
+
+
+def test_request_timeout_maps_to_timeout_error(tmp_path: Path, caplog):
+    caplog.set_level(logging.DEBUG)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    with pytest.raises(JarvisError) as exc_info:
+        _client(handler, tmp_path).status()
+    assert exc_info.value.code == "timeout"
+    assert SECRET not in caplog.text
+
+
+def test_default_http_clients_ignore_proxy_environment(tmp_path: Path, monkeypatch):
+    captured: list[dict] = []
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            captured.append(kwargs)
+            self.args = args
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def request(self, method, url, **kwargs):
+            return httpx.Response(200, json={"ok": True}, request=httpx.Request(method, url))
+
+        def post(self, url, **kwargs):
+            return httpx.Response(200, json={"ok": True}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+    client = JarvisClient("http://127.0.0.1:8788", _token_file(tmp_path))
+    assert client.status() == {"ok": True}
+    assert client.voice(b"audio", "kate") == {"ok": True}
+    assert len(captured) == 2
+    assert all(item.get("trust_env") is False for item in captured)
+
+
+def test_client_init_ssl_error_becomes_unavailable(tmp_path: Path, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+
+    class BrokenClient:
+        def __init__(self, *args, **kwargs):
+            raise ssl.SSLError("bad certificate bundle")
+
+    monkeypatch.setattr(httpx, "Client", BrokenClient)
+    client = JarvisClient("http://127.0.0.1:8788", _token_file(tmp_path))
+    with pytest.raises(JarvisError) as exc_info:
+        client.status()
+    assert exc_info.value.code == "unavailable"
+    with pytest.raises(JarvisError) as exc_info:
+        client.voice(b"audio", "kate")
+    assert exc_info.value.code == "unavailable"
+    assert SECRET not in caplog.text

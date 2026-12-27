@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -26,6 +26,17 @@ class JarvisError(Exception):
         self.status_code = status_code
 
 
+def _is_loopback_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    host = (parsed.hostname or "").lower()
+    return host in {"localhost", "::1"} or host.startswith("127.")
+
+
 class JarvisClient:
     def __init__(
         self,
@@ -37,6 +48,11 @@ class JarvisClient:
         voice_timeout: float = 100.0,
     ) -> None:
         self._base_url = base_url.rstrip("/")
+        if not _is_loopback_url(self._base_url):
+            raise JarvisError(
+                "invalid_url",
+                "Управляющий API Джарвиса должен быть на loopback-адресе",
+            )
         self._token_file = Path(token_file).expanduser()
         self._http_client = http_client
         self._timeout = timeout
@@ -81,11 +97,27 @@ class JarvisClient:
                     method, url, params=params, json=json, headers=headers, timeout=self._timeout
                 )
             else:
-                with httpx.Client(timeout=self._timeout) as http:
+                with httpx.Client(timeout=self._timeout, trust_env=False) as http:
                     response = http.request(method, url, params=params, json=json, headers=headers)
+        except httpx.TimeoutException as exc:
+            logger.warning(
+                "Управляющий API Джарвиса не ответил вовремя: %s %s (%s)",
+                method,
+                path,
+                type(exc).__name__,
+            )
+            raise JarvisError("timeout", "Джарвис не ответил вовремя") from exc
         except httpx.HTTPError as exc:
             logger.warning(
                 "Управляющий API Джарвиса недоступен: %s %s (%s)",
+                method,
+                path,
+                type(exc).__name__,
+            )
+            raise JarvisError("unavailable", "Сервис Джарвиса недоступен") from exc
+        except Exception as exc:  # noqa: BLE001 - ошибка инициализации клиента/SSL не должна давать 500
+            logger.warning(
+                "Не удалось инициализировать запрос к API Джарвиса: %s %s (%s)",
                 method,
                 path,
                 type(exc).__name__,
@@ -181,7 +213,7 @@ class JarvisClient:
                     url, data=form, files=files, headers=headers, timeout=self._voice_timeout
                 )
             else:
-                with httpx.Client(timeout=self._voice_timeout) as http:
+                with httpx.Client(timeout=self._voice_timeout, trust_env=False) as http:
                     response = http.post(url, data=form, files=files, headers=headers)
         except httpx.TimeoutException as exc:
             logger.warning(
@@ -192,6 +224,12 @@ class JarvisClient:
         except httpx.HTTPError as exc:
             logger.warning(
                 "Управляющий API Джарвиса недоступен: POST /api/v1/voice (%s)",
+                type(exc).__name__,
+            )
+            raise JarvisError("unavailable", "Сервис Джарвиса недоступен") from exc
+        except Exception as exc:  # noqa: BLE001 - ошибка инициализации клиента/SSL не должна давать 500
+            logger.warning(
+                "Не удалось инициализировать голосовой запрос к API Джарвиса: %s",
                 type(exc).__name__,
             )
             raise JarvisError("unavailable", "Сервис Джарвиса недоступен") from exc
