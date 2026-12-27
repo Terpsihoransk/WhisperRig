@@ -60,6 +60,7 @@ internal object Routes {
     const val SERVER = "server"
     const val DOCKER = "docker"
     const val DISPATCHER = "dispatcher"
+    const val AGENTS = "agents"
     const val YOUTRACK = "youtrack"
     const val OPENCODE = "opencode"
     const val JARVIS = "jarvis"
@@ -68,7 +69,7 @@ internal object Routes {
     const val NOTIFICATIONS = "notifications"
 
     val shellRoutes = setOf(
-        DASHBOARD, SERVER, DOCKER, DISPATCHER, YOUTRACK, OPENCODE, JARVIS, MORE, SETTINGS, NOTIFICATIONS,
+        DASHBOARD, SERVER, DOCKER, DISPATCHER, AGENTS, YOUTRACK, OPENCODE, JARVIS, MORE, SETTINGS, NOTIFICATIONS,
     )
     val mainTabs = setOf(DASHBOARD, YOUTRACK, OPENCODE, SERVER, MORE)
 }
@@ -90,6 +91,7 @@ internal val railItems = listOf(
     NavItem(Routes.SERVER, R.string.nav_server, Icons.Filled.Build),
     NavItem(Routes.DOCKER, R.string.nav_docker, Icons.Filled.Menu),
     NavItem(Routes.DISPATCHER, R.string.nav_dispatcher, Icons.AutoMirrored.Filled.List),
+    NavItem(Routes.AGENTS, R.string.nav_agents, Icons.Filled.Menu),
     NavItem(Routes.JARVIS, R.string.nav_jarvis, JarvisMicIcon),
     NavItem(Routes.NOTIFICATIONS, R.string.nav_notifications, Icons.Filled.Notifications),
     NavItem(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings),
@@ -561,11 +563,38 @@ private fun AppNavHost(
                 onPlayVoiceAnswer = jarvisViewModel::playVoiceAnswer,
             )
         }
+        composable(Routes.AGENTS) {
+            val loggedIn = session as? AppSessionState.LoggedIn
+            val agentsViewModel: AgentsViewModel = viewModel(
+                factory = SimpleViewModelFactory {
+                    AgentsViewModel(container.agentsRepository)
+                },
+            )
+            val state by agentsViewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.sessionEnded) {
+                if (state.sessionEnded) {
+                    agentsViewModel.consumeSessionEnded()
+                    onSessionEnded()
+                }
+            }
+            AgentsScreen(
+                state = state,
+                username = loggedIn?.user?.username.orEmpty(),
+                onStart = agentsViewModel::start,
+                onRefresh = agentsViewModel::refreshOverview,
+                onOpenAgent = agentsViewModel::openAgent,
+                onOpenSkill = agentsViewModel::openSkill,
+                onOpenFile = agentsViewModel::openFile,
+                onBack = agentsViewModel::goBack,
+                onRetryDetail = agentsViewModel::retryDetail,
+            )
+        }
         composable(Routes.MORE) {
             MoreScreen(
                 onOpenYouTrack = { navController.navigate(Routes.YOUTRACK) { launchSingleTop = true } },
                 onOpenOpenCode = { navController.navigate(Routes.OPENCODE) { launchSingleTop = true } },
                 onOpenDispatcher = { navController.navigate(Routes.DISPATCHER) { launchSingleTop = true } },
+                onOpenAgents = { navController.navigate(Routes.AGENTS) { launchSingleTop = true } },
                 onOpenJarvis = { navController.navigate(Routes.JARVIS) { launchSingleTop = true } },
                 onOpenDocker = { navController.navigate(Routes.DOCKER) { launchSingleTop = true } },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },

@@ -134,6 +134,40 @@ class DefaultDispatcherRepository(
         }
 }
 
+interface AgentsRepository {
+    suspend fun fetchOverview(): AgentsOverviewDto
+    suspend fun fetchAgent(environment: String, name: String): AgentDetailResponseDto
+    suspend fun fetchSkill(environment: String, name: String): AgentSkillDetailResponseDto
+    suspend fun fetchSkillFile(environment: String, name: String, path: String): AgentSkillFileResponseDto
+}
+
+class DefaultAgentsRepository(
+    private val api: WhisperRigApi,
+    private val auth: AuthRepository,
+) : AgentsRepository {
+    override suspend fun fetchOverview(): AgentsOverviewDto = auth.authorized { url, token ->
+        api.fetchAgentsOverview(url, token)
+    }
+
+    override suspend fun fetchAgent(environment: String, name: String): AgentDetailResponseDto =
+        auth.authorized { url, token ->
+            api.fetchAgentDetail(url, token, environment, name)
+        }
+
+    override suspend fun fetchSkill(environment: String, name: String): AgentSkillDetailResponseDto =
+        auth.authorized { url, token ->
+            api.fetchSkillDetail(url, token, environment, name)
+        }
+
+    override suspend fun fetchSkillFile(
+        environment: String,
+        name: String,
+        path: String,
+    ): AgentSkillFileResponseDto = auth.authorized { url, token ->
+        api.fetchSkillFile(url, token, environment, name, path)
+    }
+}
+
 interface SettingsRepository {
     suspend fun fetchDevices(): List<DeviceDto>
     suspend fun revokeDevice(deviceId: Long)

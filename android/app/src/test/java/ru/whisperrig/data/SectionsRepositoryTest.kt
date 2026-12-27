@@ -52,6 +52,10 @@ internal class FakeWhisperRigApi : WhisperRigApi {
     var lastDockerLogs: Pair<String, Int>? = null
     var lastDispatcherLog: Triple<String, Int, String?>? = null
     var lastDispatcherLogsLimit: Int? = null
+    var agentsError: Exception? = null
+    var lastAgentDetail: Pair<String, String>? = null
+    var lastSkillDetail: Pair<String, String>? = null
+    var lastSkillFile: Triple<String, String, String>? = null
     var lastRevokeId: Long? = null
     var lastSettingsBody: NotificationSettingsUpdateBody? = null
     var lastDevicesUrl: String? = null
@@ -186,6 +190,76 @@ internal class FakeWhisperRigApi : WhisperRigApi {
             service = DispatcherServiceDto(unit = "youtrack-dispatcher", label = "Диспетчер", active = true),
             activeJobs = listOf(DispatcherJobDto(issue = "WR-3", role = "developer")),
         )
+
+    override suspend fun fetchAgentsOverview(serverUrl: String, token: String): AgentsOverviewDto {
+        agentsError?.let { throw it }
+        lastUrl = serverUrl
+        lastToken = token
+        return sampleAgentsOverview()
+    }
+
+    override suspend fun fetchAgentDetail(
+        serverUrl: String,
+        token: String,
+        environment: String,
+        name: String,
+    ): AgentDetailResponseDto {
+        agentsError?.let { throw it }
+        lastAgentDetail = environment to name
+        return AgentDetailResponseDto(
+            environment = environment,
+            agent = AgentDetailDto(
+                environment = environment,
+                name = name,
+                description = "Агент-разработчик",
+                model = "opencode-go/deepseek-v4.1-flash",
+                mode = "all",
+                role = "developer",
+                skills = listOf("developer-flow"),
+                permissions = listOf(AgentPermissionDto("edit", "*", "deny")),
+                prompt = "Промпт разработчика",
+            ),
+        )
+    }
+
+    override suspend fun fetchSkillDetail(
+        serverUrl: String,
+        token: String,
+        environment: String,
+        name: String,
+    ): AgentSkillDetailResponseDto {
+        agentsError?.let { throw it }
+        lastSkillDetail = environment to name
+        return AgentSkillDetailResponseDto(
+            environment = environment,
+            skill = AgentSkillDetailDto(
+                environment = environment,
+                name = name,
+                description = "Порядок разработки",
+                category = "flow",
+                agents = listOf("kate-developer"),
+                files = listOf(AgentSkillFileDto("SKILL.md", 128), AgentSkillFileDto("tdd.md", 64)),
+                content = "# Разработка\n\nШаг 1.",
+                usageCount = 2,
+            ),
+        )
+    }
+
+    override suspend fun fetchSkillFile(
+        serverUrl: String,
+        token: String,
+        environment: String,
+        name: String,
+        path: String,
+    ): AgentSkillFileResponseDto {
+        agentsError?.let { throw it }
+        lastSkillFile = Triple(environment, name, path)
+        return AgentSkillFileResponseDto(
+            environment = environment,
+            skill = name,
+            file = AgentSkillFileContentDto(path = path, sizeBytes = 64, content = "# TDD"),
+        )
+    }
 
     override suspend fun fetchDispatcherLogs(
         serverUrl: String,
@@ -666,6 +740,71 @@ internal fun sampleYtIssue(
     ),
 )
 
+internal fun sampleAgentsOverview(): AgentsOverviewDto = AgentsOverviewDto(
+    generatedAt = "2026-12-27T18:00:00+07:00",
+    environments = listOf(
+        AgentEnvironmentDto(
+            id = "kate",
+            title = "Kate",
+            port = 49374,
+            agentCount = 2,
+            skillCount = 2,
+            roleAgents = mapOf("developer" to "kate-developer"),
+        ),
+    ),
+    agents = listOf(
+        AgentSummaryDto(
+            environment = "kate",
+            name = "kate-developer",
+            description = "Агент-разработчик",
+            role = "developer",
+            skills = listOf("developer-flow"),
+            access = "read-only",
+        ),
+        AgentSummaryDto(environment = "kate", name = "designer", description = "Дизайнер", hidden = true),
+    ),
+    skills = listOf(
+        AgentSkillSummaryDto(
+            environment = "kate",
+            name = "developer-flow",
+            description = "Порядок разработки",
+            category = "flow",
+            agents = listOf("kate-developer"),
+            usageCount = 2,
+            lastUsedAt = 1_798_371_000_000,
+        ),
+        AgentSkillSummaryDto(
+            environment = "kate",
+            name = "design",
+            description = "Дизайн",
+            category = "design",
+        ),
+    ),
+    roles = listOf(
+        AgentRoleDto(
+            key = "developer",
+            label = "Агент-разработчик",
+            agents = listOf("kate-developer"),
+            envAgents = mapOf("kate" to "kate-developer"),
+            triggerStatus = "В очередь на разработку",
+            successStatus = "Код-ревью",
+        ),
+    ),
+    activeJobs = listOf(AgentJobDto(issue = "WR-3", role = "developer", agent = "kate-developer")),
+    lastJob = AgentJobDto(issue = "WR-2", role = "developer", agent = "kate-developer", outcome = "success"),
+    recentRuns = listOf(
+        AgentRecentRunDto(
+            name = "20261227-180000-WR-2-developer.log",
+            issue = "WR-2",
+            role = "developer",
+            modifiedAt = "2026-12-27T18:00:00+07:00",
+            outcome = "success",
+            agent = "kate-developer",
+        ),
+    ),
+    usage = AgentUsageDto(runsScanned = 20),
+)
+
 class SectionsRepositoryTest {
     private val api = FakeWhisperRigApi()
     private val auth = RepoFakeAuth()
@@ -876,5 +1015,30 @@ class SectionsRepositoryTest {
         api.jarvisError = null
         val missing = runCatching { repository.fetchAudit() }.exceptionOrNull()
         assertTrue(missing is UnauthorizedException)
+    }
+
+    @Test
+    fun `agents repository fetches overview details and files`() = runTest {
+        val repository = DefaultAgentsRepository(api, auth)
+        val overview = repository.fetchOverview()
+        assertEquals("kate", overview.environments.single().id)
+        assertEquals("https://example.test", api.lastUrl)
+        assertEquals("tok-1", api.lastToken)
+
+        val agent = repository.fetchAgent("kate", "kate-developer")
+        assertEquals("kate" to "kate-developer", api.lastAgentDetail)
+        assertEquals("Промпт разработчика", agent.agent.prompt)
+
+        val skill = repository.fetchSkill("kate", "developer-flow")
+        assertEquals("kate" to "developer-flow", api.lastSkillDetail)
+        assertEquals("# Разработка", skill.skill.content.lines().first())
+
+        val file = repository.fetchSkillFile("kate", "developer-flow", "tdd.md")
+        assertEquals(Triple("kate", "developer-flow", "tdd.md"), api.lastSkillFile)
+        assertEquals("# TDD", file.file.content)
+
+        api.agentsError = ApiException(401, "unauthorized", "Сессия истекла")
+        val error = runCatching { repository.fetchOverview() }.exceptionOrNull()
+        assertTrue(error is UnauthorizedException)
     }
 }

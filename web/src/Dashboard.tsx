@@ -15,6 +15,7 @@ import {
   serviceStateText,
 } from './dashboard'
 import type { DashboardData, DispatcherJob, SectionStatus } from './dashboard'
+import { AgentsPage } from './AgentsPage'
 import { DispatcherPage } from './DispatcherPage'
 import { JarvisPage } from './JarvisPage'
 import { NAV_ITEMS } from './nav'
@@ -848,6 +849,8 @@ export function Dashboard({
                 </header>
                 <DispatcherPage />
               </>
+            ) : page === 'agents' ? (
+              <AgentsPage currentUser={me.user.username} onUnauthorized={onUnauthorized} />
             ) : (
               <>
                 <header className="page-head">

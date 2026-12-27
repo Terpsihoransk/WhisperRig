@@ -46,6 +46,28 @@ interface WhisperRigApi {
     suspend fun fetchDockerContainers(serverUrl: String, token: String): DockerContainersResponseDto
     suspend fun fetchDockerLogs(serverUrl: String, token: String, container: String, lines: Int): DockerLogsDto
     suspend fun fetchDispatcherStatus(serverUrl: String, token: String): DispatcherStatusDto
+    suspend fun fetchAgentsOverview(serverUrl: String, token: String): AgentsOverviewDto
+    suspend fun fetchAgentDetail(
+        serverUrl: String,
+        token: String,
+        environment: String,
+        name: String,
+    ): AgentDetailResponseDto
+
+    suspend fun fetchSkillDetail(
+        serverUrl: String,
+        token: String,
+        environment: String,
+        name: String,
+    ): AgentSkillDetailResponseDto
+
+    suspend fun fetchSkillFile(
+        serverUrl: String,
+        token: String,
+        environment: String,
+        name: String,
+        path: String,
+    ): AgentSkillFileResponseDto
     suspend fun fetchDispatcherLogs(serverUrl: String, token: String, limit: Int): DispatcherLogsResponseDto
     suspend fun fetchDispatcherLog(
         serverUrl: String,
@@ -291,6 +313,47 @@ class KtorWhisperRigApi(
 
     override suspend fun fetchDispatcherStatus(serverUrl: String, token: String): DispatcherStatusDto =
         get(serverUrl, token, "/api/v1/dispatcher/status", DispatcherStatusDto.serializer())
+
+    override suspend fun fetchAgentsOverview(serverUrl: String, token: String): AgentsOverviewDto =
+        get(serverUrl, token, "/api/v1/agents/overview", AgentsOverviewDto.serializer())
+
+    override suspend fun fetchAgentDetail(
+        serverUrl: String,
+        token: String,
+        environment: String,
+        name: String,
+    ): AgentDetailResponseDto = get(
+        serverUrl,
+        token,
+        "/api/v1/agents/${encodeSegment(environment)}/agents/${encodeSegment(name)}",
+        AgentDetailResponseDto.serializer(),
+    )
+
+    override suspend fun fetchSkillDetail(
+        serverUrl: String,
+        token: String,
+        environment: String,
+        name: String,
+    ): AgentSkillDetailResponseDto = get(
+        serverUrl,
+        token,
+        "/api/v1/agents/${encodeSegment(environment)}/skills/${encodeSegment(name)}",
+        AgentSkillDetailResponseDto.serializer(),
+    )
+
+    override suspend fun fetchSkillFile(
+        serverUrl: String,
+        token: String,
+        environment: String,
+        name: String,
+        path: String,
+    ): AgentSkillFileResponseDto = get(
+        serverUrl,
+        token,
+        "/api/v1/agents/${encodeSegment(environment)}/skills/${encodeSegment(name)}/file",
+        AgentSkillFileResponseDto.serializer(),
+        params = mapOf("path" to path),
+    )
 
     override suspend fun fetchDispatcherLogs(
         serverUrl: String,

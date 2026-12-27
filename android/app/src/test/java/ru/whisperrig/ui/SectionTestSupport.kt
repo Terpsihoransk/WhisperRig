@@ -3,7 +3,18 @@ package ru.whisperrig.ui
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import ru.whisperrig.sampleDashboard
+import ru.whisperrig.data.sampleAgentsOverview
 import ru.whisperrig.data.ActionResultDto
+import ru.whisperrig.data.AgentDetailResponseDto
+import ru.whisperrig.data.AgentDetailDto
+import ru.whisperrig.data.AgentPermissionDto
+import ru.whisperrig.data.AgentSkillDetailDto
+import ru.whisperrig.data.AgentSkillDetailResponseDto
+import ru.whisperrig.data.AgentSkillFileContentDto
+import ru.whisperrig.data.AgentSkillFileDto
+import ru.whisperrig.data.AgentSkillFileResponseDto
+import ru.whisperrig.data.AgentsOverviewDto
+import ru.whisperrig.data.AgentsRepository
 import ru.whisperrig.data.AuditItemDto
 import ru.whisperrig.data.AuthRepository
 import ru.whisperrig.data.CleanupActionDto
@@ -418,5 +429,82 @@ internal class FakeSettingsRepository : SettingsRepository {
         updateCalls += 1
         lastUpdateBody = body
         return updateHandler(body)
+    }
+}
+
+internal class FakeAgentsRepository : AgentsRepository {
+    var overviewCalls = 0
+    var overviewHandler: suspend () -> AgentsOverviewDto = { sampleAgentsOverview() }
+    var agentCalls = 0
+    var lastAgent: Pair<String, String>? = null
+    var agentHandler: suspend (String, String) -> AgentDetailResponseDto = { environment, name ->
+        AgentDetailResponseDto(
+            environment = environment,
+            agent = AgentDetailDto(
+                environment = environment,
+                name = name,
+                description = "Агент-разработчик",
+                model = "opencode-go/deepseek-v4.1-flash",
+                mode = "all",
+                role = "developer",
+                skills = listOf("developer-flow"),
+                permissions = listOf(AgentPermissionDto("edit", "*", "deny")),
+                prompt = "Промпт разработчика",
+            ),
+        )
+    }
+    var skillCalls = 0
+    var lastSkill: Pair<String, String>? = null
+    var skillHandler: suspend (String, String) -> AgentSkillDetailResponseDto = { environment, name ->
+        AgentSkillDetailResponseDto(
+            environment = environment,
+            skill = AgentSkillDetailDto(
+                environment = environment,
+                name = name,
+                description = "Порядок разработки",
+                category = "flow",
+                agents = listOf("kate-developer"),
+                files = listOf(AgentSkillFileDto("SKILL.md", 128), AgentSkillFileDto("tdd.md", 64)),
+                content = "# Разработка\n\nШаг 1.",
+                usageCount = 2,
+            ),
+        )
+    }
+    var fileCalls = 0
+    var lastFile: Triple<String, String, String>? = null
+    var fileHandler: suspend (String, String, String) -> AgentSkillFileResponseDto =
+        { environment, skill, path ->
+            AgentSkillFileResponseDto(
+                environment = environment,
+                skill = skill,
+                file = AgentSkillFileContentDto(path = path, sizeBytes = 64, content = "# TDD"),
+            )
+        }
+
+    override suspend fun fetchOverview(): AgentsOverviewDto {
+        overviewCalls += 1
+        return overviewHandler()
+    }
+
+    override suspend fun fetchAgent(environment: String, name: String): AgentDetailResponseDto {
+        agentCalls += 1
+        lastAgent = environment to name
+        return agentHandler(environment, name)
+    }
+
+    override suspend fun fetchSkill(environment: String, name: String): AgentSkillDetailResponseDto {
+        skillCalls += 1
+        lastSkill = environment to name
+        return skillHandler(environment, name)
+    }
+
+    override suspend fun fetchSkillFile(
+        environment: String,
+        name: String,
+        path: String,
+    ): AgentSkillFileResponseDto {
+        fileCalls += 1
+        lastFile = Triple(environment, name, path)
+        return fileHandler(environment, name, path)
     }
 }
