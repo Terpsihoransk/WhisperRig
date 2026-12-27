@@ -406,8 +406,6 @@ class SystemInspector:
                 chip = self._read_text(entry / "name").strip()
             except OSError:
                 continue
-            if chip in found:
-                continue
             for key, _label, sensor_chip in SENSORS:
                 if chip != sensor_chip or key in found:
                     continue

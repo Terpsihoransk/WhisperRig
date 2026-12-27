@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Callable
 from typing import Any
 
 from .inspector import SystemInspector, now_iso
@@ -56,10 +59,31 @@ def _service_error(service: dict[str, Any] | None, unit: str) -> str | None:
 
 
 class DashboardService:
-    def __init__(self, inspector: SystemInspector) -> None:
+    def __init__(
+        self,
+        inspector: SystemInspector,
+        *,
+        ttl_seconds: float = 0.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.inspector = inspector
+        self.ttl_seconds = ttl_seconds
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._cache: tuple[float, dict[str, Any]] | None = None
 
     def snapshot(self) -> dict[str, Any]:
+        # Общий снимок для всех клиентов: внешние источники опрашиваются
+        # не чаще ttl_seconds, независимо от числа WS/HTTP запросов.
+        with self._lock:
+            now = self.clock()
+            if self._cache is not None and self.ttl_seconds > 0 and now - self._cache[0] < self.ttl_seconds:
+                return self._cache[1]
+            data = self._collect()
+            self._cache = (now, data)
+            return data
+
+    def _collect(self) -> dict[str, Any]:
         generated_at = now_iso()
         metrics = self.inspector.metrics()
         services = self.inspector.services()

@@ -307,7 +307,9 @@ def create_app(
     app.state.db = db
     app.state.auth = auth
     app.state.throttle = throttle
-    app.state.dashboard = dashboard or DashboardService(SystemInspector())
+    app.state.dashboard = dashboard or DashboardService(
+        SystemInspector(), ttl_seconds=settings.dashboard_interval_seconds
+    )
     app.state.control = control or ServiceControl()
     app.state.docker = docker or DockerControl()
     app.state.dispatcher = dispatcher or DispatcherService()
