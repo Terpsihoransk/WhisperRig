@@ -389,6 +389,23 @@ def test_dashboard_failed_last_job_adds_problem():
     assert "WR-2" in item["text"]
     assert "developer" in item["text"]
     assert "failed" in item["text"]
+    assert result["sections"]["dispatcher"]["status"] == "error"
+
+
+def test_dashboard_dispatcher_section_ok_for_success_empty_or_missing_last_job():
+    for last_job in (
+        {"issue": "WR-4", "role": "docs", "outcome": "success"},
+        {"issue": "WR-4", "role": "docs", "outcome": ""},
+        None,
+    ):
+        data = _healthy_data()
+        if last_job is None:
+            data["dispatcher_state"].pop("last_job", None)
+        else:
+            data["dispatcher_state"]["last_job"] = last_job
+        result = DashboardService(FakeInspector(**data)).snapshot()
+        assert result["sections"]["dispatcher"]["status"] == "ok"
+        assert result["problems"]["count"] == 0
 
 
 def test_dashboard_container_problems_and_missing_youtrack():
@@ -449,3 +466,24 @@ def test_snapshot_cached_for_ttl_regardless_of_calls():
     second = service.snapshot()
     assert second is not first
     assert inspector.metrics_calls == 2
+
+
+def test_snapshot_cache_timestamp_set_after_slow_collection():
+    class SlowInspector(FakeInspector):
+        def __init__(self) -> None:
+            super().__init__()
+            self.metrics_calls = 0
+
+        def metrics(self) -> dict[str, Any]:
+            self.metrics_calls += 1
+            now[0] += 3.0
+            return super().metrics()
+
+    now = [100.0]
+    inspector = SlowInspector()
+    service = DashboardService(inspector, ttl_seconds=2.0, clock=lambda: now[0])
+    first = service.snapshot()
+    assert inspector.metrics_calls == 1
+    assert service.snapshot() is first
+    assert inspector.metrics_calls == 1
+    assert "только для чтения" in (DashboardService.snapshot.__doc__ or "")
