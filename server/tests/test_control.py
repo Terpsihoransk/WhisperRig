@@ -72,8 +72,15 @@ def test_whisperrig_restart_only_uses_no_block():
     ok = control.service("restart", "whisperrig")
     assert ok.ok is True
     assert "Сервис перезапущен" in ok.message
-    assert runner.calls[0][0] == [
-        "systemctl",
+    assert runner.calls[0][0][0:4] == [
+        "systemd-run",
+        "--user",
+        "--on-active=1",
+        "--collect",
+    ]
+    assert runner.calls[0][0][4].startswith("--unit=whisperrig-restart-")
+    assert runner.calls[0][0][5:] == [
+        "/usr/bin/systemctl",
         "--user",
         "--no-block",
         "restart",
