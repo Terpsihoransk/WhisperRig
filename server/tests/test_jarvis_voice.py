@@ -104,7 +104,7 @@ def test_client_voice_sends_multipart_and_parses_audio(tmp_path: Path, caplog):
 
     caplog.set_level(logging.DEBUG)
     http = httpx.Client(transport=httpx.MockTransport(handler))
-    client = JarvisClient("http://jarvis.test", _token_file(tmp_path), http_client=http)
+    client = JarvisClient("http://127.0.0.1:8788", _token_file(tmp_path), http_client=http)
     result = client.voice(audio, "kate", synthesize=True)
 
     assert result["person"] == "Катя"
@@ -127,7 +127,7 @@ def test_client_voice_errors_timeout_and_no_token_leak(tmp_path: Path, caplog):
         raise httpx.ReadTimeout("slow", request=request)
 
     client = JarvisClient(
-        "http://jarvis.test",
+        "http://127.0.0.1:8788",
         _token_file(tmp_path),
         http_client=httpx.Client(transport=httpx.MockTransport(timeout_handler)),
     )
@@ -148,7 +148,7 @@ def test_client_voice_errors_timeout_and_no_token_leak(tmp_path: Path, caplog):
         )
 
     client = JarvisClient(
-        "http://jarvis.test",
+        "http://127.0.0.1:8788",
         _token_file(tmp_path),
         http_client=httpx.Client(transport=httpx.MockTransport(recognition_handler)),
     )
@@ -164,7 +164,7 @@ def test_client_voice_errors_timeout_and_no_token_leak(tmp_path: Path, caplog):
         raise httpx.ConnectError("нет связи", request=request)
 
     client = JarvisClient(
-        "http://jarvis.test",
+        "http://127.0.0.1:8788",
         _token_file(tmp_path),
         http_client=httpx.Client(transport=httpx.MockTransport(connect_handler)),
     )
@@ -204,9 +204,38 @@ class FakeVoiceJarvis:
         return payload
 
 
-def _make_app(settings):
+class _FakeInspector:
+    def __init__(self, *, active: bool = True) -> None:
+        self.active = active
+
+    def services(self) -> dict[str, Any]:
+        return {
+            "error": None,
+            "items": [
+                {
+                    "unit": "jarvis-voice",
+                    "label": "Джарвис",
+                    "state": "active" if self.active else "inactive",
+                    "active": self.active,
+                    "error": None,
+                }
+            ],
+        }
+
+
+class _FakeDashboard:
+    def __init__(self, *, active: bool = True) -> None:
+        self.inspector = _FakeInspector(active=active)
+
+
+def _make_app(settings, *, active: bool = True):
     jarvis = FakeVoiceJarvis()
-    app = create_app(settings, password_hasher=FAST_HASHER, jarvis=jarvis)
+    app = create_app(
+        settings,
+        password_hasher=FAST_HASHER,
+        dashboard=_FakeDashboard(active=active),
+        jarvis=jarvis,
+    )
     app.state.auth.create_user("kate", "correct-horse-battery")
     app.state.auth.create_user("stepan", "another-secret-password")
     return app, jarvis
@@ -443,3 +472,19 @@ def test_voice_maps_jarvis_errors(settings):
         )
         assert bad_audio.status_code == 502
         assert bad_audio.json()["error"]["code"] == "jarvis_bad_response"
+
+
+def test_voice_rejected_when_service_stopped(settings):
+    app, jarvis = _make_app(settings, active=False)
+    audio = make_wav()
+    body, content_type = build_multipart({"synthesize": "true"}, {"audio": ("command.wav", audio)})
+    with TestClient(app) as client:
+        csrf = _web_login(client)
+        response = client.post(
+            "/api/v1/jarvis/voice",
+            content=body,
+            headers={"Content-Type": content_type, **csrf},
+        )
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "jarvis_unavailable"
+        assert jarvis.calls == []

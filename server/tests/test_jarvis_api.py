@@ -537,6 +537,44 @@ def test_jarvis_error_mapping(settings):
             assert body["error"]["message"] == "Текст ошибки Джарвиса"
 
 
+def test_jarvis_unknown_upstream_errors_map_by_status(settings):
+    app, jarvis, _control, _inspector = _make_app(settings)
+    with TestClient(app) as client:
+        _web_login(client)
+        cases = [
+            ("internal_error", 500, 502, "jarvis_upstream_error"),
+            ("method_not_allowed", 405, 400, "jarvis_bad_request"),
+            ("payload_too_large", 413, 413, "jarvis_payload_too_large"),
+            ("forbidden", 403, 502, "jarvis_auth_failed"),
+        ]
+        for upstream_code, upstream_status, expected_status, expected_code in cases:
+            jarvis.error = JarvisError(upstream_code, "Ошибка апстрима", upstream_status)
+            response = client.get("/api/v1/jarvis/reminders")
+            assert response.status_code == expected_status, upstream_code
+            assert response.json()["error"]["code"] == expected_code
+
+
+def test_jarvis_mutations_rejected_when_service_stopped(settings):
+    app, jarvis, _control, _inspector = _make_app(settings, active=False)
+    with TestClient(app) as client:
+        csrf = _web_login(client)
+        requests = [
+            ("post", "/api/v1/jarvis/reminders", {"kind": "reminder", "due": 1800000100, "text": "Чай"}),
+            ("put", "/api/v1/jarvis/reminders/r1", {"text": "Новый"}),
+            ("patch", "/api/v1/jarvis/reminders/r1", {"repeat_sec": 60}),
+            ("delete", "/api/v1/jarvis/reminders/r1", None),
+            ("put", "/api/v1/jarvis/alarm", {"enabled": False}),
+            ("post", "/api/v1/jarvis/alarm/test", None),
+            ("put", "/api/v1/jarvis/settings/opencode", {"enabled": False}),
+            ("post", "/api/v1/jarvis/command", {"text": "который час"}),
+        ]
+        for method, path, payload in requests:
+            response = client.request(method, path, json=payload, headers=csrf)
+            assert response.status_code == 503, (method, path)
+            assert response.json()["error"]["code"] == "jarvis_unavailable"
+        assert jarvis.calls == []
+
+
 def test_service_start_and_stop_through_action_registry(settings):
     app, _jarvis, control, inspector = _make_app(settings, active=False)
     with TestClient(app) as client:
