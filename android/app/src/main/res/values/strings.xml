@@ -284,8 +284,9 @@
     <string name="dispatcher_open_log">Открыть лог</string>
     <string name="dispatcher_log_opened">Лог открыт</string>
     <string name="dispatcher_no_log">лог не указан</string>
-    <string name="dispatcher_last_title">Последний job</string>
+    <string name="dispatcher_last_title">Последние job</string>
     <string name="dispatcher_last_empty">Завершённых job ещё не было.</string>
+    <string name="dispatcher_recent_jobs_count">последние %1$d</string>
     <string name="dispatcher_field_issue">Задача</string>
     <string name="dispatcher_field_role">Роль</string>
     <string name="dispatcher_field_agent">Агент</string>
@@ -308,6 +309,11 @@
     <string name="dispatcher_recent_errors_empty">Список последних ошибок пуст.</string>
     <string name="dispatcher_recent_network_empty">Список последних сетевых сбоев пуст.</string>
     <string name="dispatcher_recent_actions_title">Последние действия</string>
+    <string name="dispatcher_recent_events_title">Последние ошибки и действия</string>
+    <string name="dispatcher_recent_events_empty">Событий и ошибок пока нет.</string>
+    <string name="dispatcher_event_kind_error">ошибка</string>
+    <string name="dispatcher_event_kind_network">сеть</string>
+    <string name="dispatcher_event_kind_action">действие</string>
     <string name="dispatcher_logs_title">Логи запусков</string>
     <string name="dispatcher_logs_empty">Логов запусков нет.</string>
     <string name="dispatcher_log_issue">Задача: %1$s</string>

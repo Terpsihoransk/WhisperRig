@@ -205,6 +205,19 @@ class SectionsModelsTest {
                 "log_name": "run-WR-2-reviewer.log",
                 "log_size_kb": 4.6
               },
+              "recent_jobs": [
+                {
+                  "project": "WhisperRig",
+                  "issue": "WR-4",
+                  "role": "developer",
+                  "user": "Kate",
+                  "agent": "kate-developer",
+                  "finished_at": 1798304470000,
+                  "outcome": "error",
+                  "log_name": "run-WR-4-developer.log",
+                  "log_size_kb": 8.5
+                }
+              ],
               "dispatcher_errors": {
                 "error_count": 1,
                 "last_error": {"text": "timeout", "at": 1798304000000},
@@ -240,6 +253,10 @@ class SectionsModelsTest {
         assertEquals(12.5, status.activeJobs.single().logSizeKb)
         assertEquals("success", status.lastJob?.outcome)
         assertEquals(4.6, status.lastJob?.logSizeKb)
+        assertEquals(1, status.recentJobs.size)
+        assertEquals("WR-4", status.recentJobs.single().issue)
+        assertEquals("error", status.recentJobs.single().outcome)
+        assertEquals(8.5, status.recentJobs.single().logSizeKb)
         assertEquals(1, status.dispatcherErrors.errorCount)
         assertEquals("timeout", status.dispatcherErrors.lastError?.text)
         assertEquals(1, status.logs.size)

@@ -190,7 +190,7 @@ export function Dashboard({
         </div>
       </aside>
 
-      <div className="frame">
+      <div className={page === 'opencode' ? 'frame frame--fill' : 'frame'}>
         <header className="topbar">
           <p className="crumb">
             {page === 'project'
@@ -245,7 +245,7 @@ export function Dashboard({
         )}
 
         {page === 'opencode' ? (
-          <div className="shell-embed">
+          <div className="shell-embed shell-embed--fill">
             <OpenCodePage
               initialSessionId={openCodeSession ?? undefined}
               onUnauthorized={onUnauthorized}

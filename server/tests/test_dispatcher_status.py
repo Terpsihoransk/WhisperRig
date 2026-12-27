@@ -267,6 +267,57 @@ def test_status_combines_files_processes_projects_and_errors(tmp_path):
     assert "/home/" not in serialized
 
 
+def test_status_builds_recent_jobs_from_last_runs_with_limit(tmp_path):
+    paths = _write_fixture(tmp_path)
+    for index in range(7):
+        log = paths["runs"] / f"20261227-02000{index}-WR-1-developer.log"
+        rc = 0 if index % 2 == 0 else 1
+        log.write_text(
+            "\n".join(
+                [
+                    "AGENT: kate-developer",
+                    "TITLE: WR-1: developer (Kate) — Test",
+                    "STARTED: 2026-12-27T02:00:00+07:00",
+                    "=== PROMPT ===",
+                    "Исполнитель: Kate",
+                    f"=== END rc={rc} timed_out=False duration=1.0s ===",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        os.utime(log, (3000 + index, 3000 + index))
+    runner = FakeRunner(status_payload=_status_payload())
+    service = DispatcherService(
+        DispatcherSources(
+            status_file=paths["status"],
+            state_file=paths["state"],
+            runs_dir=paths["runs"],
+            status_script=paths["script"],
+            run_command=runner,
+        )
+    )
+
+    data = service.status()
+    recent = data["recent_jobs"]
+
+    assert len(recent) == 6
+    assert [job["log_name"] for job in recent] == [
+        f"20261227-02000{index}-WR-1-developer.log" for index in range(6, 0, -1)
+    ]
+    assert recent[0]["issue"] == "WR-1"
+    assert recent[0]["role"] == "developer"
+    assert recent[0]["user"] == "Kate"
+    assert recent[0]["agent"] == "kate-developer"
+    assert recent[0]["project"] == "WhisperRig"
+    assert recent[0]["outcome"] == "success"
+    assert recent[1]["outcome"] == "error"
+    assert recent[0]["finished_at"] == 3006000
+    assert recent[0]["started_at"] is not None
+    assert recent[0]["log_size_kb"] is not None
+    serialized = json.dumps(data, ensure_ascii=False)
+    assert str(paths["runs"]) not in serialized
+
+
 def test_status_falls_back_to_state_last_job_and_process_without_status_update(tmp_path):
     paths = _write_fixture(tmp_path)
     status = json.loads(paths["status"].read_text(encoding="utf-8"))

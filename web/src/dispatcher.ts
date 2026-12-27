@@ -67,6 +67,7 @@ export type DispatcherStatus = {
   poll_interval_seconds: number | null
   active_jobs: DispatcherJobDetail[]
   last_job: DispatcherJobDetail | null
+  recent_jobs: DispatcherJobDetail[]
   dispatcher_errors: DispatcherErrors
   last_action: DispatcherActionEntry | null
   recent_actions: DispatcherActionEntry[]

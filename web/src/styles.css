@@ -250,7 +250,7 @@
 
 .theme-picker select:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .page {
@@ -377,6 +377,37 @@
 .shell-embed .yt-page {
   padding-top: var(--space-24);
   padding-bottom: var(--space-40);
+}
+
+/* OpenCode занимает ровно видимую область: сессии и переписка прокручиваются внутри. */
+.frame--fill {
+  height: 100svh;
+  overflow: hidden;
+}
+
+.frame--fill .shell-embed--fill {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell-embed--fill .oc-root {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.shell-embed--fill .oc-page {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  gap: var(--space-16);
+  padding-top: var(--space-16);
+  padding-bottom: var(--space-12);
 }
 
 /* --- нижняя навигация --- */
@@ -785,7 +816,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 input:disabled,
@@ -1051,6 +1082,21 @@ button.small-button.btn {
     padding-bottom: var(--space-32);
   }
 
+  .frame--fill {
+    height: auto;
+    min-height: 100svh;
+    overflow: visible;
+  }
+
+  .frame--fill .shell-embed--fill {
+    overflow: visible;
+  }
+
+  .shell-embed--fill .oc-root,
+  .shell-embed--fill .oc-page {
+    height: auto;
+  }
+
   .shell-toast {
     left: var(--space-16);
     right: var(--space-16);
@@ -1128,6 +1174,17 @@ button.small-button.btn {
   grid-template-columns: minmax(0, 1fr) minmax(280px, 0.55fr);
   gap: var(--space-16);
   align-items: start;
+  min-width: 0;
+}
+
+.dispatcher-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.dispatcher-pair > .panel {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 
@@ -2145,7 +2202,7 @@ button.small-button.btn {
 
 .docker-row:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .docker-row--active {

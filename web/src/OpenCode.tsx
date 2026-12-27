@@ -208,6 +208,8 @@ export function OpenCodePage({
   const agentRef = useRef<string | null>(null)
   const messagesRequestRef = useRef(0)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const chatRef = useRef<HTMLDivElement | null>(null)
+  const stickToBottomRef = useRef(true)
   const reconnectRef = useRef(false)
   const onEventRef = useRef<(event: OcEvent) => void>(() => {})
   const refreshAfterReconnectRef = useRef<() => void>(() => {})
@@ -855,6 +857,21 @@ export function OpenCodePage({
   })
   const lastVisible = visibleMessages[visibleMessages.length - 1]
   const awaitingAssistant = busy && (!lastVisible || lastVisible.role !== 'assistant')
+  const lastVisibleText = lastVisible?.text ?? ''
+  const visibleMessagesCount = visibleMessages.length
+
+  useEffect(() => {
+    stickToBottomRef.current = true
+  }, [sessionId])
+
+  useEffect(() => {
+    const element = chatRef.current
+    if (!element || !stickToBottomRef.current) {
+      return
+    }
+    element.scrollTop = element.scrollHeight
+  }, [sessionId, visibleMessagesCount, lastVisibleText, awaitingAssistant])
+
   const currentAgentValue = currentSession?.agent ?? ''
   const currentModelValue = modelRefValue(currentSession?.model)
   const currentModelInList =
@@ -896,7 +913,7 @@ export function OpenCodePage({
           <p className="oc-empty">Загрузка проектов и сессий…</p>
         ) : (
           <div className="oc-layout">
-            <aside className="oc-stack" aria-label="Проекты и сессии">
+            <aside className="oc-stack oc-sidebar" aria-label="Проекты и сессии">
               <section className="oc-panel" aria-labelledby="oc-proj-title">
                 <div className="oc-panel__head">
                   <h2 className="oc-panel__title" id="oc-proj-title">
@@ -999,7 +1016,11 @@ export function OpenCodePage({
               </section>
             </aside>
 
-            <section className="oc-panel oc-stack" id="chat" aria-labelledby="oc-chat-title">
+            <section
+              className="oc-panel oc-stack oc-chat-panel"
+              id="chat"
+              aria-labelledby="oc-chat-title"
+            >
               {!currentSession ? (
                 <div className="oc-empty-state">
                   <h2 className="oc-panel__title" id="oc-chat-title">
@@ -1079,7 +1100,17 @@ export function OpenCodePage({
                     </p>
                   )}
 
-                  <div className="oc-chat" role="log" aria-label="Переписка в сессии">
+                  <div
+                    ref={chatRef}
+                    className="oc-chat"
+                    role="log"
+                    aria-label="Переписка в сессии"
+                    onScroll={(event) => {
+                      const element = event.currentTarget
+                      stickToBottomRef.current =
+                        element.scrollHeight - element.scrollTop - element.clientHeight < 80
+                    }}
+                  >
                     {visibleMessages.length === 0 && !busy && (
                       <p className="oc-empty">Сообщений пока нет — напишите первый запрос.</p>
                     )}
