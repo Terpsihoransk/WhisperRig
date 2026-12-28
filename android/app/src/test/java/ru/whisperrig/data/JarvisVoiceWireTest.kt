@@ -37,10 +37,10 @@ class JarvisVoiceWireTest {
             assertEquals("который час", result.text)
             assertEquals("Bearer tok-1", authorization)
             assertTrue(contentType.startsWith("multipart/form-data; boundary="))
-            assertTrue(body.contains("Content-Disposition: form-data; name=audio; filename=\"command.wav\""))
+            assertTrue(body.contains("Content-Disposition: form-data; name=\"audio\"; filename=\"command.wav\""))
             assertTrue(body.contains("Content-Type: audio/wav"))
             assertTrue(body.contains("RIFF-data"))
-            assertTrue(body.contains("Content-Disposition: form-data; name=synthesize"))
+            assertTrue(body.contains("Content-Disposition: form-data; name=\"synthesize\""))
             assertTrue(body.contains("\r\n\r\ntrue"))
         } finally {
             server.stop(0)
