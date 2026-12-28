@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
 
-export type Theme = 'dark' | 'light'
+export type Theme = 'dark' | 'light' | 'warm'
+
+export const THEME_LABELS: Record<Theme, string> = {
+  dark: 'Тихий лес',
+  light: 'Светлая',
+  warm: 'Тёплый уголь',
+}
 
 const STORAGE_KEY = 'whisperrig.theme'
 
 export function readStoredTheme(): Theme {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY)
-    if (stored === 'dark' || stored === 'light') {
+    if (stored === 'dark' || stored === 'light' || stored === 'warm') {
       return stored
     }
   } catch {
@@ -27,7 +33,7 @@ export function applyTheme(theme: Theme): void {
   }
 }
 
-export function useTheme(): { theme: Theme; toggleTheme: () => void } {
+export function useTheme(): { theme: Theme; setTheme: (theme: Theme) => void } {
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme())
 
   useEffect(() => {
@@ -39,9 +45,9 @@ export function useTheme(): { theme: Theme; toggleTheme: () => void } {
     }
   }, [theme])
 
-  const toggleTheme = useCallback(() => {
-    setTheme((current) => (current === 'dark' ? 'light' : 'dark'))
+  const changeTheme = useCallback((next: Theme) => {
+    setTheme(next)
   }, [])
 
-  return { theme, toggleTheme }
+  return { theme, setTheme: changeTheme }
 }

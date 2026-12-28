@@ -117,6 +117,7 @@ def test_catalog_whitelist_excludes_whisperrig(settings):
             "opentunnel-default",
         ]
         assert "whisperrig" not in units
+        assert body["restart_only_units"] == [{"unit": "whisperrig", "label": "WhisperRig"}]
         assert [item["action"] for item in body["service_actions"]] == [
             "service.start",
             "service.stop",
@@ -217,7 +218,6 @@ def test_actions_outside_whitelist_rejected_and_audited(settings):
     with TestClient(app) as client:
         headers = _bearer(client)
         cases = [
-            {"action": "service.restart", "unit": "whisperrig"},
             {"action": "shell.exec", "unit": None},
             {"action": "service.restart", "unit": "jarvis-voice; rm -rf /"},
             {"action": "service.restart", "unit": "opencode-server --now"},
@@ -249,10 +249,43 @@ def test_actions_outside_whitelist_rejected_and_audited(settings):
 
         audit = client.get("/api/v1/server/audit", headers=headers).json()["items"]
         refused = [item for item in audit if item["event"] == "action_refused"]
-        assert len(refused) == 7
+        assert len(refused) == 6
         assert all(item["username"] == "kate" for item in refused)
         reasons = {item["details"]["reason"] for item in refused}
         assert {"unit_not_allowed", "action_not_allowed", "unexpected_unit", "unit_required"} <= reasons
+
+
+def test_whisperrig_restart_allowed_but_start_stop_rejected(settings):
+    app, control, _now = _make_app(settings)
+    with TestClient(app) as client:
+        headers = _bearer(client)
+        requested = client.post(
+            "/api/v1/server/actions/request",
+            json={"action": "service.restart", "unit": "whisperrig"},
+            headers=headers,
+        )
+        assert requested.status_code == 200
+        data = requested.json()
+        assert data["unit"] == "whisperrig"
+        confirmed = client.post(
+            "/api/v1/server/actions/confirm",
+            json={"confirmation_id": data["confirmation_id"]},
+            headers=headers,
+        )
+        assert confirmed.status_code == 200
+        assert confirmed.json()["status"] == "ok"
+        assert control.service_calls == [("restart", "whisperrig")]
+
+        for action in ("service.start", "service.stop"):
+            refused = client.post(
+                "/api/v1/server/actions/request",
+                json={"action": action, "unit": "whisperrig"},
+                headers=headers,
+            )
+            assert refused.status_code == 403
+            assert refused.json()["error"]["code"] == "action_not_allowed"
+            assert "только перезапуск" in refused.json()["error"]["message"]
+        assert control.service_calls == [("restart", "whisperrig")]
 
 
 def test_confirmation_expires_and_is_not_executed(settings):

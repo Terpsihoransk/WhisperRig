@@ -5,6 +5,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.whisperrig.data.NotificationSection
 import ru.whisperrig.notifications.NotificationDeepLink
 import ru.whisperrig.ui.WhisperRigRoot
@@ -19,7 +21,8 @@ class MainActivity : ComponentActivity() {
         container = (application as WhisperRigApplication).container
         handleDeepLink(intent)
         setContent {
-            WhisperRigTheme(darkTheme = true) {
+            val themeMode by container.themeController.mode.collectAsStateWithLifecycle()
+            WhisperRigTheme(theme = themeMode) {
                 WhisperRigRoot(container)
             }
         }

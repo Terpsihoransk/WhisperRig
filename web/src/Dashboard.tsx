@@ -10,9 +10,11 @@ import { NAV_ITEMS } from './nav'
 import type { PageId } from './nav'
 import { OpenCodePage } from './OpenCode'
 import { DockerPage } from './DockerPage'
+import { ProjectPage } from './ProjectPage'
 import { ServerPage } from './ServerPage'
+import { SettingsPage, formatDeviceDate } from './SettingsPage'
 import type { Theme } from './theme'
-import { ConfirmDialog, EmptyState, OfflineBanner, ThemeToggle, Toast } from './ui'
+import { ConfirmDialog, OfflineBanner, ThemeToggle, Toast } from './ui'
 import type { ToastMessage } from './ui'
 import { YouTrackPage } from './YouTrack'
 
@@ -35,7 +37,7 @@ const SECTION_LEDES: Record<'server' | 'docker' | 'dispatcher' | 'settings', str
   server: 'Метрики сервера, службы и действия из белого списка. Опасные операции требуют подтверждения и пишутся в журнал.',
   docker: 'Контейнеры, их состояние, логи и остановка через подтверждение. Удаление и exec запрещены.',
   dispatcher: 'Служба диспетчера YouTrack, активные и последний запуски, ошибки и логи.',
-  settings: 'Раздел находится в разработке: профиль, настройки уведомлений и тихие часы появятся в следующих задачах.',
+  settings: 'Профиль, устройства, категории уведомлений и тихие часы. Изменения применяются сразу.',
 }
 
 function usePageClock(): { date: string; time: string } {
@@ -50,72 +52,6 @@ function usePageClock(): { date: string; time: string } {
   }
 }
 
-function deviceName(device: Device): string {
-  return device.current ? `${device.name} · это устройство` : device.name
-}
-
-function DevicesPanel({
-  devices,
-  busy,
-  onRequestRevoke,
-}: {
-  devices: Device[]
-  busy: boolean
-  onRequestRevoke: (device: Device) => void
-}) {
-  return (
-    <section className="panel" aria-labelledby="devices-title">
-      <div className="panel__head">
-        <h2 className="panel__title" id="devices-title">
-          Устройства
-        </h2>
-        <span className="panel__meta">
-          {devices.length > 0 ? `активных: ${devices.length}` : 'активных нет'}
-        </span>
-      </div>
-      {devices.length === 0 ? (
-        <EmptyState
-          title="Активных устройств нет"
-          text="Вход в панель не привязан ни к одному устройству."
-        />
-      ) : (
-        <ul className="data-list">
-          {devices.map((device) => (
-            <li key={device.id} className="data-row device-row">
-              <div className="data-row__main device-row__main">
-                <div className="device-row__text">
-                  <span className="device-name">{device.name}</span>
-                  <div className="data-row__meta device-meta">
-                    <span className="badge badge--off">
-                      {device.kind === 'web' ? 'Веб' : 'Android'}
-                    </span>
-                    {device.current && <span className="badge badge--accent">это устройство</span>}
-                    <span>
-                      Вход: {formatDeviceDate(device.created_at)} · Активность:{' '}
-                      {formatDeviceDate(device.last_seen_at)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="data-row__end">
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => onRequestRevoke(device)}
-                  disabled={busy}
-                  aria-label={`Отозвать ${deviceName(device)}`}
-                >
-                  Отозвать
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  )
-}
-
 export function Dashboard({
   me,
   devices,
@@ -128,7 +64,7 @@ export function Dashboard({
   page,
   theme,
   toast,
-  onToggleTheme,
+  onThemeChange,
   onPageChange,
   onLogout,
   onRevoke,
@@ -147,7 +83,7 @@ export function Dashboard({
   page: PageId
   theme: Theme
   toast: ToastMessage | null
-  onToggleTheme: () => void
+  onThemeChange: (theme: Theme) => void
   onPageChange: (page: PageId) => void
   onLogout: () => void
   onRevoke: (id: number) => void
@@ -156,8 +92,13 @@ export function Dashboard({
   onDismissToast: () => void
 }) {
   const [revokeDevice, setRevokeDevice] = useState<Device | null>(null)
+  const [projectName, setProjectName] = useState('')
+  const [dispatcherLog, setDispatcherLog] = useState<string | null>(null)
+  const [openCodeSession, setOpenCodeSession] = useState<string | null>(null)
+  const [youTrackIssue, setYouTrackIssue] = useState<string | null>(null)
   const clock = usePageClock()
-  const currentSection = NAV_ITEMS.find((item) => item.id === page) ?? NAV_ITEMS[0]
+  const activeNavPage: PageId = page === 'project' ? 'dispatcher' : page
+  const currentSection = NAV_ITEMS.find((item) => item.id === activeNavPage) ?? NAV_ITEMS[0]
   const snapshotTime = dashboard ? formatSnapshotTime(dashboard.generated_at) : null
   const userInitial = (me.user.username.trim()[0] ?? '?').toUpperCase()
   const deviceKind = me.device.kind === 'android' ? 'Android' : 'Веб'
@@ -174,6 +115,45 @@ export function Dashboard({
         ? 'live live--warn'
         : 'live live--error'
 
+  function changePage(next: PageId) {
+    if (next !== 'dispatcher') {
+      setDispatcherLog(null)
+    }
+    if (next !== 'opencode') {
+      setOpenCodeSession(null)
+    }
+    if (next !== 'youtrack') {
+      setYouTrackIssue(null)
+    }
+    onPageChange(next)
+  }
+
+  function openProject(name: string) {
+    if (!name) {
+      return
+    }
+    setProjectName(name)
+    setDispatcherLog(null)
+    setOpenCodeSession(null)
+    setYouTrackIssue(null)
+    onPageChange('project')
+  }
+
+  function openDispatcherLog(name: string) {
+    setDispatcherLog(name)
+    onPageChange('dispatcher')
+  }
+
+  function openOpenCodeSession(sessionId: string) {
+    setOpenCodeSession(sessionId)
+    onPageChange('opencode')
+  }
+
+  function openYouTrackIssue(issue: string) {
+    setYouTrackIssue(issue)
+    onPageChange('youtrack')
+  }
+
   return (
     <div className="app">
       <a className="skip-link" href="#main">
@@ -189,8 +169,8 @@ export function Dashboard({
                 <button
                   type="button"
                   className="rail-link"
-                  aria-current={page === item.id ? 'page' : undefined}
-                  onClick={() => onPageChange(item.id)}
+                  aria-current={activeNavPage === item.id ? 'page' : undefined}
+                  onClick={() => changePage(item.id)}
                 >
                   <span className="nav-idx">{item.index}</span>
                   {item.label}
@@ -210,9 +190,13 @@ export function Dashboard({
         </div>
       </aside>
 
-      <div className="frame">
+      <div className={page === 'opencode' ? 'frame frame--fill' : 'frame'}>
         <header className="topbar">
-          <p className="crumb">{currentSection.label.toLowerCase()} / нейроконтур смены</p>
+          <p className="crumb">
+            {page === 'project'
+              ? `диспетчер / проекты / ${projectName} / следы мышления`
+              : `${currentSection.label.toLowerCase()} / нейроконтур смены`}
+          </p>
           <div className="topbar__end">
             <span className={liveClass} role="status">
               <svg width="72" height="16" viewBox="0 0 72 16" aria-hidden="true">
@@ -229,7 +213,7 @@ export function Dashboard({
             <span>{clock.date}</span>
             <span className="topbar__time">{clock.time}</span>
             <span>UTC+7</span>
-            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            <ThemeToggle theme={theme} onChange={onThemeChange} />
             <button
               type="button"
               className="btn btn--ghost theme-btn"
@@ -261,8 +245,11 @@ export function Dashboard({
         )}
 
         {page === 'opencode' ? (
-          <div className="shell-embed">
-            <OpenCodePage onUnauthorized={onUnauthorized} />
+          <div className="shell-embed shell-embed--fill">
+            <OpenCodePage
+              initialSessionId={openCodeSession ?? undefined}
+              onUnauthorized={onUnauthorized}
+            />
           </div>
         ) : page === 'jarvis' ? (
           <div className="shell-embed">
@@ -270,8 +257,22 @@ export function Dashboard({
           </div>
         ) : page === 'youtrack' ? (
           <div className="shell-embed">
-            <YouTrackPage onUnauthorized={onUnauthorized} />
+            <YouTrackPage
+              initialIssueId={youTrackIssue ?? undefined}
+              onUnauthorized={onUnauthorized}
+            />
           </div>
+        ) : page === 'project' && projectName ? (
+          <main className="page" id="main">
+            <ProjectPage
+              project={projectName}
+              onBack={() => changePage('dispatcher')}
+              onOpenLog={openDispatcherLog}
+              onOpenSession={openOpenCodeSession}
+              onOpenIssue={openYouTrackIssue}
+              onUnauthorized={onUnauthorized}
+            />
+          </main>
         ) : (
           <main className={page === 'dashboard' ? 'page dashboard-page' : 'page'} id="main">
             {page === 'dashboard' ? (
@@ -281,91 +282,44 @@ export function Dashboard({
                   dashboardLoading={dashboardLoading}
                   dashboardError={dashboardError}
                   busy={busy}
-                  onPageChange={onPageChange}
+                  onPageChange={changePage}
+                  onOpenProject={openProject}
                   onRetry={onRetry}
                 />
-                <DevicesPanel
-                  devices={devices}
-                  busy={busy}
-                  onRequestRevoke={setRevokeDevice}
-                />
+                <div className="dashboard-shortcuts">
+                  <button type="button" className="btn btn--ghost" onClick={() => changePage('settings')}>
+                    Устройства и уведомления
+                  </button>
+                </div>
               </>
             ) : page === 'server' ? (
-              <>
-                <header className="page-head">
-                  <div className="page-head__text">
-                    <h1>Сервер</h1>
-                    <p className="page-lede">{SECTION_LEDES.server}</p>
-                  </div>
-                  {(dashboard?.services.items.length ?? 0) > 0 && (
-                    <div className="page-head__metric">
-                      <p
-                        className="head-metric"
-                        aria-label={`${dashboard?.services.items.filter((item) => item.active === true).length ?? 0} из ${dashboard?.services.items.length ?? 0} служб активны`}
-                      >
-                        {dashboard?.services.items.filter((item) => item.active === true).length ?? 0}
-                        <small>/{dashboard?.services.items.length ?? 0}</small>
-                      </p>
-                      <p className="head-metric__cap">служб активно</p>
-                    </div>
-                  )}
-                </header>
-                <ServerPage
-                  dashboard={dashboard}
-                  dashboardLoading={dashboardLoading}
-                  dashboardError={dashboardError}
-                  onRefresh={onRetry}
-                />
-              </>
+              <ServerPage
+                dashboard={dashboard}
+                dashboardLoading={dashboardLoading}
+                dashboardError={dashboardError}
+                onRefresh={onRetry}
+                lede={SECTION_LEDES.server}
+              />
             ) : page === 'docker' ? (
-              <>
-                <header className="page-head">
-                  <div className="page-head__text">
-                    <h1>Docker</h1>
-                    <p className="page-lede">{SECTION_LEDES.docker}</p>
-                  </div>
-                  {dashboard?.docker.summary && (
-                    <div className="page-head__metric">
-                      <p
-                        className="head-metric"
-                        aria-label={`${dashboard.docker.summary.running} из ${dashboard.docker.summary.total} контейнеров запущены`}
-                      >
-                        {dashboard.docker.summary.running}
-                        <small>/{dashboard.docker.summary.total}</small>
-                      </p>
-                      <p className="head-metric__cap">контейнеров запущено</p>
-                    </div>
-                  )}
-                </header>
-                <DockerPage />
-              </>
+              <DockerPage lede={SECTION_LEDES.docker} />
             ) : page === 'dispatcher' ? (
-              <>
-                <header className="page-head">
-                  <div className="page-head__text">
-                    <h1>Диспетчер</h1>
-                    <p className="page-lede">{SECTION_LEDES.dispatcher}</p>
-                  </div>
-                </header>
-                <DispatcherPage />
-              </>
+              <DispatcherPage
+                lede={SECTION_LEDES.dispatcher}
+                initialLog={dispatcherLog}
+                onOpenProject={openProject}
+              />
             ) : page === 'agents' ? (
               <AgentsPage currentUser={me.user.username} onUnauthorized={onUnauthorized} />
             ) : (
-              <>
-                <header className="page-head">
-                  <div className="page-head__text">
-                    <h1>Настройки</h1>
-                    <p className="page-lede">{SECTION_LEDES.settings}</p>
-                  </div>
-                </header>
-                <section className="panel">
-                  <EmptyState
-                    title="Раздел в разработке"
-                    text="Профиль, категории уведомлений и тихие часы появятся в следующих задачах. Список устройств с отзывом уже доступен на дашборде."
-                  />
-                </section>
-              </>
+              <SettingsPage
+                me={me}
+                devices={devices}
+                busy={busy}
+                lede={SECTION_LEDES.settings}
+                onRequestRevoke={setRevokeDevice}
+                onLogout={onLogout}
+                onUnauthorized={onUnauthorized}
+              />
             )}
           </main>
         )}
@@ -382,8 +336,8 @@ export function Dashboard({
             key={item.id}
             type="button"
             className="bottom-nav__link"
-            aria-current={page === item.id ? 'page' : undefined}
-            onClick={() => onPageChange(item.id)}
+            aria-current={activeNavPage === item.id ? 'page' : undefined}
+            onClick={() => changePage(item.id)}
           >
             {item.label}
           </button>
@@ -420,9 +374,3 @@ export function Dashboard({
   )
 }
 
-function formatDeviceDate(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString('ru-RU', { timeZone: 'Asia/Novosibirsk' })
-}

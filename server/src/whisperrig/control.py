@@ -21,6 +21,12 @@ ALLOWED_UNITS: dict[str, str] = {
     "opencode-server-stepan": "Экземпляр OpenCode (stepan)",
     "opentunnel-default": "OpenTunnel",
 }
+# Панель не может сама себя остановить или запустить, но перезапуск разрешён:
+# systemctl --no-block ставит задачу в systemd и возвращается до остановки процесса панели.
+RESTART_ONLY_UNITS: dict[str, str] = {
+    "whisperrig": "WhisperRig",
+}
+CONTROL_UNITS: dict[str, str] = {**ALLOWED_UNITS, **RESTART_ONLY_UNITS}
 SERVICE_ACTIONS = ("start", "stop", "restart")
 SERVICE_ACTION_LABELS = {
     "start": "Запустить",
@@ -66,10 +72,29 @@ class ServiceControl:
     def service(self, action: str, unit: str) -> ControlResult:
         if action not in SERVICE_ACTIONS:
             raise ValueError("Недопустимое действие над сервисом")
-        if unit not in ALLOWED_UNITS:
+        if unit not in CONTROL_UNITS:
             raise ValueError("Сервис не входит в белый список")
+        if unit in RESTART_ONLY_UNITS and action != "restart":
+            raise ValueError("Для этого сервиса разрешён только перезапуск")
+        args = ["systemctl", "--user", action, f"{unit}.service"]
+        if unit in RESTART_ONLY_UNITS and action == "restart":
+            # Запускаем перезапуск отдельным transient-таймером: дочерний systemctl
+            # не должен погибнуть вместе с останавливаемым процессом панели, а ответ
+            # и запись аудита успевают завершиться до остановки сервиса.
+            args = [
+                "systemd-run",
+                "--user",
+                "--on-active=1",
+                "--collect",
+                f"--unit=whisperrig-restart-{int(self._clock())}",
+                "/usr/bin/systemctl",
+                "--user",
+                "--no-block",
+                "restart",
+                f"{unit}.service",
+            ]
         try:
-            result = self._run(["systemctl", "--user", action, f"{unit}.service"], timeout=30)
+            result = self._run(args, timeout=30)
         except Exception as exc:  # noqa: BLE001 - systemctl может отсутствовать
             logger.warning("Действие %s над %s: %s", action, unit, type(exc).__name__)
             return ControlResult(
@@ -86,7 +111,7 @@ class ServiceControl:
         past = {"start": "Сервис запущен", "stop": "Сервис остановлен", "restart": "Сервис перезапущен"}
         return ControlResult(
             True,
-            f"{past[action]}: {ALLOWED_UNITS[unit]}",
+            f"{past[action]}: {CONTROL_UNITS[unit]}",
             {"unit": unit, "service_action": action},
         )
 

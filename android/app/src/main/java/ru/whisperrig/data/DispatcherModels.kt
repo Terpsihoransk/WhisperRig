@@ -75,6 +75,7 @@ data class DispatcherStatusDto(
     @SerialName("poll_interval_seconds") val pollIntervalSeconds: Double? = null,
     @SerialName("active_jobs") val activeJobs: List<DispatcherJobDto> = emptyList(),
     @SerialName("last_job") val lastJob: DispatcherJobDto? = null,
+    @SerialName("recent_jobs") val recentJobs: List<DispatcherJobDto> = emptyList(),
     @SerialName("dispatcher_errors") val dispatcherErrors: DispatcherErrorsDto = DispatcherErrorsDto(),
     @SerialName("last_action") val lastAction: DispatcherActionEntryDto? = null,
     @SerialName("recent_actions") val recentActions: List<DispatcherActionEntryDto> = emptyList(),

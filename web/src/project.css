@@ -1,0 +1,412 @@
+/* Страница проекта «Следы мышления»: гербарий запусков на общих токенах системы. */
+
+.project-page {
+  display: grid;
+  gap: var(--space-24);
+  min-width: 0;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--accent-hover);
+}
+
+.link-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: var(--r-xs);
+}
+
+.project-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-12) var(--space-16);
+  min-width: 0;
+}
+
+.project-toolbar > * {
+  min-width: 0;
+}
+
+.project-period {
+  min-width: 140px;
+}
+
+.project-period select {
+  width: auto;
+  min-width: 140px;
+}
+
+.project-toolbar__note {
+  flex: 1 1 260px;
+}
+
+.bloom-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-20);
+}
+
+.bloom-card {
+  display: grid;
+  gap: var(--space-8);
+  justify-items: center;
+  padding: var(--space-12) 0 0;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  min-width: 0;
+}
+
+.bloom-open {
+  display: grid;
+  gap: var(--space-8);
+  justify-items: center;
+  width: 100%;
+  max-width: 300px;
+  padding: var(--space-4) 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.bloom-open:hover .bloom-svg {
+  filter: brightness(1.06);
+}
+
+.bloom-open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.bloom-open .bloom-svg {
+  width: 100%;
+  max-width: 300px;
+  height: auto;
+}
+
+.bloom-caption {
+  justify-items: center;
+  text-align: center;
+}
+
+.bloom-role {
+  font-family: var(--font-display);
+  font-size: var(--text-18);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.bloom-role--failure {
+  color: var(--error);
+}
+
+.bloom-meta {
+  font-size: var(--text-12);
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+.bloom-sub {
+  font-size: var(--text-13);
+  color: var(--ink-2);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  font-size: var(--text-12);
+  color: var(--ink-3);
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-pill);
+}
+
+.tool-shell { background: var(--warn); }
+.tool-read { background: var(--ok); }
+.tool-edit { background: var(--cyan); }
+.tool-write { background: var(--error); }
+.tool-grep { background: var(--ink-3); }
+.tool-skill { background: var(--ink); }
+.tool-other { background: var(--ink-2); }
+
+.bloom-seed {
+  display: grid;
+  place-items: center;
+  width: 200px;
+  height: 200px;
+  padding: var(--space-16);
+  margin: var(--space-12) auto;
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--r-pill);
+  color: var(--ink-3);
+  font-size: var(--text-12);
+  text-align: center;
+}
+
+.bloom-seed__dot {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  box-shadow: var(--glow-lime);
+}
+
+.bloom-seed--empty {
+  width: 128px;
+  height: 128px;
+  margin: 0;
+  flex: none;
+}
+
+.project-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-20);
+}
+
+.project-empty h2 {
+  font-size: var(--text-22);
+}
+
+.bloom-svg {
+  animation: bloom-in 420ms var(--ease-out) both;
+}
+
+.bloom-svg .ring {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.bloom-svg .tick {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.bloom-svg .hub {
+  fill: var(--panel-2);
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.bloom-svg .id-text {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  fill: var(--ink);
+}
+
+.bloom-svg .petal {
+  fill-opacity: 0.3;
+  stroke-width: 1.2;
+  animation: bloom-petal 380ms var(--ease-out) both;
+}
+
+.bloom-svg .bead {
+  stroke: var(--bg);
+  stroke-width: 0.7;
+  animation: bloom-petal 380ms var(--ease-out) both;
+}
+
+.bloom-svg .filament {
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-opacity: 0.5;
+  stroke-width: 0.8;
+}
+
+.bloom-svg .filament-end {
+  fill: var(--ink-2);
+  fill-opacity: 0.75;
+}
+
+.bloom-svg .step-dot {
+  fill: var(--ink);
+}
+
+.bloom-svg .t-shell { fill: var(--warn); stroke: var(--warn); }
+.bloom-svg .t-read { fill: var(--ok); stroke: var(--ok); }
+.bloom-svg .t-edit { fill: var(--cyan); stroke: var(--cyan); }
+.bloom-svg .t-write { fill: var(--error); stroke: var(--error); }
+.bloom-svg .t-grep { fill: var(--ink-3); stroke: var(--ink-3); }
+.bloom-svg .t-skill { fill: var(--ink); stroke: var(--ink); }
+.bloom-svg .t-other { fill: var(--ink-2); stroke: var(--ink-2); }
+.bloom-svg .b-shell { fill: var(--warn); }
+.bloom-svg .b-read { fill: var(--ok); }
+.bloom-svg .b-edit { fill: var(--cyan); }
+.bloom-svg .b-write { fill: var(--error); }
+.bloom-svg .b-grep { fill: var(--ink-3); }
+.bloom-svg .b-skill { fill: var(--ink); }
+.bloom-svg .b-other { fill: var(--ink-2); }
+
+@keyframes bloom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bloom-petal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.project-run-dialog {
+  width: min(640px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.project-run-facts {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.project-run-facts > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.project-fact__label {
+  font-size: var(--text-12);
+  color: var(--ink-3);
+}
+
+.project-run-facts .mono {
+  overflow-wrap: anywhere;
+}
+
+.project-run-actions {
+  justify-content: flex-start;
+}
+
+.project-run-link {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-12);
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-run-link:hover .run-row__id,
+.project-run-link:hover .data-row__end {
+  color: var(--accent);
+}
+
+.project-run-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: var(--r-xs);
+}
+
+.run-row__id {
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+  color: var(--ink);
+}
+
+.project-tooltip {
+  position: fixed;
+  z-index: var(--z-toast);
+  display: grid;
+  gap: 2px;
+  max-width: 264px;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+  color: var(--ink);
+  font-size: var(--text-12);
+  line-height: 1.45;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
+.project-tooltip strong {
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .project-page {
+    gap: var(--space-16);
+  }
+
+  .bloom-grid {
+    gap: var(--space-16);
+  }
+
+  .bloom-open .bloom-svg {
+    max-width: 260px;
+  }
+
+  .project-toolbar {
+    align-items: stretch;
+  }
+
+  .project-toolbar .button-row {
+    width: 100%;
+  }
+
+  .project-run-link .data-row__end {
+    width: 100%;
+    text-align: left;
+  }
+
+  .project-run-actions {
+    justify-content: stretch;
+  }
+
+  .project-run-actions .btn {
+    flex: 1 1 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bloom-svg,
+  .bloom-svg .petal,
+  .bloom-svg .bead {
+    animation: none;
+  }
+}

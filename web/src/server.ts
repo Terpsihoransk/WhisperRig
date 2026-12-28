@@ -10,6 +10,7 @@ export type ServerActionOption = {
 
 export type ServerCatalog = {
   units: ServerUnit[]
+  restart_only_units?: ServerUnit[]
   service_actions: ServerActionOption[]
   docker_actions: ServerActionOption[]
   action_labels: Record<string, string>

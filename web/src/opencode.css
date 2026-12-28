@@ -60,7 +60,7 @@
 
 .oc-root :focus-visible {
   outline: 2px solid var(--oc-focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
   border-radius: 2px;
 }
 
@@ -74,25 +74,26 @@
 }
 
 .oc-page {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 24px;
   align-content: start;
   width: 100%;
-  max-width: 1320px;
+  max-width: var(--content-max);
   margin-inline: auto;
-  padding: 24px 24px 40px;
+  padding: 24px var(--content-pad) 40px;
 }
 
 .oc-page-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
-  gap: 16px;
+  gap: 12px;
 }
 
 .oc-page-head__text {
   display: grid;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -135,7 +136,9 @@
   display: grid;
   grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .oc-stack {
@@ -175,6 +178,57 @@
 
 .oc-panel.oc-stack {
   gap: 16px;
+}
+
+.oc-sidebar {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.oc-sidebar > .oc-panel {
+  padding: 16px;
+  gap: 8px;
+}
+
+.oc-sidebar .oc-field__hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oc-sidebar > .oc-panel:last-child {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.oc-sidebar .oc-session-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  overscroll-behavior: contain;
+}
+
+.oc-panel.oc-chat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 16px;
+  overflow: hidden;
+}
+
+.oc-panel.oc-chat-panel > * {
+  flex: none;
+}
+
+.oc-panel.oc-chat-panel > .oc-chat {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .oc-panel__head {
@@ -241,7 +295,7 @@
 .oc-field select:focus-visible,
 .oc-field textarea:focus-visible {
   outline: 2px solid var(--oc-focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .oc-field select:disabled {
@@ -380,7 +434,7 @@
 
 .oc-watch:focus-visible {
   outline: 2px solid var(--oc-focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .oc-watch:disabled {
@@ -532,7 +586,11 @@
   display: grid;
   gap: 12px;
   align-content: start;
-  min-height: 120px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  overscroll-behavior: contain;
 }
 
 .oc-msg {
@@ -674,8 +732,8 @@
 
 .oc-composer {
   display: grid;
-  gap: 8px;
-  padding: 12px;
+  gap: 6px;
+  padding: 10px;
   border: 1px solid var(--oc-line-strong);
   border-radius: 8px;
   background: var(--oc-panel);
@@ -683,7 +741,7 @@
 
 .oc-composer textarea {
   width: 100%;
-  min-height: 72px;
+  min-height: 60px;
   padding: 8px 12px;
   border: 1px solid var(--oc-line-strong);
   border-radius: 4px;
@@ -701,7 +759,7 @@
 
 .oc-composer textarea:focus-visible {
   outline: 2px solid var(--oc-focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .oc-composer textarea:disabled {
@@ -745,6 +803,12 @@
   overflow-wrap: anywhere;
 }
 
+@media (max-height: 960px) {
+  .oc-panel.oc-chat-panel > .oc-field__hint {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   .oc-page {
     gap: 16px;
@@ -753,6 +817,21 @@
 
   .oc-layout {
     grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .oc-sidebar {
+    grid-template-rows: auto auto;
+    overflow: visible;
+  }
+
+  .oc-sidebar .oc-session-list {
+    max-height: 40svh;
+  }
+
+  .oc-panel.oc-chat-panel {
+    min-height: 60svh;
+    max-height: 80svh;
   }
 }
 

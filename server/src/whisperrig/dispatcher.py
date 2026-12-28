@@ -24,10 +24,17 @@ DEFAULT_STATE_DIR = Path("~/.local/state/youtrack-dispatcher")
 DEFAULT_STATUS_SCRIPT = Path("/home/user/opencode-dispatcher/status.py")
 MAX_LOG_LINES = 1000
 MAX_LOG_LIST = 100
+RECENT_JOBS_LIMIT = 6
+JOB_HEADER_BYTES = 8192
+JOB_TAIL_BYTES = 16384
 MAX_TAIL_BYTES = 4 * 1024 * 1024
 TAIL_CHUNK_BYTES = 64 * 1024
 LOG_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.log$")
 LOG_META_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-([A-Za-z]+-[0-9]+)-([A-Za-z0-9_]+)\.log$")
+STARTED_RE = re.compile(r"^STARTED:\s*(\S+)")
+AGENT_RE = re.compile(r"^AGENT:\s*(.+)$")
+USER_RE = re.compile(r"^Исполнитель:\s*(.+)$")
+END_RE = re.compile(r"^=== END rc=(-?\d+)\s+timed_out=(True|False)")
 
 
 class DispatcherLogError(Exception):
@@ -81,6 +88,26 @@ def _pick_nonneg_int(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return 0
     return value
+
+
+def _parse_iso_ms(value: Any) -> int | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.astimezone()
+    return int(parsed.timestamp() * 1000)
+
+
+def _filename_start_ms(name: str) -> int | None:
+    try:
+        parsed = datetime.strptime(name[:15], "%Y%m%d-%H%M%S")
+    except ValueError:
+        return None
+    return int(parsed.astimezone().timestamp() * 1000)
 
 
 def _pick_error(value: Any) -> dict[str, Any] | None:
@@ -415,6 +442,122 @@ class DispatcherService:
             )
         return result
 
+    @staticmethod
+    def _issue_projects(raw_state: dict[str, Any] | None) -> dict[str, str]:
+        mapping: dict[str, str] = {}
+        state_projects = raw_state.get("projects") if raw_state else None
+        if not isinstance(state_projects, dict):
+            return mapping
+        for name, project in state_projects.items():
+            if not isinstance(name, str) or not name:
+                continue
+            issues = project.get("issues") if isinstance(project, dict) else None
+            if not isinstance(issues, dict):
+                continue
+            for issue in issues.values():
+                if not isinstance(issue, dict):
+                    continue
+                readable = _clean_text(issue.get("idReadable"), 64)
+                if readable and readable not in mapping:
+                    mapping[readable] = name
+        return mapping
+
+    def _parse_recent_job(
+        self,
+        meta: dict[str, Any],
+        issue_projects: dict[str, str],
+        last_job: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        name = meta.get("name")
+        if not isinstance(name, str) or not is_valid_log_name(name):
+            return None
+        path = self.sources.runs_dir / name
+        try:
+            size = path.stat().st_size
+            with path.open("rb") as handle:
+                head = handle.read(JOB_HEADER_BYTES)
+                if size > JOB_TAIL_BYTES:
+                    handle.seek(size - JOB_TAIL_BYTES)
+                else:
+                    handle.seek(0)
+                tail = handle.read(JOB_TAIL_BYTES)
+        except OSError:
+            return None
+        started_raw: str | None = None
+        agent: str | None = None
+        user: str | None = None
+        for raw in head.decode("utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if started_raw is None and line.startswith("STARTED:"):
+                match = STARTED_RE.match(line)
+                if match:
+                    started_raw = match.group(1)
+                continue
+            if agent is None and line.startswith("AGENT:"):
+                match = AGENT_RE.match(line)
+                if match:
+                    agent = match.group(1).strip()[:100] or None
+                continue
+            if user is None and line.startswith("Исполнитель:"):
+                match = USER_RE.match(line)
+                if match:
+                    user = match.group(1).strip()[:64] or None
+        outcome: str | None = None
+        for raw in tail.decode("utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line.startswith("=== END rc="):
+                continue
+            match = END_RE.match(line)
+            if match:
+                rc = int(match.group(1))
+                timed_out = match.group(2) == "True"
+                outcome = "timeout" if timed_out else ("success" if rc == 0 else "error")
+        if outcome is None:
+            return None
+        started_at = _parse_iso_ms(started_raw) or _filename_start_ms(name)
+        finished_at = _parse_iso_ms(meta.get("modified_at"))
+        elapsed_seconds = None
+        if started_at is not None and finished_at is not None and finished_at >= started_at:
+            elapsed_seconds = int((finished_at - started_at) / 1000)
+        issue = meta.get("issue")
+        job: dict[str, Any] = {
+            "project": issue_projects.get(issue) if isinstance(issue, str) else None,
+            "issue": issue,
+            "role": meta.get("role"),
+            "user": user,
+            "agent": agent,
+            "started_at": started_at,
+            "finished_at": finished_at,
+            "outcome": outcome,
+            "pid": None,
+            "elapsed_seconds": elapsed_seconds,
+            "log_name": name,
+            "log_size_kb": meta.get("size_kb"),
+        }
+        if last_job is not None and last_job.get("log_name") == name:
+            for key in ("project", "user", "agent", "outcome", "finished_at"):
+                if last_job.get(key):
+                    job[key] = last_job[key]
+        return job
+
+    def _recent_jobs(
+        self,
+        logs: list[dict[str, Any]],
+        last_job: dict[str, Any] | None,
+        raw_state: dict[str, Any] | None,
+    ) -> list[dict[str, Any]]:
+        issue_projects = self._issue_projects(raw_state)
+        jobs: list[dict[str, Any]] = []
+        for meta in logs:
+            if len(jobs) >= RECENT_JOBS_LIMIT:
+                break
+            job = self._parse_recent_job(meta, issue_projects, last_job)
+            if job is not None:
+                jobs.append(job)
+        if not jobs and last_job is not None:
+            jobs.append(last_job)
+        return jobs
+
     def invalidate_cache(self) -> None:
         with self._status_lock:
             self._status_cache = None
@@ -605,6 +748,7 @@ class DispatcherService:
             ),
             "active_jobs": active_jobs,
             "last_job": last_job,
+            "recent_jobs": self._recent_jobs(logs, last_job, raw_state),
             "dispatcher_errors": dispatcher_errors,
             "last_action": _pick_action(raw_status.get("last_action") if raw_status else None),
             "recent_actions": _pick_actions(raw_status.get("recent_actions") if raw_status else None),

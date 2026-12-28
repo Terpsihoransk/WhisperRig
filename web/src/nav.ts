@@ -8,6 +8,7 @@ export type PageId =
   | 'jarvis'
   | 'agents'
   | 'settings'
+  | 'project'
 
 export const NAV_ITEMS: ReadonlyArray<{ id: PageId; index: string; label: string }> = [
   { id: 'dashboard', index: '01', label: 'Дашборд' },
