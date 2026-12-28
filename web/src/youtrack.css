@@ -903,3 +903,10 @@
     justify-content: flex-start;
   }
 }
+
+@media (max-width: 640px) {
+  .yt-chip {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
