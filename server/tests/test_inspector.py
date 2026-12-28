@@ -143,11 +143,13 @@ def test_metrics_missing_sources_report_errors_not_fake_values(tmp_path):
 
 def test_services_parse_states_and_failure(tmp_path):
     def fake_run(args: Any, timeout: float = 2.0) -> CommandResult:
+        if args[:2] == ["pgrep", "-f"]:
+            return CommandResult(0, "12345\n", "")
         assert args[:3] == ["systemctl", "--user", "is-active"]
         assert timeout > 0
         return CommandResult(
             0,
-            "active\ninactive\nfailed\nactivating\nactive\nactive\n",
+            "active\ninactive\nfailed\nactivating\nactive\nactive\nactive\n",
             "",
         )
 
@@ -161,6 +163,7 @@ def test_services_parse_states_and_failure(tmp_path):
     assert items["opencode-server"]["state"] == "failed"
     assert items["opencode-server-stepan"]["state"] == "activating"
     assert items["opentunnel-default"]["active"] is True
+    assert items["yandex-disk"]["active"] is True
     assert items["whisperrig"]["active"] is True
 
     def failing_run(args: Any, timeout: float = 2.0) -> CommandResult:
@@ -174,10 +177,12 @@ def test_services_parse_states_and_failure(tmp_path):
 
 def test_services_deactivating_reports_remaining_processes(tmp_path):
     def fake_run(args: Any, timeout: float = 2.0) -> CommandResult:
+        if args[:2] == ["pgrep", "-f"]:
+            return CommandResult(0, "12345\n", "")
         if args[:3] == ["systemctl", "--user", "is-active"]:
             return CommandResult(
                 0,
-                "deactivating\ndeactivating\nactive\nactive\nactive\nactive\n",
+                "deactivating\ndeactivating\nactive\nactive\nactive\nactive\nactive\n",
                 "",
             )
         if args[:3] == ["systemctl", "--user", "show"]:
@@ -196,6 +201,32 @@ def test_services_deactivating_reports_remaining_processes(tmp_path):
     assert items["jarvis-voice"]["main_pid"] == 1234
     assert items["jarvis-voice"]["remaining_processes"] is None
     assert items["opencode-server"]["remaining_processes"] is None
+
+
+def test_services_yandex_disk_daemon_down(tmp_path):
+    def fake_run(args: Any, timeout: float = 2.0) -> CommandResult:
+        if args[:2] == ["pgrep", "-f"]:
+            return CommandResult(1, "", "")
+        return CommandResult(0, "active\nactive\nactive\nactive\nactive\nactive\nactive\n", "")
+
+    inspector = SystemInspector(InspectorSources(proc_root=tmp_path, sys_root=tmp_path, run_command=fake_run))
+    result = inspector.services()
+    item = next(item for item in result["items"] if item["unit"] == "yandex-disk")
+    assert item["state"] == "inactive"
+    assert item["active"] is False
+
+
+def test_services_yandex_disk_process_check_error(tmp_path):
+    def fake_run(args: Any, timeout: float = 2.0) -> CommandResult:
+        if args[:2] == ["pgrep", "-f"]:
+            raise TimeoutError("pgrep висит")
+        return CommandResult(0, "active\nactive\nactive\nactive\nactive\nactive\nactive\n", "")
+
+    inspector = SystemInspector(InspectorSources(proc_root=tmp_path, sys_root=tmp_path, run_command=fake_run))
+    result = inspector.services()
+    item = next(item for item in result["items"] if item["unit"] == "yandex-disk")
+    assert item["active"] is True
+    assert "процесс yandex-disk" in item["error"]
 
 
 def test_docker_parse_health_and_errors(tmp_path):

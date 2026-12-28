@@ -11,6 +11,7 @@ def healthy_snapshot() -> dict[str, Any]:
         ("opencode-server", "Экземпляр OpenCode (kate)"),
         ("opencode-server-stepan", "Экземпляр OpenCode (stepan)"),
         ("opentunnel-default", "OpenTunnel"),
+        ("yandex-disk", "Яндекс Диск"),
         ("whisperrig", "WhisperRig"),
     ]
     return {

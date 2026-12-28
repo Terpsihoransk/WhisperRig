@@ -115,6 +115,7 @@ def test_catalog_whitelist_excludes_whisperrig(settings):
             "opencode-server",
             "opencode-server-stepan",
             "opentunnel-default",
+            "yandex-disk",
         ]
         assert "whisperrig" not in units
         assert body["restart_only_units"] == [{"unit": "whisperrig", "label": "WhisperRig"}]

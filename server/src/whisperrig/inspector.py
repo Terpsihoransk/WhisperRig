@@ -36,6 +36,7 @@ USER_SERVICES = (
     ("opencode-server", "Экземпляр OpenCode (kate)"),
     ("opencode-server-stepan", "Экземпляр OpenCode (stepan)"),
     ("opentunnel-default", "OpenTunnel"),
+    ("yandex-disk", "Яндекс Диск"),
     ("whisperrig", "WhisperRig"),
 )
 HTTP_CHECKS = (
@@ -197,6 +198,19 @@ class InspectorSources:
         ):
             value = getattr(self, name)
             setattr(self, name, Path(str(value)).expanduser())
+
+
+def yandex_disk_daemon_running(run: Callable[..., CommandResult]) -> bool | None:
+    """Проверить живой демон yandex-disk: сам unit остаётся active (exited) после падения демона."""
+    try:
+        result = run(["pgrep", "-f", r"^/usr/bin/yandex-disk( |$)"], timeout=2.0)
+    except Exception:  # noqa: BLE001 - источник может упасть любым способом
+        return None
+    if result.returncode == 0:
+        return True
+    if result.returncode == 1:
+        return False
+    return None
 
 
 def service_deactivation_details(
@@ -520,6 +534,12 @@ class SystemInspector:
         for index, (unit, label) in enumerate(USER_SERVICES):
             state = lines[index] if index < len(lines) else None
             item_error = error or (None if state else "Нет ответа systemctl")
+            if unit == "yandex-disk" and state == "active" and not error:
+                daemon_running = yandex_disk_daemon_running(self.sources.run_command)
+                if daemon_running is False:
+                    state = "inactive"
+                elif daemon_running is None:
+                    item_error = "Не удалось проверить процесс yandex-disk"
             main_pid: int | None = None
             remaining_processes: int | None = None
             if state == "deactivating":
