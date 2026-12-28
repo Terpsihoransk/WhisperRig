@@ -1,17 +1,10 @@
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from whisperrig.control import (
-    ALLOWED_UNITS,
-    RESTART_ONLY_UNITS,
-    SERVICE_ACTION_TIMEOUT_SECONDS,
-    SERVICE_STOP_TIMEOUT_SECONDS,
-    ServiceControl,
-)
+from whisperrig.control import ALLOWED_UNITS, RESTART_ONLY_UNITS, ServiceControl
 from whisperrig.inspector import CommandResult
 
 
@@ -82,26 +75,6 @@ def test_service_runs_exact_systemctl_args_and_errors():
         "stop",
         "opencode-server.service",
     ]
-
-
-def test_service_stop_waits_long_and_times_out_in_progress():
-    runner = Recorder([CommandResult(0, "", ""), CommandResult(0, "", "")])
-    control = ServiceControl(run=runner)
-    stopped = control.service("stop", "youtrack-dispatcher")
-    assert stopped.ok is True
-    assert runner.calls[0][0] == ["systemctl", "--user", "stop", "youtrack-dispatcher.service"]
-    assert runner.calls[0][1] == SERVICE_STOP_TIMEOUT_SECONDS == 600
-
-    restarted = control.service("restart", "youtrack-dispatcher")
-    assert restarted.ok is True
-    assert runner.calls[1][1] == SERVICE_ACTION_TIMEOUT_SECONDS == 30
-
-    timeout_runner = Recorder([subprocess.TimeoutExpired(["systemctl"], SERVICE_STOP_TIMEOUT_SECONDS)])
-    timed_out = ServiceControl(run=timeout_runner).service("stop", "youtrack-dispatcher")
-    assert timed_out.ok is True
-    assert "Остановка продолжается" in timed_out.message
-    assert timed_out.details["unit"] == "youtrack-dispatcher"
-    assert timed_out.details["in_progress"] is True
 
 
 def test_whisperrig_restart_only_uses_no_block():

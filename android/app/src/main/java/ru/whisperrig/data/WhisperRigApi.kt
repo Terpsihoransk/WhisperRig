@@ -265,25 +265,14 @@ class KtorWhisperRigApi(
         token: String,
         confirmationId: String,
         word: String?,
-    ): ActionResultDto {
-        val payload = json.encodeToString(
-            ActionConfirmBody.serializer(),
-            ActionConfirmBody(confirmationId = confirmationId, word = word),
-        )
-        val response = networkCall {
-            client.post("${serverUrl.trimEnd('/')}/api/v1/server/actions/confirm") {
-                header(HttpHeaders.Authorization, "Bearer $token")
-                contentType(ContentType.Application.Json)
-                // Остановка диспетчера с активным job может ждать завершения задачи до 10 минут.
-                timeout {
-                    requestTimeoutMillis = ACTION_CONFIRM_TIMEOUT_MS
-                    socketTimeoutMillis = ACTION_CONFIRM_TIMEOUT_MS
-                }
-                setBody(payload)
-            }
-        }
-        return decode(response, ActionResultDto.serializer())
-    }
+    ): ActionResultDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/server/actions/confirm",
+        ActionConfirmBody(confirmationId = confirmationId, word = word),
+        ActionConfirmBody.serializer(),
+        ActionResultDto.serializer(),
+    )
 
     override suspend fun fetchServerLogs(
         serverUrl: String,
