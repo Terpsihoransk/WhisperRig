@@ -85,6 +85,27 @@ export type JarvisCommandResponse = {
   message?: string
 }
 
+export type JarvisSocialPost = {
+  id: string
+  network: 'vk' | 'reddit' | string
+  title?: string
+  text: string
+  subreddit?: string
+  status: 'pending' | 'editing' | 'approved' | 'published' | 'failed' | string
+  status_label?: string
+  scheduled_at: number
+  created_at?: number
+  updated_at?: number
+  published_at?: number | null
+  url?: string | null
+  edit_instruction?: string
+  last_error?: string
+}
+
+export type JarvisSocialResponse = {
+  items: JarvisSocialPost[]
+}
+
 export type JarvisReminderCreate = {
   id?: string
   kind: 'timer' | 'reminder'
@@ -113,6 +134,32 @@ export function fetchJarvisStatus(): Promise<JarvisStatusResponse> {
 export function fetchJarvisAudit(limit = 50, kind = 'all'): Promise<JarvisAuditResponse> {
   const params = new URLSearchParams({ limit: String(limit), kind })
   return apiFetch<JarvisAuditResponse>(`/api/v1/jarvis/audit?${params.toString()}`)
+}
+
+export function fetchJarvisSocial(): Promise<JarvisSocialResponse> {
+  return apiFetch<JarvisSocialResponse>('/api/v1/jarvis/social')
+}
+
+export function approveJarvisSocialPost(
+  id: string,
+): Promise<{ item: JarvisSocialPost }> {
+  return apiFetch<{ item: JarvisSocialPost }>(
+    `/api/v1/jarvis/social/${encodeURIComponent(id)}/approve`,
+    { method: 'POST' },
+  )
+}
+
+export function editJarvisSocialPost(
+  id: string,
+  instruction: string,
+): Promise<{ item: JarvisSocialPost }> {
+  return apiFetch<{ item: JarvisSocialPost }>(
+    `/api/v1/jarvis/social/${encodeURIComponent(id)}/edit`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ instruction }),
+    },
+  )
 }
 
 export function createJarvisReminder(
