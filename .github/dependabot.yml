@@ -50,4 +50,7 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Compose BOM 2026.x требует compileSdk 37.1; обновляем вручную после установки платформы.
+      - dependency-name: "androidx.compose:compose-bom"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     open-pull-requests-limit: 3
