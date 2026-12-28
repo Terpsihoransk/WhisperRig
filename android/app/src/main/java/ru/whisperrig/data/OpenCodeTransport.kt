@@ -10,7 +10,9 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
-import io.ktor.utils.io.readLine
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readAvailable
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -27,6 +29,42 @@ interface OpenCodeStreamTransport {
     fun stream(serverUrl: String, token: String): Flow<OpenCodeStreamMessage>
 }
 
+private const val MAX_SSE_LINE_BYTES = 64 * 1024
+private const val MAX_SSE_EVENT_BYTES = 2 * 1024 * 1024
+private const val MAX_SSE_DATA_LINES = 4096
+
+/** Читает строки по байтам, не отдавая управление на бесконечной строке без перевода. */
+internal class SseLineReader(private val channel: ByteReadChannel, private val maxLineBytes: Int) {
+    private val buffer = ByteArray(4096)
+    private var offset = 0
+    private var available = 0
+    private var eof = false
+
+    suspend fun nextLine(): String? {
+        val line = StringBuilder()
+        var size = 0
+        while (true) {
+            if (offset >= available) {
+                if (eof) return if (line.isEmpty()) null else line.toString()
+                val read = channel.readAvailable(buffer, 0, buffer.size)
+                if (read == -1) {
+                    eof = true
+                    continue
+                }
+                if (read == 0) continue
+                offset = 0
+                available = read
+            }
+            val byte = buffer[offset++].toInt() and 0xFF
+            if (byte == '\n'.code) return line.toString()
+            if (byte != '\r'.code) {
+                if (++size > maxLineBytes) throw IOException("SSE line too long")
+                line.append(byte.toChar())
+            }
+        }
+    }
+}
+
 /** SSE-поток `/api/v1/opencode/events` с Bearer-токеном устройства. */
 class KtorOpenCodeStreamTransport(
     private val client: HttpClient,
@@ -40,7 +78,7 @@ class KtorOpenCodeStreamTransport(
                 // Поток событий живёт долго: снимаем общий 15-секундный таймаут запроса.
                 timeout {
                     requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
-                    socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                    socketTimeoutMillis = 60_000
                 }
             }.execute { response ->
                 if (!response.status.isSuccess()) {
@@ -49,13 +87,16 @@ class KtorOpenCodeStreamTransport(
                     throw error
                 }
                 send(OpenCodeStreamMessage.Connected)
-                val channel = response.bodyAsChannel()
+                val reader = SseLineReader(response.bodyAsChannel(), MAX_SSE_LINE_BYTES)
                 var eventType = ""
                 val dataLines = mutableListOf<String>()
+                var eventBytes = 0
                 while (true) {
-                    val line = channel.readLine() ?: break
+                    val line = reader.nextLine() ?: break
+                    if (line.length > MAX_SSE_LINE_BYTES) throw IOException("SSE line too long")
                     if (line.isEmpty()) {
                         val raw = dataLines.joinToString("\n")
+                        eventBytes = 0
                         val name = eventType
                         eventType = ""
                         dataLines.clear()
@@ -66,7 +107,14 @@ class KtorOpenCodeStreamTransport(
                     when {
                         line.startsWith(":") -> Unit
                         line.startsWith("event:") -> eventType = line.removePrefix("event:").trim()
-                        line.startsWith("data:") -> dataLines.add(line.removePrefix("data:").trimStart())
+                        line.startsWith("data:") -> {
+                            val data = line.removePrefix("data:").trimStart()
+                            eventBytes += data.length + 1
+                            if (dataLines.size >= MAX_SSE_DATA_LINES || eventBytes > MAX_SSE_EVENT_BYTES) {
+                                throw IOException("SSE event too large")
+                            }
+                            dataLines.add(data)
+                        }
                     }
                 }
             }
