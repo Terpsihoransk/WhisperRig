@@ -306,9 +306,9 @@ def test_status_builds_recent_jobs_from_last_runs_with_limit(tmp_path):
     data = service.status()
     recent = data["recent_jobs"]
 
-    assert len(recent) == 6
+    assert len(recent) == 7
     assert [job["log_name"] for job in recent] == [
-        f"20261227-02000{index}-WR-1-developer.log" for index in range(6, 0, -1)
+        f"20261227-02000{index}-WR-1-developer.log" for index in range(6, -1, -1)
     ]
     assert recent[0]["issue"] == "WR-1"
     assert recent[0]["role"] == "developer"
