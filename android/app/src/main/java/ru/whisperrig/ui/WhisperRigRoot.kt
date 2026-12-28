@@ -126,6 +126,8 @@ fun WhisperRigRoot(container: AppContainer) {
     }
 
     fun endSessionFromScreen() {
+        container.deepLinks.consume()
+        Routes.shellRoutes.forEach { route -> navController.clearBackStack(route) }
         appViewModel.onSessionEnded()
         navController.navigate(Routes.LOGIN) {
             popUpTo(Routes.DASHBOARD) { inclusive = true }
@@ -172,6 +174,7 @@ fun WhisperRigRoot(container: AppContainer) {
                     navigateTo(Routes.JARVIS)
                 }
                 else -> {
+                    if (request.section == NotificationSection.DASHBOARD) container.deepLinks.consume()
                     if (currentRoute != Routes.DASHBOARD) {
                         if (!navController.popBackStack(Routes.DASHBOARD, inclusive = false)) {
                             navigateTo(Routes.DASHBOARD)

@@ -183,12 +183,15 @@ class AuthRepositoryTest {
     }
 
     @Test
-    fun `logout clears local session even when server is unavailable`() = runTest {
+    fun `logout can be retried when server is unavailable`() = runTest {
         repository.login("https://example.com", "kate", "secret", "Test Phone", remember = true)
         api.logoutError = NetworkException("нет связи")
 
+        val failure = runCatching { repository.logout() }.exceptionOrNull()
+        assertEquals(api.logoutError, failure)
+        assertEquals("device-token", repository.currentToken())
+        api.logoutError = null
         repository.logout()
-
         assertNull(tokenStore.stored)
         assertNull(repository.currentToken())
     }

@@ -1183,8 +1183,16 @@ private fun attachmentErrorText(error: OcAttachmentError): String = when (error)
 private class TakePictureWithGrant : ActivityResultContract<Uri, Boolean>() {
     override fun createIntent(context: Context, input: Uri): Intent =
         Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+            .apply {
+                val camera = context.packageManager.queryIntentActivities(
+                    this,
+                    android.content.pm.PackageManager.MATCH_SYSTEM_ONLY or
+                        android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+                ).first { it.activityInfo.exported }.activityInfo
+                setClassName(camera.packageName, camera.name)
+            }
             .putExtra(MediaStore.EXTRA_OUTPUT, input)
-            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
 
     override fun parseResult(resultCode: Int, intent: Intent?): Boolean =
         resultCode == Activity.RESULT_OK

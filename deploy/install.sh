@@ -34,7 +34,9 @@ command -v npm >/dev/null || die "не найден npm/npx (нужен Node 24)
 command -v curl >/dev/null || die "не найден curl"
 command -v systemctl >/dev/null || die "не найден systemctl"
 
+umask 077
 mkdir -p "$DATA_DIR" "$CONFIG_DIR"
+chmod 700 "$DATA_DIR" "$CONFIG_DIR"
 chmod 700 "$CONFIG_DIR"
 
 if [[ ! -f "$CONFIG_FILE" ]]; then

@@ -5,8 +5,10 @@ import contextlib
 import json
 import logging
 import re
+import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -252,6 +254,11 @@ def _ws_token(websocket: WebSocket) -> str | None:
         return value.strip()
     cookie = websocket.cookies.get(COOKIE_SESSION)
     if cookie:
+        scheme = (
+            "https" if websocket.url.scheme == "wss" or websocket.app.state.settings.cookie_secure else "http"
+        )
+        if websocket.headers.getlist("origin") != [f"{scheme}://{websocket.headers.get('host')}"]:
+            return None
         return cookie
     return None
 
@@ -275,12 +282,19 @@ def create_app(
     settings = settings or settings_from_path()
     db = Database(settings.db_path)
     db.migrate()
-    auth = AuthService(db, hasher=password_hasher)
+    auth = AuthService(db, hasher=password_hasher, max_age=settings.session_max_age_seconds)
     throttle = LoginThrottle(
         settings.login_max_attempts,
         settings.login_window_seconds,
         settings.login_lockout_seconds,
     )
+
+    addresses = LoginThrottle(
+        settings.login_max_attempts * 5, settings.login_window_seconds, settings.login_lockout_seconds
+    )
+    hashing = threading.BoundedSemaphore(3)
+    streams = ThreadPoolExecutor(max_workers=8, thread_name_prefix="oc-events")
+    stream_slots = threading.BoundedSemaphore(8)
 
     async def _notification_monitor() -> None:
         interval = settings.notifications_interval_seconds
@@ -303,6 +317,7 @@ def create_app(
         try:
             yield
         finally:
+            streams.shutdown(wait=False, cancel_futures=True)
             app.state.watcher.stop()
             if monitor_task is not None:
                 monitor_task.cancel()
@@ -464,6 +479,18 @@ def create_app(
         logger.exception("Необработанная ошибка: %s", type(exc).__name__)
         return _error_response(500, "internal_error", "Внутренняя ошибка сервера")
 
+    @app.middleware("http")
+    async def limit_login(request: Request, call_next):
+        if request.url.path.rstrip("/") == "/api/v1/auth/login":
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > 16384:
+                    return _error_response(413, "payload_too_large", "Слишком большой запрос входа")
+                body.extend(chunk)
+            # Starlette передаст прочитанное тело обработчику через кэш Request.
+            request._body = bytes(body)
+        return await call_next(request)
+
     @app.get("/api/v1/health")
     def health() -> dict[str, str]:
         try:
@@ -476,7 +503,12 @@ def create_app(
     def login(payload: LoginRequest, request: Request) -> JSONResponse:
         username = payload.username.strip().lower()
         remote_addr = _client_ip(request)
-        retry_after = throttle.retry_after(username)
+        key = f"{remote_addr}/{username}"
+        retry_after = addresses.reserve(remote_addr)
+        if not retry_after:
+            retry_after = throttle.reserve(key)
+            if retry_after:
+                addresses.release(remote_addr)
         if retry_after:
             auth.log_audit(
                 "login_blocked",
@@ -490,18 +522,32 @@ def create_app(
                 f"Слишком много попыток входа. Повторите через {retry_after} с.",
                 headers={"Retry-After": str(retry_after)},
             )
-        user = auth.authenticate(username, payload.password)
-        if user is None:
-            throttle.record_failure(username)
-            auth.log_audit("login_failed", username=username, remote_addr=remote_addr)
-            raise ApiError(401, "invalid_credentials", "Неверный логин или пароль")
-        throttle.record_success(username)
-
         kind = "android" if payload.client == "android" else "web"
         device_name = (payload.device_name or "").strip()[:80]
         if not device_name:
             device_name = "Android-устройство" if kind == "android" else "Веб-браузер"
-        session = auth.create_device_session(user["id"], device_name, kind, with_csrf=kind == "web")
+        try:
+            if not hashing.acquire(blocking=False):
+                raise ApiError(
+                    429, "rate_limited", "Повторите вход через секунду", headers={"Retry-After": "1"}
+                )
+            try:
+                result = auth.login(username, payload.password, device_name, kind)
+            finally:
+                hashing.release()
+            if result is None:
+                throttle.record_failure(key)
+                addresses.record_failure(remote_addr)
+            else:
+                throttle.record_success(key)
+        finally:
+            throttle.release(key)
+            addresses.release(remote_addr)
+        if result is None:
+            auth.log_audit("login_failed", username=username, remote_addr=remote_addr)
+            raise ApiError(401, "invalid_credentials", "Неверный логин или пароль")
+
+        user, session = result
         auth.log_audit(
             "login_success",
             user_id=user["id"],
@@ -770,6 +816,19 @@ def create_app(
         receiver = asyncio.create_task(websocket.receive_text())
         wake_waiter = asyncio.create_task(connection.queue.get())
 
+        async def ensure_active():
+            if not await run_in_threadpool(auth.active, ctx.device["id"]):
+                await websocket.close(code=4401, reason="unauthorized")
+                raise WebSocketDisconnect(4401)
+
+        async def send_checked(data):
+            text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+            if len(text.encode()) > 4 * 1024 * 1024:
+                await websocket.close(code=1009, reason="message too large")
+                raise WebSocketDisconnect(1009)
+            await ensure_active()
+            await websocket.send_text(text)
+
         async def deliver_pending() -> None:
             nonlocal cursor
             async with delivery_lock:
@@ -777,7 +836,7 @@ def create_app(
                     notifications_service.pending_deliveries, ctx.device["id"], cursor
                 )
                 for item in pending:
-                    await websocket.send_json(notification_message(item))
+                    await send_checked(notification_message(item))
                     await run_in_threadpool(
                         notifications_service.mark_delivered, item["id"], ctx.device["id"]
                     )
@@ -797,14 +856,12 @@ def create_app(
                         data = await run_in_threadpool(dashboard_service.snapshot)
                     except Exception:
                         logger.exception("Ошибка сбора данных дашборда")
-                        await websocket.send_json(
-                            {"type": "error", "message": "Не удалось собрать данные дашборда"}
-                        )
+                        await send_checked({"type": "error", "message": "Не удалось собрать данные дашборда"})
                     else:
-                        await websocket.send_json({"type": "dashboard", "data": data})
+                        await send_checked({"type": "dashboard", "data": data})
                     last_update = loop.time()
                 if loop.time() - last_ping >= heartbeat:
-                    await websocket.send_json({"type": "ping", "ts": int(time.time() * 1000)})
+                    await send_checked({"type": "ping", "ts": int(time.time() * 1000)})
                     last_ping = loop.time()
                 now = loop.time()
                 if now - last_seen >= client_timeout:
@@ -818,10 +875,11 @@ def create_app(
                 wait = max(0.01, deadline - loop.time())
                 done, _pending = await asyncio.wait(
                     {receiver, wake_waiter},
-                    timeout=wait,
+                    timeout=min(2, wait),
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 if not done:
+                    await ensure_active()
                     continue
                 if wake_waiter in done:
                     while not connection.queue.empty():
@@ -842,7 +900,7 @@ def create_app(
                     if not isinstance(payload, dict):
                         continue
                     if payload.get("type") == "ping":
-                        await websocket.send_json({"type": "pong", "ts": int(time.time() * 1000)})
+                        await send_checked({"type": "pong", "ts": int(time.time() * 1000)})
                     elif payload.get("type") == "pong":
                         last_seen = loop.time()
         except WebSocketDisconnect:
@@ -898,7 +956,7 @@ def create_app(
         total = 0
         for item in items:
             name = Path(item.name.replace("\\", "/")).name.strip()[:200]
-            if not name:
+            if name in {"", ".", ".."} or any(ord(ch) < 32 for ch in name):
                 raise ApiError(422, "validation_error", "У вложения нет имени файла")
             mime = item.mime.split(";", 1)[0].strip().lower()
             if mime not in ATTACHMENT_MIME_TYPES:
@@ -1062,17 +1120,53 @@ def create_app(
     def opencode_events(ctx: AuthDep) -> StreamingResponse:
         client = _opencode_client(ctx)
 
-        def generate():
+        async def generate():
+            loop = asyncio.get_running_loop()
+            if not stream_slots.acquire(blocking=False):
+                yield 'event: stream_error\ndata: {"error":{"code":"busy"}}\n\n'
+                return
+            stop = threading.Event()
+
+            def events():
+                try:
+                    for event in client.stream_events(RELAY_EVENT_TYPES):
+                        if stop.is_set():
+                            return
+                        if event.get("type") == "heartbeat":
+                            yield ": heartbeat\n\n"
+                        else:
+                            data = json.dumps(event, ensure_ascii=False)
+                            yield f"event: {event.get('type', 'message')}\ndata: {data}\n\n"
+                except OpenCodeError as exc:
+                    payload = {"error": {"code": exc.code, "message": exc.message}}
+                    yield f"event: stream_error\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+            iterator = events()
+            pending = None
             try:
-                for event in client.stream_events(RELAY_EVENT_TYPES):
-                    if event.get("type") == "heartbeat":
-                        yield ": heartbeat\n\n"
-                        continue
-                    data = json.dumps(event, ensure_ascii=False)
-                    yield f"event: {event.get('type', 'message')}\ndata: {data}\n\n"
-            except OpenCodeError as exc:
-                payload = {"error": {"code": exc.code, "message": exc.message}}
-                yield f"event: stream_error\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                while True:
+                    pending = loop.run_in_executor(streams, next, iterator, None)
+                    while not pending.done():
+                        await asyncio.wait({pending}, timeout=2)
+                        if not pending.done() and not await run_in_threadpool(auth.active, ctx.device["id"]):
+                            return
+                    item = pending.result()
+                    if item is None or not await run_in_threadpool(auth.active, ctx.device["id"]):
+                        return
+                    yield item
+            finally:
+                stop.set()
+
+                def cleanup(_future):
+                    try:
+                        iterator.close()
+                    finally:
+                        stream_slots.release()
+
+                if pending and not pending.done():
+                    pending.add_done_callback(cleanup)
+                else:
+                    cleanup(None)
 
         headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
         return StreamingResponse(generate(), media_type="text/event-stream", headers=headers)

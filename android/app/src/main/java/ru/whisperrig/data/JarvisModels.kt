@@ -231,6 +231,7 @@ fun jarvisRepeatMinutes(repeatSec: Int?): Int? =
 
 fun decodeJarvisAudio(audio: JarvisVoiceAudioDto?): ByteArray? {
     val raw = audio?.base64?.takeIf { it.isNotBlank() } ?: return null
+    if (raw.length > 12 * 1024 * 1024) return null
     return runCatching { Base64.getDecoder().decode(raw) }
         .getOrNull()
         ?.takeIf { it.isNotEmpty() }

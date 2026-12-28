@@ -4,6 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+UMask=0077
 Type=simple
 WorkingDirectory=%h/.local/share/whisperrig
 ExecStart=%h/.local/share/whisperrig/venv/bin/whisperrig --config %h/.config/whisperrig/config.toml serve

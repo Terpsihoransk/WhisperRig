@@ -194,7 +194,14 @@ class SettingsViewModel(
         if (_state.value.loggingOut) return
         _state.update { it.copy(loggingOut = true, actionError = null) }
         viewModelScope.launch {
-            runCatching { auth.logout() }
+            try {
+                auth.logout()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(loggingOut = false, actionError = DashboardError.Network) }
+                return@launch
+            }
             _state.update { it.copy(loggingOut = false, sessionEnded = true) }
         }
     }

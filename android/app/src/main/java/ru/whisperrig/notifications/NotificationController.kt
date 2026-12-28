@@ -25,12 +25,14 @@ class NotificationController(
     }
 
     fun onLoggedIn() {
+        appContext.getSystemService(android.app.NotificationManager::class.java)?.cancelAll()
         store.clearCursor()
         store.setServiceEnabled(true)
         NotificationService.start(appContext)
     }
 
     fun onSessionEnded() {
+        appContext.getSystemService(android.app.NotificationManager::class.java)?.cancelAll()
         store.clearCursor()
         NotificationService.stop(appContext)
     }
