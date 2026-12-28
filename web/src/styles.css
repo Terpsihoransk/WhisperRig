@@ -645,12 +645,12 @@
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .status-list li > .muted {
   text-align: right;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .status-bad .status-name {
