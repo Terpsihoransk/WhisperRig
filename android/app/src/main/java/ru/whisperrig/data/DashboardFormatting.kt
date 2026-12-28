@@ -1,7 +1,6 @@
 package ru.whisperrig.data
 
 import java.time.Instant
-import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -88,8 +87,9 @@ fun formatMillisTime(millis: Long?): String {
 fun formatMillisDateTimeOrTime(millis: Long?, nowMillis: Long = System.currentTimeMillis()): String {
     if (millis == null) return "—"
     val instant = Instant.ofEpochMilli(millis)
-    val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMillis), SERVER_ZONE)
-    return if (LocalDate.ofInstant(instant, SERVER_ZONE) == today) {
+    // atZone().toLocalDate() вместо LocalDate.ofInstant(): второй доступен только с API 34, а minSdk 30.
+    val today = Instant.ofEpochMilli(nowMillis).atZone(SERVER_ZONE).toLocalDate()
+    return if (instant.atZone(SERVER_ZONE).toLocalDate() == today) {
         SHORT_TIME_FORMAT.format(instant)
     } else {
         DATE_TIME_FORMAT.format(instant)
