@@ -553,14 +553,20 @@ class AgentCatalog:
         return found, stat.st_mtime
 
     def _recent_runs(self, dispatcher_status: dict[str, Any]) -> list[dict[str, Any]]:
+        jobs_by_log: dict[str, dict[str, Any]] = {}
+        recent_jobs = dispatcher_status.get("recent_jobs")
+        if isinstance(recent_jobs, list):
+            for job in recent_jobs:
+                if not isinstance(job, dict):
+                    continue
+                log_name = job.get("log_name")
+                if isinstance(log_name, str) and log_name and log_name not in jobs_by_log:
+                    jobs_by_log[log_name] = job
         last_job = dispatcher_status.get("last_job")
-        last_outcome = None
-        last_agent = None
-        last_log = None
         if isinstance(last_job, dict):
-            last_outcome = last_job.get("outcome")
-            last_agent = last_job.get("agent")
             last_log = last_job.get("log_name")
+            if isinstance(last_log, str) and last_log and last_log not in jobs_by_log:
+                jobs_by_log[last_log] = last_job
         raw_logs = dispatcher_status.get("logs")
         source: list[dict[str, Any]] = []
         if isinstance(raw_logs, list):
@@ -597,15 +603,25 @@ class AgentCatalog:
         recent: list[dict[str, Any]] = []
         for item in source[:MAX_RECENT_RUNS]:
             name = item.get("name")
+            job = jobs_by_log.get(name) if isinstance(name, str) else None
+            issue = item.get("issue")
+            role = item.get("role")
+            if isinstance(job, dict):
+                if not issue:
+                    issue = job.get("issue")
+                if not role:
+                    role = job.get("role")
+            outcome = job.get("outcome") if isinstance(job, dict) else None
+            agent = job.get("agent") if isinstance(job, dict) else None
             recent.append(
                 {
                     "name": name,
-                    "issue": item.get("issue"),
-                    "role": item.get("role"),
+                    "issue": issue,
+                    "role": role,
                     "modified_at": item.get("modified_at"),
                     "size_bytes": item.get("size_bytes"),
-                    "outcome": last_outcome if name and name == last_log else None,
-                    "agent": last_agent if name and name == last_log else None,
+                    "outcome": outcome if isinstance(outcome, str) and outcome else None,
+                    "agent": agent if isinstance(agent, str) and agent else None,
                 }
             )
         return recent

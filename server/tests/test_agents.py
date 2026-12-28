@@ -175,6 +175,22 @@ def fixture(tmp_path: Path):
             {"issue": "WR-9", "role": "developer", "agent": "kate-developer", "user": "user_kate"}
         ],
         "last_job": {"issue": "WR-2", "role": "tester", "outcome": "error", "log_name": new_log.name},
+        "recent_jobs": [
+            {
+                "issue": "WR-2",
+                "role": "tester",
+                "outcome": "error",
+                "agent": "kate-tester",
+                "log_name": new_log.name,
+            },
+            {
+                "issue": "WR-1",
+                "role": "developer",
+                "outcome": "success",
+                "agent": "kate-developer",
+                "log_name": old_log.name,
+            },
+        ],
         "logs": [
             {
                 "name": new_log.name,
@@ -266,6 +282,10 @@ def test_overview_agents_skills_roles_and_usage(fixture):
     assert data["last_job"]["outcome"] == "error"
     assert data["recent_runs"][0]["name"] == "20261227-130000-WR-2-tester.log"
     assert data["recent_runs"][0]["outcome"] == "error"
+    assert data["recent_runs"][0]["agent"] == "kate-tester"
+    assert data["recent_runs"][1]["name"] == "20261227-120000-WR-1-developer.log"
+    assert data["recent_runs"][1]["outcome"] == "success"
+    assert data["recent_runs"][1]["agent"] == "kate-developer"
     assert "secret-value" not in json.dumps(data, ensure_ascii=False)
     assert "/secret/path" not in json.dumps(data, ensure_ascii=False)
 
