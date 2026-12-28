@@ -3,6 +3,7 @@ package ru.whisperrig.data
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import ru.whisperrig.sampleDashboard
+import java.time.Instant
 
 class FormattingTest {
     private val gib = 1024.0 * 1024.0 * 1024.0
@@ -39,6 +40,17 @@ class FormattingTest {
         assertEquals("07:00:00", formatMillisTime(0))
         assertEquals("—", formatServerTime(null))
         assertEquals("—", formatServerTime("not-a-date"))
+    }
+
+    @Test
+    fun `shows comment time with date for older days`() {
+        val now = Instant.parse("2026-12-27T18:07:12Z").toEpochMilli()
+        assertEquals("01:07", formatMillisDateTimeOrTime(now, now))
+        assertEquals(
+            "27.12 01:07",
+            formatMillisDateTimeOrTime(Instant.parse("2026-12-26T18:07:12Z").toEpochMilli(), now),
+        )
+        assertEquals("—", formatMillisDateTimeOrTime(null, now))
     }
 
     @Test

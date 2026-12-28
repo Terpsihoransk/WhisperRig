@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -42,12 +44,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,7 +59,7 @@ import ru.whisperrig.data.YtCommentDto
 import ru.whisperrig.data.YtIssueDto
 import ru.whisperrig.data.columnNames
 import ru.whisperrig.data.displayName
-import ru.whisperrig.data.formatMillisTime
+import ru.whisperrig.data.formatMillisDateTimeOrTime
 import ru.whisperrig.data.youtrackColumnsForIssue
 import ru.whisperrig.data.youtrackStateTone
 import ru.whisperrig.data.YouTrackStateTone
@@ -266,14 +269,15 @@ private fun BoardCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            val title = board.name.ifBlank { board.projects.firstOrNull()?.shortName.orEmpty() }
+                .ifBlank { "—" }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = board.name.ifBlank { board.projects.firstOrNull()?.shortName.orEmpty() }
-                        .ifBlank { "—" },
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
@@ -283,14 +287,18 @@ private fun BoardCard(
                     CountBadge(stringResource(R.string.youtrack_boards_current))
                 }
             }
-            val projects = board.projects.map { it.displayName() }.filter { it != "—" }.joinToString(", ")
-            Text(
-                text = projects.ifBlank { "—" },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val projects = board.projects.map { it.displayName() }.filter { it != "—" }
+                .joinToString(", ")
+                .ifBlank { "—" }
+            if (projects != title) {
+                Text(
+                    text = projects,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 text = stringResource(
                     R.string.youtrack_board_meta,
@@ -395,7 +403,13 @@ private fun YouTrackMainContent(
                         onRetry = onRefresh,
                     )
                     boards != null -> {
-                        state.boardsError?.let { error ->
+                        // Ошибку списка показывает сам режим; общий баннер нужен, только если своей ошибки нет.
+                        val modeError = when (state.mode) {
+                            YouTrackMode.Board -> state.issuesError
+                            YouTrackMode.My -> state.myError
+                            YouTrackMode.Search -> state.searchError
+                        }
+                        state.boardsError?.takeIf { modeError == null }?.let { error ->
                             ErrorBannerWithRetry(error = error, onRetry = onRefresh)
                         }
                         ModeSelector(state.mode, onSelectMode)
@@ -676,6 +690,8 @@ private fun SearchContent(
         label = { Text(stringResource(R.string.youtrack_search_hint)) },
         singleLine = true,
         enabled = !state.searchLoading,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
         modifier = Modifier.fillMaxWidth(),
     )
     Button(
@@ -994,7 +1010,7 @@ private fun CommentCard(comment: YtCommentDto) {
         ) {
             val author = comment.author?.displayName()
                 ?: stringResource(R.string.youtrack_comment_unknown_author)
-            val time = comment.created?.let { formatMillisTime(it) } ?: "—"
+            val time = comment.created?.let { formatMillisDateTimeOrTime(it) } ?: "—"
             Text(
                 text = stringResource(R.string.youtrack_comment_meta, author, time),
                 style = MaterialTheme.typography.labelMedium,
@@ -1164,7 +1180,7 @@ private fun SelectorField(
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = label,
@@ -1189,7 +1205,7 @@ private fun SelectorField(
                 )
                 Icon(
                     imageVector = Icons.Filled.ArrowDropDown,
-                    contentDescription = label,
+                    contentDescription = null,
                 )
             }
             DropdownMenu(

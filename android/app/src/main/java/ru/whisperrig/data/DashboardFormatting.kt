@@ -1,6 +1,7 @@
 package ru.whisperrig.data
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -81,6 +82,18 @@ fun formatServerShortTime(iso: String?): String {
 fun formatMillisTime(millis: Long?): String {
     if (millis == null) return "—"
     return TIME_FORMAT.format(Instant.ofEpochMilli(millis))
+}
+
+/** Дата и время события: сегодня — только время, в остальных случаях — дата с временем. */
+fun formatMillisDateTimeOrTime(millis: Long?, nowMillis: Long = System.currentTimeMillis()): String {
+    if (millis == null) return "—"
+    val instant = Instant.ofEpochMilli(millis)
+    val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMillis), SERVER_ZONE)
+    return if (LocalDate.ofInstant(instant, SERVER_ZONE) == today) {
+        SHORT_TIME_FORMAT.format(instant)
+    } else {
+        DATE_TIME_FORMAT.format(instant)
+    }
 }
 
 fun formatServerDateTime(iso: String?): String {
