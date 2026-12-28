@@ -1360,6 +1360,14 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                         {post.title ? (
                           <p className="jr-social-post-title">{post.title}</p>
                         ) : null}
+                        {post.image_data_url ? (
+                          <img
+                            className="jr-social-image"
+                            src={post.image_data_url}
+                            alt=""
+                            loading="lazy"
+                          />
+                        ) : null}
                         <p className="jr-social-text">{post.text}</p>
                         {post.status === 'editing' && post.edit_instruction ? (
                           <p className="jr-hint">Правка: {post.edit_instruction}</p>
@@ -1416,6 +1424,14 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                           </p>
                           {post.title ? (
                             <p className="jr-social-post-title">{post.title}</p>
+                          ) : null}
+                          {post.image_data_url ? (
+                            <img
+                              className="jr-social-image"
+                              src={post.image_data_url}
+                              alt=""
+                              loading="lazy"
+                            />
                           ) : null}
                           <p className="jr-social-text">{post.text}</p>
                           {href ? (

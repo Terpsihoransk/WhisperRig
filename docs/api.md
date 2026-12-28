@@ -270,8 +270,9 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   в вебе и Android показывают состояние службы, будильник и напоминания, переключатель
   OpenCode, голосовую и локальную команды и журнал действий.
 - `GET /api/v1/jarvis/social` — посты соцсетей Джарвиса (VK и Reddit) из его API:
-  `{items: [{id, network, title, text, subreddit, status, status_label, scheduled_at,
-  created_at, updated_at, published_at, url, edit_instruction, last_error}]}`; статусы
+  `{items: [{id, network, title, text, subreddit, image, image_data_url, status,
+  status_label, scheduled_at, created_at, updated_at, published_at, url,
+  edit_instruction, last_error}]}`; статусы
   `pending` («Ждёт одобрения»), `editing` («В очереди на редактирование»), `approved`
   («Одобрен»), `published` («Опубликован»), `failed` («Ошибка публикации»).
 - `POST /api/v1/jarvis/social/{id}/approve` — одобрить пост: он встаёт в очередь
@@ -282,4 +283,5 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   или `last_error`); требует `X-CSRF-Token`; событие аудита `jarvis_social_edited`.
   В разделе «Джарвис» веба блок «Соцсети» перед «Журналом действий» показывает слева
   черновики с кнопками «Одобрить» и «Редактировать» (модальное окно с инструкцией),
-  справа — опубликованные посты со ссылками, датами и статусами.
+  справа — опубликованные посты со ссылками, датами и статусами; картинки постов
+  (`image_data_url`) показываются в карточках черновиков и публикаций.
