@@ -1,6 +1,7 @@
 export type PageId =
   | 'dashboard'
   | 'server'
+  | 'pc'
   | 'docker'
   | 'dispatcher'
   | 'youtrack'
@@ -13,11 +14,12 @@ export type PageId =
 export const NAV_ITEMS: ReadonlyArray<{ id: PageId; index: string; label: string }> = [
   { id: 'dashboard', index: '01', label: 'Дашборд' },
   { id: 'server', index: '02', label: 'Сервер' },
-  { id: 'docker', index: '03', label: 'Docker' },
-  { id: 'dispatcher', index: '04', label: 'Диспетчер' },
-  { id: 'youtrack', index: '05', label: 'YouTrack' },
-  { id: 'opencode', index: '06', label: 'OpenCode' },
-  { id: 'jarvis', index: '07', label: 'Джарвис' },
-  { id: 'agents', index: '08', label: 'Агенты' },
-  { id: 'settings', index: '09', label: 'Настройки' },
+  { id: 'pc', index: '03', label: 'ПК' },
+  { id: 'docker', index: '04', label: 'Docker' },
+  { id: 'dispatcher', index: '05', label: 'Диспетчер' },
+  { id: 'youtrack', index: '06', label: 'YouTrack' },
+  { id: 'opencode', index: '07', label: 'OpenCode' },
+  { id: 'jarvis', index: '08', label: 'Джарвис' },
+  { id: 'agents', index: '09', label: 'Агенты' },
+  { id: 'settings', index: '10', label: 'Настройки' },
 ]

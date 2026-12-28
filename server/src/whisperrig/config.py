@@ -49,6 +49,8 @@ class Settings:
     notifications_interval_seconds: float = 15.0
     action_confirm_ttl_seconds: float = 120.0
     opencode_watch_retry_seconds: float = 5.0
+    pc_ssh_host: str = "pc"
+    pc_timeout_seconds: float = 8.0
     jarvis_url: str = DEFAULT_JARVIS_URL
     jarvis_token_file: Path = DEFAULT_JARVIS_TOKEN_FILE
     youtrack_url: str = DEFAULT_YOUTRACK_URL
@@ -144,6 +146,14 @@ def settings_from_path(path: Path | None = None) -> Settings:
                 port = _as_int(value.get("port"), f"opencode.instances.{name}.port", 1, 65535)
             opencode_instances[key] = OpenCodeInstance(service_file, port)
 
+    pc_raw = raw.get("pc", {})
+    if not isinstance(pc_raw, dict):
+        raise ValueError("Секция pc должна быть таблицей")
+    pc_ssh_host = pc_raw.get("ssh_host", "pc")
+    if not isinstance(pc_ssh_host, str) or not pc_ssh_host.strip():
+        raise ValueError("Параметр pc.ssh_host должен быть непустой строкой")
+    pc_timeout_seconds = _as_float(pc_raw.get("timeout_seconds", 8.0), "pc.timeout_seconds", 1.0)
+
     jarvis_raw = raw.get("jarvis", {})
     if not isinstance(jarvis_raw, dict):
         raise ValueError("Секция jarvis должна быть таблицей")
@@ -203,6 +213,8 @@ def settings_from_path(path: Path | None = None) -> Settings:
             "opencode_watch_retry_seconds",
             0.05,
         ),
+        pc_ssh_host=pc_ssh_host.strip(),
+        pc_timeout_seconds=pc_timeout_seconds,
         jarvis_url=jarvis_url.strip(),
         jarvis_token_file=jarvis_token_file,
         youtrack_url=youtrack_url.strip().rstrip("/"),
