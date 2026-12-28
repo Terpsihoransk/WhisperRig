@@ -25,6 +25,7 @@
 |--------|-----------|
 | Дашборд | Метрики сервера, статусы служб и контейнеров, смена диспетчера, активные сессии OpenCode, проблемы, лимит подписки OpenCode Go |
 | Сервер | CPU, память, диск, температуры, сеть, uptime; службы systemd, `journalctl`, действия с подтверждением, аудит |
+| ПК | Тестовый ПК по SSH: метрики и температуры, GPU, сеть, контейнеры Docker, стенды, службы и Conky PC Widget; только чтение |
 | Docker | Контейнеры, состояние и health, порты, логи, запуск/остановка/перезапуск |
 | Диспетчер | Активные и последние 6 job, ошибки и сетевые сбои (6 последних событий), логи запусков, управление службой |
 | YouTrack | Доски и канбан, карточка задачи, смена статуса и исполнителя, комментарии, создание, «Мои задачи», поиск |
@@ -160,6 +161,7 @@ journalctl --user -u whisperrig.service -f
 | Здоровье и авторизация | `GET /api/v1/health`, `/api/v1/auth/*`, `/api/v1/me`, `/api/v1/devices` |
 | Дашборд | `GET /api/v1/dashboard`, `WS /api/v1/ws` |
 | Сервер | `/api/v1/server/actions`, `/api/v1/server/logs`, `/api/v1/server/audit` |
+| ПК | `GET /api/v1/pc/overview` |
 | Docker | `/api/v1/docker/containers`, `/api/v1/docker/logs` |
 | Диспетчер | `/api/v1/dispatcher/status`, `/api/v1/dispatcher/logs`, `/api/v1/dispatcher/log` |
 | Агенты | `/api/v1/agents/overview`, `/api/v1/agents/{environment}/agents/{name}`, `/api/v1/agents/{environment}/skills/{name}` |

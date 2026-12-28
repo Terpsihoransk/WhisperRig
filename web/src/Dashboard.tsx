@@ -9,6 +9,7 @@ import { JarvisPage } from './JarvisPage'
 import { NAV_ITEMS } from './nav'
 import type { PageId } from './nav'
 import { OpenCodePage } from './OpenCode'
+import { PcPage } from './PcPage'
 import { DockerPage } from './DockerPage'
 import { ProjectPage } from './ProjectPage'
 import { ServerPage } from './ServerPage'
@@ -33,8 +34,9 @@ const TIME_FORMAT = new Intl.DateTimeFormat('ru-RU', {
   hour12: false,
 })
 
-const SECTION_LEDES: Record<'server' | 'docker' | 'dispatcher' | 'settings', string> = {
+const SECTION_LEDES: Record<'server' | 'pc' | 'docker' | 'dispatcher' | 'settings', string> = {
   server: 'Метрики сервера, службы и действия из белого списка. Опасные операции требуют подтверждения и пишутся в журнал.',
+  pc: 'Данные Conky PC Widget по SSH: метрики тестового ПК, Docker-контейнеры, стенды и службы. Только чтение.',
   docker: 'Контейнеры, их состояние, логи и остановка через подтверждение. Удаление и exec запрещены.',
   dispatcher: 'Служба диспетчера YouTrack, активные и последний запуски, ошибки и логи.',
   settings: 'Профиль, устройства, категории уведомлений и тихие часы. Изменения применяются сразу.',
@@ -300,6 +302,8 @@ export function Dashboard({
                 onRefresh={onRetry}
                 lede={SECTION_LEDES.server}
               />
+            ) : page === 'pc' ? (
+              <PcPage />
             ) : page === 'docker' ? (
               <DockerPage lede={SECTION_LEDES.docker} />
             ) : page === 'dispatcher' ? (

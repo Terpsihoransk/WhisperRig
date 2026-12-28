@@ -94,6 +94,13 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
 - `GET /api/v1/server/logs?unit=<юнит>&lines=<1..1000>` — последние строки
   `journalctl --user -u <юнит>.service` только для разрешённых юнитов; произвольный юнит
   отклоняется с `unit_not_allowed` и записью в аудит.
+- `GET /api/v1/pc/overview` — снимок тестового ПК по SSH (только чтение,
+  `[pc] ssh_host` по умолчанию `pc`, `timeout_seconds` по умолчанию 8): хост и uptime,
+  CPU/GPU/VRAM, память, swap, диск `/`, температуры, сеть и Wi-Fi, Docker-контейнеры с
+  summary, стенды `stand-*`, службы (Docker, libvirt, KVM, GitHub runners, Android
+  эмулятор, Conky PC Widget, сбои systemd). Источники те же, что у Conky PC Widget.
+  Ответ кэшируется на 2 секунды, `?fresh=true` обходит кэш; ошибка SSH возвращается в
+  верхнеуровневом `error`, поля данных при этом `null`.
 - `GET /api/v1/docker/containers` — список контейнеров из `docker ps -a`: имя, образ,
   состояние, статус, health и порты; ошибка Docker возвращается в `error` с пустым списком.
 - `GET /api/v1/docker/logs?container=<имя>&lines=<1..1000>` — последние строки

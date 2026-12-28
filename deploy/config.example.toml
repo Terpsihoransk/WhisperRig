@@ -42,6 +42,11 @@ login_lockout_seconds = 900
 # service_file = "/home/user/.config/opencode-stepan/service.json"
 # port = 49375
 
+# Тестовый ПК: SSH-алиас (из ~/.ssh/config) и таймаут снимка в секундах.
+# [pc]
+# ssh_host = "pc"
+# timeout_seconds = 8
+
 # Управляющий API Джарвиса на loopback: URL и файл Bearer-токена (права 600).
 # [jarvis]
 # url = "http://127.0.0.1:8788"
