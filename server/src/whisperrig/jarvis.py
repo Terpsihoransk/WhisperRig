@@ -237,3 +237,14 @@ class JarvisClient:
 
     def audit(self, limit: int = 50, kind: str = "all") -> dict[str, Any]:
         return self._request("GET", "/api/v1/audit", params={"limit": limit, "kind": kind})
+
+    def list_social_posts(self) -> dict[str, Any]:
+        return self._request("GET", "/api/v1/social/posts")
+
+    def approve_social_post(self, post_id: str) -> dict[str, Any]:
+        path = f"/api/v1/social/posts/{quote(post_id, safe='')}/approve"
+        return self._request("POST", path)
+
+    def edit_social_post(self, post_id: str, instruction: str) -> dict[str, Any]:
+        path = f"/api/v1/social/posts/{quote(post_id, safe='')}/edit"
+        return self._request("POST", path, json={"instruction": instruction})

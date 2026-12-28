@@ -62,6 +62,7 @@ COOKIE_CSRF = "whisperrig_csrf"
 CSRF_HEADER = "x-csrf-token"
 SESSION_ID_RE = re.compile(r"^ses_[A-Za-z0-9_-]{1,120}$")
 JARVIS_REMINDER_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+JARVIS_SOCIAL_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
 PERMISSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,160}$")
 ATTACHMENT_MIME_TYPES = frozenset(
     {
@@ -166,6 +167,10 @@ class JarvisToggleRequest(BaseModel):
 class JarvisCommandRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     person: Literal["Катя", "Стёпа"] | None = None
+
+
+class JarvisSocialEditRequest(BaseModel):
+    instruction: str = Field(min_length=1, max_length=1000)
 
 
 class JarvisReminderCreateRequest(BaseModel):
@@ -1313,6 +1318,11 @@ def create_app(
             raise ApiError(404, "jarvis_not_found", "Напоминание не найдено")
         return reminder_id
 
+    def _require_jarvis_social_id(post_id: str) -> str:
+        if not JARVIS_SOCIAL_ID_RE.fullmatch(post_id):
+            raise ApiError(404, "jarvis_not_found", "Пост не найден")
+        return post_id
+
     def _ensure_jarvis_active() -> None:
         service = _jarvis_service_info()
         if service.get("active") is False:
@@ -1518,6 +1528,45 @@ def create_app(
         data = _jc(lambda: app.state.jarvis.audit(limit, kind))
         items = data.get("items") if isinstance(data, dict) else None
         return {"items": items if isinstance(items, list) else []}
+
+    @app.get("/api/v1/jarvis/social")
+    def jarvis_social(_ctx: AuthDep) -> dict[str, Any]:
+        data = _jc(lambda: app.state.jarvis.list_social_posts())
+        items = data.get("items") if isinstance(data, dict) else None
+        return {"items": items if isinstance(items, list) else []}
+
+    @app.post("/api/v1/jarvis/social/{post_id}/approve")
+    def jarvis_social_approve(post_id: str, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        _ensure_jarvis_active()
+        pid = _require_jarvis_social_id(post_id)
+        data = _jc(lambda: app.state.jarvis.approve_social_post(pid))
+        item = data.get("item") if isinstance(data.get("item"), dict) else None
+        _jarvis_audit_event("jarvis_social_approved", ctx, request, {"id": pid})
+        return {"item": item}
+
+    @app.post("/api/v1/jarvis/social/{post_id}/edit")
+    def jarvis_social_edit(
+        post_id: str,
+        payload: JarvisSocialEditRequest,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        _ensure_jarvis_active()
+        pid = _require_jarvis_social_id(post_id)
+        instruction = payload.instruction.strip()
+        if not instruction:
+            raise ApiError(422, "validation_error", "Напиши, что поправить в посте")
+        data = _jc(lambda: app.state.jarvis.edit_social_post(pid, instruction))
+        item = data.get("item") if isinstance(data.get("item"), dict) else None
+        _jarvis_audit_event(
+            "jarvis_social_edited",
+            ctx,
+            request,
+            {"id": pid, "instruction_length": len(instruction)},
+        )
+        return {"item": item}
 
     def _youtrack_api_error(exc: YouTrackError) -> ApiError:
         if exc.code == "not_found":

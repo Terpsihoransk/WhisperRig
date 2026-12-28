@@ -112,6 +112,40 @@ class FakeJarvis:
         ]
         self.command_answer = "Сейчас 01:07"
         self.command_handled = True
+        self.social_items: list[dict[str, Any]] = [
+            {
+                "id": "sp_1",
+                "network": "vk",
+                "title": "",
+                "text": "Черновик из Джарвиса",
+                "subreddit": "",
+                "status": "pending",
+                "status_label": "Ждёт одобрения",
+                "scheduled_at": 1800003600.0,
+                "created_at": 1800000000.0,
+                "updated_at": 1800000000.0,
+                "published_at": None,
+                "url": None,
+                "edit_instruction": "",
+                "last_error": "",
+            },
+            {
+                "id": "sp_2",
+                "network": "reddit",
+                "title": "Jarvis on a laptop server",
+                "text": "Already published",
+                "subreddit": "selfhosted",
+                "status": "published",
+                "status_label": "Опубликован",
+                "scheduled_at": 1800000000.0,
+                "created_at": 1799990000.0,
+                "updated_at": 1800000100.0,
+                "published_at": 1800000100.0,
+                "url": "https://reddit.com/r/selfhosted/comments/abc/test/",
+                "edit_instruction": "",
+                "last_error": "",
+            },
+        ]
         self._next_id = 2
 
     def _maybe_error(self) -> None:
@@ -219,6 +253,36 @@ class FakeJarvis:
         self.calls.append(("audit", (limit, kind), {}))
         return {"ok": True, "items": [dict(item) for item in self.audit_items][:limit]}
 
+    def list_social_posts(self) -> dict[str, Any]:
+        self._maybe_error()
+        self.calls.append(("list_social_posts", (), {}))
+        return {"ok": True, "items": [dict(item) for item in self.social_items]}
+
+    def approve_social_post(self, post_id: str) -> dict[str, Any]:
+        self._maybe_error()
+        self.calls.append(("approve_social_post", (post_id,), {}))
+        item = next((entry for entry in self.social_items if entry["id"] == post_id), None)
+        if item is None:
+            raise JarvisError("not_found", "Пост не найден", 404)
+        if item["status"] == "published":
+            raise JarvisError("conflict", "Пост уже опубликован", 409)
+        item["status"] = "approved"
+        item["status_label"] = "Одобрен"
+        return {"ok": True, "item": dict(item)}
+
+    def edit_social_post(self, post_id: str, instruction: str) -> dict[str, Any]:
+        self._maybe_error()
+        self.calls.append(("edit_social_post", (post_id,), {"instruction": instruction}))
+        item = next((entry for entry in self.social_items if entry["id"] == post_id), None)
+        if item is None:
+            raise JarvisError("not_found", "Пост не найден", 404)
+        if item["status"] == "published":
+            raise JarvisError("conflict", "Опубликованный пост нельзя редактировать", 409)
+        item["status"] = "editing"
+        item["status_label"] = "В очереди на редактирование"
+        item["edit_instruction"] = instruction
+        return {"ok": True, "item": dict(item)}
+
 
 def _make_app(settings, *, active: bool = True):
     inspector = FakeInspector(active=active)
@@ -265,6 +329,9 @@ def test_jarvis_endpoints_require_auth(settings):
             ("get", "/api/v1/jarvis/status"),
             ("get", "/api/v1/jarvis/reminders"),
             ("get", "/api/v1/jarvis/audit"),
+            ("get", "/api/v1/jarvis/social"),
+            ("post", "/api/v1/jarvis/social/sp_1/approve"),
+            ("post", "/api/v1/jarvis/social/sp_1/edit"),
             ("post", "/api/v1/jarvis/reminders"),
             ("put", "/api/v1/jarvis/reminders/r1"),
             ("patch", "/api/v1/jarvis/reminders/r1"),
@@ -567,12 +634,94 @@ def test_jarvis_mutations_rejected_when_service_stopped(settings):
             ("post", "/api/v1/jarvis/alarm/test", None),
             ("put", "/api/v1/jarvis/settings/opencode", {"enabled": False}),
             ("post", "/api/v1/jarvis/command", {"text": "который час"}),
+            ("post", "/api/v1/jarvis/social/sp_1/approve", None),
+            ("post", "/api/v1/jarvis/social/sp_1/edit", {"instruction": "Короче"}),
         ]
         for method, path, payload in requests:
             response = client.request(method, path, json=payload, headers=csrf)
             assert response.status_code == 503, (method, path)
             assert response.json()["error"]["code"] == "jarvis_unavailable"
         assert jarvis.calls == []
+
+
+def test_social_list_approve_and_edit(settings):
+    app, jarvis, _control, _inspector = _make_app(settings)
+    with TestClient(app) as client:
+        csrf = _web_login(client)
+
+        listing = client.get("/api/v1/jarvis/social")
+        assert listing.status_code == 200
+        items = listing.json()["items"]
+        assert [item["id"] for item in items] == ["sp_1", "sp_2"]
+        assert items[0]["status"] == "pending"
+        assert jarvis.calls[-1] == ("list_social_posts", (), {})
+
+        without_csrf = client.post("/api/v1/jarvis/social/sp_1/approve")
+        assert without_csrf.status_code == 403
+        assert without_csrf.json()["error"]["code"] == "csrf_failed"
+
+        approved = client.post("/api/v1/jarvis/social/sp_1/approve", headers=csrf)
+        assert approved.status_code == 200
+        assert approved.json()["item"]["status"] == "approved"
+        assert approved.json()["item"]["status_label"] == "Одобрен"
+        assert jarvis.calls[-1] == ("approve_social_post", ("sp_1",), {})
+
+        bad_id = client.post("/api/v1/jarvis/social/bad%20id/approve", headers=csrf)
+        assert bad_id.status_code == 404
+        assert bad_id.json()["error"]["code"] == "jarvis_not_found"
+        missing = client.post("/api/v1/jarvis/social/nope/approve", headers=csrf)
+        assert missing.status_code == 404
+        published = client.post("/api/v1/jarvis/social/sp_2/approve", headers=csrf)
+        assert published.status_code == 409
+        assert published.json()["error"]["code"] == "jarvis_conflict"
+
+        empty_instruction = client.post(
+            "/api/v1/jarvis/social/sp_1/edit",
+            json={"instruction": "   "},
+            headers=csrf,
+        )
+        assert empty_instruction.status_code == 422
+        too_long = client.post(
+            "/api/v1/jarvis/social/sp_1/edit",
+            json={"instruction": "x" * 1001},
+            headers=csrf,
+        )
+        assert too_long.status_code == 422
+
+        edited = client.post(
+            "/api/v1/jarvis/social/sp_1/edit",
+            json={"instruction": "  Добавь иронии  "},
+            headers=csrf,
+        )
+        assert edited.status_code == 200
+        assert edited.json()["item"]["status"] == "editing"
+        assert edited.json()["item"]["status_label"] == "В очереди на редактирование"
+        assert edited.json()["item"]["edit_instruction"] == "Добавь иронии"
+        assert jarvis.calls[-1] == (
+            "edit_social_post",
+            ("sp_1",),
+            {"instruction": "Добавь иронии"},
+        )
+
+        events = [row["event"] for row in _audit_rows(app) if row["event"].startswith("jarvis_social")]
+        assert events == ["jarvis_social_approved", "jarvis_social_edited"]
+
+
+def test_social_stopped_service_returns_unavailable(settings):
+    app, jarvis, _control, _inspector = _make_app(settings, active=False)
+    with TestClient(app) as client:
+        csrf = _web_login(client)
+        assert client.get("/api/v1/jarvis/social").status_code == 200
+        for path, payload in [
+            ("/api/v1/jarvis/social/sp_1/approve", None),
+            ("/api/v1/jarvis/social/sp_1/edit", {"instruction": "Короче"}),
+        ]:
+            response = client.post(path, json=payload, headers=csrf)
+            assert response.status_code == 503
+            assert response.json()["error"]["code"] == "jarvis_unavailable"
+        jarvis.calls.clear()
+        listing = client.get("/api/v1/jarvis/social")
+        assert listing.status_code == 200
 
 
 def test_service_start_and_stop_through_action_registry(settings):
@@ -627,6 +776,7 @@ def test_jarvis_config_and_token_not_in_responses(settings):
             "/api/v1/jarvis/status",
             "/api/v1/jarvis/reminders",
             "/api/v1/jarvis/audit",
+            "/api/v1/jarvis/social",
         ):
             response = client.get(path)
             assert response.status_code == 200
