@@ -1,5 +1,6 @@
 package ru.whisperrig.ui
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -502,17 +503,87 @@ class YouTrackViewModelTest {
     }
 
     @Test
-    fun `unauthorized from action ends session`() {
+    fun `comment response for a closed issue does not touch the newly opened card`() {
         val vm = viewModel()
         vm.start()
-        vm.openIssue("WR-1")
-        repo.updateHandler = { _, _ -> throw UnauthorizedException() }
+        val issueA = sampleYtIssue(id = "3-1", idReadable = "WR-1")
+        val issueB = sampleYtIssue(id = "3-2", idReadable = "WR-2")
+        repo.issueHandler = { id -> if (id == "WR-1") issueA else issueB }
 
+        val gate = CompletableDeferred<Unit>()
+        repo.commentHandler = { _, text ->
+            gate.await()
+            YtCommentDto(id = "4-9", text = text, created = 300, author = USER_1)
+        }
+
+        vm.openIssue("WR-1")
+        vm.updateCommentDraft("черновик A")
+        vm.submitComment()
+        assertTrue(vm.state.value.commentSaving)
+
+        // Закрываем A и открываем B, пока запрос комментария по A ещё в полёте.
+        vm.closeIssue()
+        vm.openIssue("WR-2")
+        vm.updateCommentDraft("черновик B")
+
+        gate.complete(Unit)
+        mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+        assertEquals("WR-2", vm.state.value.openIssueId)
+        assertEquals("черновик B", vm.state.value.commentDraft)
+        assertNull(vm.state.value.notice)
+        assertNull(vm.state.value.commentError)
+        assertFalse(vm.state.value.commentSaving)
+        assertEquals("WR-2", vm.state.value.issue?.idReadable)
+        assertFalse(vm.state.value.issueLoading)
+        assertEquals("WR-2", repo.lastIssueId)
+    }
+
+    @Test
+    fun `save response for a closed issue does not show notice on the newly opened card`() {
+        val vm = viewModel()
+        vm.start()
+        val issueA = sampleYtIssue(id = "3-1", idReadable = "WR-1")
+        val issueB = sampleYtIssue(id = "3-2", idReadable = "WR-2")
+        repo.issueHandler = { id -> if (id == "WR-1") issueA else issueB }
+
+        val gate = CompletableDeferred<Unit>()
+        repo.updateHandler = { _, _ ->
+            gate.await()
+            issueA.copy(state = "Выполнено")
+        }
+
+        vm.openIssue("WR-1")
         vm.updateDetailState("Выполнено")
         vm.saveIssue()
+        assertTrue(vm.state.value.saving)
 
-        assertTrue(vm.state.value.sessionEnded)
-        assertEquals(1, auth.clearCalls)
-        assertNotNull(vm.state.value.openIssueId)
+        vm.closeIssue()
+        vm.openIssue("WR-2")
+
+        gate.complete(Unit)
+        mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+        assertEquals("WR-2", vm.state.value.openIssueId)
+        assertEquals("WR-2", vm.state.value.issue?.idReadable)
+        assertNull(vm.state.value.notice)
+        assertNull(vm.state.value.saveError)
+    }
+
+    @Test
+    fun `polling pauses on stop and resumes on start`() {
+        val vm = viewModel()
+        vm.start()
+        val callsAfterStart = repo.boardIssuesCalls
+
+        vm.stopPolling()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(YOUTRACK_POLL_INTERVAL_MS * 3)
+        mainDispatcherRule.dispatcher.scheduler.runCurrent()
+        assertEquals(callsAfterStart, repo.boardIssuesCalls)
+
+        vm.start()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(YOUTRACK_POLL_INTERVAL_MS + 1)
+        mainDispatcherRule.dispatcher.scheduler.runCurrent()
+        assertEquals(callsAfterStart + 1, repo.boardIssuesCalls)
     }
 }

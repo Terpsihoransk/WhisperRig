@@ -3,6 +3,7 @@ package ru.whisperrig.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,9 +93,13 @@ class YouTrackViewModel(
     private var myRequest = 0
     private var searchRequest = 0
     private var issueRequest = 0
+    private var pollingJob: Job? = null
 
     fun start() {
-        if (started) return
+        if (started) {
+            startPolling()
+            return
+        }
         started = true
         viewModelScope.launch {
             loadBoardsInternal(initial = true)
@@ -105,7 +110,18 @@ class YouTrackViewModel(
             }
         }
         viewModelScope.launch { loadUsersInternal() }
-        viewModelScope.launch {
+        startPolling()
+    }
+
+    /** Останавливает фоновый опрос; вызывается экраном на ON_STOP, чтобы не было трафика в фоне. */
+    fun stopPolling() {
+        pollingJob?.cancel()
+        pollingJob = null
+    }
+
+    private fun startPolling() {
+        if (pollingJob?.isActive == true) return
+        pollingJob = viewModelScope.launch {
             while (isActive) {
                 delay(pollIntervalMillis)
                 if (_state.value.sessionEnded) break
@@ -310,25 +326,24 @@ class YouTrackViewModel(
             try {
                 val updated = repository.updateIssue(issueId, update)
                 _state.update { currentState ->
-                    currentState.copy(
-                        saving = false,
-                        saveError = null,
-                        issue = if (currentState.openIssueId == issueId) updated else currentState.issue,
-                        detailState = if (currentState.openIssueId == issueId) {
-                            updated.state
-                        } else {
-                            currentState.detailState
-                        },
-                        detailAssigneeId = if (currentState.openIssueId == issueId) {
-                            updated.assignee?.id.orEmpty()
-                        } else {
-                            currentState.detailAssigneeId
-                        },
+                    val lists = currentState.copy(
                         issues = replaceIssue(currentState.issues, updated),
                         myIssues = replaceIssue(currentState.myIssues, updated),
                         searchResults = replaceIssue(currentState.searchResults, updated),
-                        notice = YouTrackNotice.IssueSaved,
                     )
+                    // Ответ по уже закрытой задаче (или открытой другой) не должен менять состояние чужой карточки.
+                    if (currentState.openIssueId != issueId) {
+                        lists
+                    } else {
+                        lists.copy(
+                            saving = false,
+                            saveError = null,
+                            issue = updated,
+                            detailState = updated.state,
+                            detailAssigneeId = updated.assignee?.id.orEmpty(),
+                            notice = YouTrackNotice.IssueSaved,
+                        )
+                    }
                 }
                 reloadCurrentInternal()
             } catch (e: CancellationException) {
@@ -336,7 +351,13 @@ class YouTrackViewModel(
             } catch (e: UnauthorizedException) {
                 endSession()
             } catch (e: Exception) {
-                _state.update { it.copy(saving = false, saveError = exceptionToError(e)) }
+                _state.update { current ->
+                    if (current.openIssueId == issueId) {
+                        current.copy(saving = false, saveError = exceptionToError(e))
+                    } else {
+                        current
+                    }
+                }
             }
         }
     }
@@ -359,26 +380,38 @@ class YouTrackViewModel(
                 val comment = repository.addComment(issueId, text)
                 _state.update { currentState ->
                     val opened = currentState.issue
-                    val updated = if (opened != null && opened.apiId() == issueId) {
-                        opened.copy(comments = opened.comments + comment)
+                    // Ответ по уже закрытой задаче (или открытой другой) не должен менять состояние чужой карточки.
+                    if (currentState.openIssueId != issueId || opened == null) {
+                        currentState
                     } else {
-                        opened
+                        currentState.copy(
+                            commentSaving = false,
+                            commentError = null,
+                            commentDraft = "",
+                            issue = if (opened.apiId() == issueId) {
+                                opened.copy(comments = opened.comments + comment)
+                            } else {
+                                opened
+                            },
+                            notice = YouTrackNotice.CommentAdded,
+                        )
                     }
-                    currentState.copy(
-                        commentSaving = false,
-                        commentError = null,
-                        commentDraft = "",
-                        issue = updated,
-                        notice = YouTrackNotice.CommentAdded,
-                    )
                 }
-                loadIssueInternal(issueId, showLoading = false)
+                if (_state.value.openIssueId == issueId) {
+                    loadIssueInternal(issueId, showLoading = false)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnauthorizedException) {
                 endSession()
             } catch (e: Exception) {
-                _state.update { it.copy(commentSaving = false, commentError = exceptionToError(e)) }
+                _state.update { current ->
+                    if (current.openIssueId == issueId) {
+                        current.copy(commentSaving = false, commentError = exceptionToError(e))
+                    } else {
+                        current
+                    }
+                }
             }
         }
     }
@@ -660,6 +693,8 @@ class YouTrackViewModel(
     }
 
     private suspend fun loadIssueInternal(issueId: String, showLoading: Boolean) {
+        // Не грузим задачу, которая уже закрыта или заменена другой: иначе такой ответ перебьёт загрузку открытой карточки.
+        if (_state.value.openIssueId != issueId) return
         val seq = ++issueRequest
         if (showLoading) _state.update { it.copy(issueLoading = true, issueError = null) }
         try {
