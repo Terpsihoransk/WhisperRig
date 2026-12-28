@@ -4,6 +4,8 @@ import { ApiError, apiFetch } from './api'
 import { MAX_VOICE_SECONDS, base64ToBlob, recordingToWav } from './audio'
 import { sendJarvisVoice } from './voice'
 import type { JarvisVoiceResponse } from './voice'
+import { createVoiceRecorder } from './voiceRecording'
+import type { VoicePhase, VoiceRecorder } from './voiceRecording'
 import {
   createJarvisReminder,
   deleteJarvisReminder,
@@ -25,6 +27,8 @@ import type { ActionResult, Confirmation } from './server'
 import './jarvis.css'
 
 const SERVICE_UNIT = 'jarvis-voice'
+
+type VoiceState = VoicePhase | 'processing'
 
 type ReminderForm = {
   mode: 'create' | 'edit'
@@ -79,6 +83,11 @@ function toLocalInput(seconds: number): string {
     return ''
   }
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+}
+
+// Вынесено из тела компонента: react-hooks/purity ругается на Date.now() внутри него.
+function defaultReminderDue(): number {
+  return Math.floor(Date.now() / 1000) + 3600
 }
 
 function fromLocalInput(value: string): number | null {
@@ -273,17 +282,14 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [commandResult, setCommandResult] = useState<JarvisCommandResponse | null>(null)
   const [commandError, setCommandError] = useState('')
   const [synthesize, setSynthesize] = useState(true)
-  const [voiceState, setVoiceState] = useState<'idle' | 'recording' | 'processing'>('idle')
+  const [voiceState, setVoiceState] = useState<VoiceState>('idle')
   const [voiceError, setVoiceError] = useState('')
   const [voicePlayError, setVoicePlayError] = useState('')
   const [voiceResult, setVoiceResult] = useState<JarvisVoiceResponse | null>(null)
   const [voiceAudioUrl, setVoiceAudioUrl] = useState('')
   const [serviceDialog, setServiceDialog] = useState<ServiceDialog | null>(null)
   const [pending, setPending] = useState<Confirmation | null>(null)
-  const recorderRef = useRef<MediaRecorder | null>(null)
-  const streamRef = useRef<MediaStream | null>(null)
-  const chunksRef = useRef<Blob[]>([])
-  const stopTimerRef = useRef<number | null>(null)
+  const voiceRecorderRef = useRef<VoiceRecorder | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const audioUrlRef = useRef('')
   const modalTriggerRef = useRef<HTMLElement | null>(null)
@@ -337,20 +343,20 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   }, [loadStatus])
 
   useEffect(() => {
+    const recorder = createVoiceRecorder({
+      requestStream: () => navigator.mediaDevices.getUserMedia({ audio: true }),
+      createRecorder: (stream) => {
+        const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+        const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported(type))
+        return mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+      },
+      maxSeconds: MAX_VOICE_SECONDS,
+    })
+    voiceRecorderRef.current = recorder
+    recorder.attach()
     return () => {
-      if (stopTimerRef.current !== null) {
-        window.clearTimeout(stopTimerRef.current)
-      }
-      const recorder = recorderRef.current
-      if (recorder) {
-        recorder.ondataavailable = null
-        recorder.onstop = null
-        recorder.onerror = null
-        if (recorder.state !== 'inactive') {
-          recorder.stop()
-        }
-      }
-      streamRef.current?.getTracks().forEach((track) => track.stop())
+      recorder.dispose()
+      voiceRecorderRef.current = null
       audioRef.current?.pause()
       if (audioUrlRef.current) {
         URL.revokeObjectURL(audioUrlRef.current)
@@ -365,17 +371,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const serviceKnown = typeof service?.active === 'boolean'
   const reminders = jarvis?.reminders.items ?? []
 
-  function releaseRecorder() {
-    if (stopTimerRef.current !== null) {
-      window.clearTimeout(stopTimerRef.current)
-      stopTimerRef.current = null
-    }
-    const stream = streamRef.current
-    streamRef.current = null
-    stream?.getTracks().forEach((track) => track.stop())
-  }
-
-  async function startVoiceRecording() {
+  function startVoiceRecording() {
     if (!available || voiceState !== 'idle') {
       return
     }
@@ -385,66 +381,33 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       setVoiceError('Запись с микрофона не поддерживается этим браузером.')
       return
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      streamRef.current = stream
-      const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
-      const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported(type))
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
-      chunksRef.current = []
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          chunksRef.current.push(event.data)
+    voiceRecorderRef.current?.start({
+      onPhaseChange: (phase) => {
+        if (phase === 'recording') {
+          // Новая запись: прошлый ответ и его озвучка больше не нужны.
+          setVoiceResult(null)
+          if (audioUrlRef.current) {
+            URL.revokeObjectURL(audioUrlRef.current)
+            audioUrlRef.current = ''
+          }
+          audioRef.current?.pause()
+          setVoiceAudioUrl('')
         }
-      }
-      recorder.onerror = () => {
-        releaseRecorder()
-        recorderRef.current = null
-        setVoiceState('idle')
-        setVoiceError('Ошибка записи с микрофона. Попробуйте ещё раз.')
-      }
-      recorder.onstop = () => {
-        releaseRecorder()
-        recorderRef.current = null
-        const blob = new Blob(chunksRef.current, {
-          type: recorder.mimeType || mimeType || 'audio/webm',
-        })
-        chunksRef.current = []
-        void processVoiceRecording(blob)
-      }
-      recorderRef.current = recorder
-      recorder.start()
-      setVoiceResult(null)
-      if (audioUrlRef.current) {
-        URL.revokeObjectURL(audioUrlRef.current)
-        audioUrlRef.current = ''
-      }
-      audioRef.current?.pause()
-      setVoiceAudioUrl('')
-      setVoiceState('recording')
-      stopTimerRef.current = window.setTimeout(() => {
-        stopVoiceRecording()
-      }, MAX_VOICE_SECONDS * 1000)
-    } catch (err) {
-      releaseRecorder()
-      recorderRef.current = null
-      setVoiceState('idle')
-      setVoiceError(recordingErrorText(err))
-    }
+        setVoiceState(phase)
+      },
+      onRecorded: (blob) => void processVoiceRecording(blob),
+      onError: (error, source) => {
+        setVoiceError(
+          source === 'recorder'
+            ? 'Ошибка записи с микрофона. Попробуйте ещё раз.'
+            : recordingErrorText(error),
+        )
+      },
+    })
   }
 
   function stopVoiceRecording() {
-    if (stopTimerRef.current !== null) {
-      window.clearTimeout(stopTimerRef.current)
-      stopTimerRef.current = null
-    }
-    const recorder = recorderRef.current
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.stop()
-    } else {
-      releaseRecorder()
-      setVoiceState('idle')
-    }
+    voiceRecorderRef.current?.stop()
   }
 
   async function processVoiceRecording(blob: Blob) {
@@ -559,7 +522,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       id: '',
       kind: 'reminder',
       text: '',
-      dueLocal: toLocalInput(Math.floor(Date.now() / 1000) + 3600),
+      dueLocal: toLocalInput(defaultReminderDue()),
     })
   }
 
@@ -1031,11 +994,13 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                   if (voiceState === 'recording') {
                     stopVoiceRecording()
                   } else if (voiceState === 'idle') {
-                    void startVoiceRecording()
+                    startVoiceRecording()
                   }
                 }}
                 disabled={
-                  voiceState === 'processing' || (!available && voiceState === 'idle')
+                  voiceState === 'starting' ||
+                  voiceState === 'processing' ||
+                  (!available && voiceState === 'idle')
                 }
               >
                 <svg
@@ -1054,9 +1019,11 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
               <p className="jr-state-title">
                 {voiceState === 'recording'
                   ? 'Идёт запись…'
-                  : voiceState === 'processing'
-                    ? 'Обрабатываем запись…'
-                    : 'Скажите команду'}
+                  : voiceState === 'starting'
+                    ? 'Запрашиваем доступ к микрофону…'
+                    : voiceState === 'processing'
+                      ? 'Обрабатываем запись…'
+                      : 'Скажите команду'}
               </p>
               <p className="jr-state-text">
                 {!available
@@ -1068,7 +1035,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                   className={`jr-badge ${
                     voiceState === 'recording'
                       ? 'jr-badge--ok'
-                      : voiceState === 'processing'
+                      : voiceState === 'starting' || voiceState === 'processing'
                         ? 'jr-badge--muted'
                         : 'jr-badge--off'
                   }`}
@@ -1076,11 +1043,13 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                 >
                   {voiceState === 'recording'
                     ? 'Запись'
-                    : voiceState === 'processing'
-                      ? 'Распознаём'
-                      : voiceResult
-                        ? 'Готово'
-                        : 'Ожидание записи'}
+                    : voiceState === 'starting'
+                      ? 'Запрос доступа'
+                      : voiceState === 'processing'
+                        ? 'Распознаём'
+                        : voiceResult
+                          ? 'Готово'
+                          : 'Ожидание записи'}
                 </span>
                 <span className="jr-voice-toggle">
                   <Switch
