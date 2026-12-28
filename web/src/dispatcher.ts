@@ -55,6 +55,7 @@ export type DispatcherServiceInfo = {
   state: string | null
   active: boolean
   main_pid: string | null
+  remaining_processes: number | null
 }
 
 export type DispatcherStatus = {

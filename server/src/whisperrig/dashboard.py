@@ -31,7 +31,9 @@ DOCKER_STATES_RU = {
 }
 
 
-def _service_state_ru(state: Any) -> str:
+def _service_state_ru(state: Any, remaining_processes: int | None = None) -> str:
+    if state == "deactivating" and remaining_processes:
+        return f"основной процесс остановлен, осталось процессов: {remaining_processes}"
     if not state:
         return "—"
     return SERVICE_STATES_RU.get(str(state), "неизвестно")
@@ -54,7 +56,10 @@ def _service_error(service: dict[str, Any] | None, unit: str) -> str | None:
         return str(service["error"])
     if not service.get("active"):
         state = service.get("state")
-        return f"Сервис не активен ({_service_state_ru(state) if state else 'неизвестно'})"
+        if not state:
+            return "Сервис не активен (неизвестно)"
+        text = _service_state_ru(state, service.get("remaining_processes"))
+        return f"Сервис не активен ({text})"
     return None
 
 
@@ -166,7 +171,8 @@ class DashboardService:
         last_action = state.get("last_action") if isinstance(state.get("last_action"), dict) else None
         recent_actions = state.get("recent_actions") if isinstance(state.get("recent_actions"), list) else []
         service_state = service.get("state") if service else None
-        parts = [f"Сервис: {_service_state_ru(service_state)}"]
+        service_remaining = service.get("remaining_processes") if service else None
+        parts = [f"Сервис: {_service_state_ru(service_state, service_remaining)}"]
         if active_jobs:
             jobs = []
             for job in active_jobs:
@@ -231,9 +237,10 @@ class DashboardService:
         alarm_enabled = state.get("alarm_enabled")
         opencode_enabled = state.get("opencode_enabled")
         service_state = service.get("state") if service else None
+        service_remaining = service.get("remaining_processes") if service else None
         return {
             "status": "error" if errors else "ok",
-            "summary": f"Сервис: {_service_state_ru(service_state)}",
+            "summary": f"Сервис: {_service_state_ru(service_state, service_remaining)}",
             "error": "; ".join(errors) if errors else None,
             "reminders_count": reminders_count,
             "alarm_enabled": alarm_enabled,
@@ -255,10 +262,12 @@ class DashboardService:
                     "state": service.get("state") if service else None,
                     "active": service.get("active") if service else None,
                     "error": service_error,
+                    "remaining_processes": service.get("remaining_processes") if service else None,
                 }
             )
         summary = "Экземпляры OpenCode: " + ", ".join(
-            f"{item['user']} — {_service_state_ru(item['state'])}" for item in instances
+            f"{item['user']} — {_service_state_ru(item['state'], item['remaining_processes'])}"
+            for item in instances
         )
         return {
             "status": "error" if errors else "ok",
@@ -332,7 +341,8 @@ class DashboardService:
                 add(
                     "services",
                     "error",
-                    f"Сервис {item['label']} ({item['unit']}): {_service_state_ru(item['state'])}",
+                    f"Сервис {item['label']} ({item['unit']}): "
+                    f"{_service_state_ru(item['state'], item.get('remaining_processes'))}",
                 )
 
         for item in checks.get("items", []):

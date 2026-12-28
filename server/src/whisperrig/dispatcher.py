@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .inspector import CommandResult, now_iso, run_command
+from .inspector import CommandResult, now_iso, run_command, service_deactivation_details
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,8 @@ STARTED_RE = re.compile(r"^STARTED:\s*(\S+)")
 AGENT_RE = re.compile(r"^AGENT:\s*(.+)$")
 USER_RE = re.compile(r"^Исполнитель:\s*(.+)$")
 END_RE = re.compile(r"^=== END rc=(-?\d+)\s+timed_out=(True|False)")
+# Служебные метки Magic Context (§12§) в тексте логов не показываем в UI и не отдаём API.
+MAGIC_CONTEXT_RE = re.compile(r"§\d+§[ \t]?")
 
 
 class DispatcherLogError(Exception):
@@ -63,6 +65,10 @@ class DispatcherSources:
 
 def is_valid_log_name(name: str) -> bool:
     return isinstance(name, str) and bool(LOG_NAME_RE.fullmatch(name)) and ".." not in name
+
+
+def strip_magic_context(text: str) -> str:
+    return MAGIC_CONTEXT_RE.sub("", text)
 
 
 def _clean_text(value: Any, limit: int = 500) -> str | None:
@@ -229,12 +235,22 @@ class DispatcherService:
                 warnings.append("Не удалось проверить сервис диспетчера")
             else:
                 state = _clean_text(result.stdout, 40)
+        remaining_processes: int | None = None
+        if state == "deactivating":
+            main_pid_value, remaining_processes = service_deactivation_details(
+                DISPATCHER_UNIT, self.sources.run_command
+            )
+            if main_pid_value is not None:
+                main_pid = str(main_pid_value) if main_pid_value > 0 else None
+        elif main_pid == "0":
+            main_pid = None
         return {
             "unit": DISPATCHER_UNIT,
             "label": DISPATCHER_LABEL,
             "state": state,
             "active": state == "active",
             "main_pid": main_pid,
+            "remaining_processes": remaining_processes,
         }
 
     def _log_meta(self, path: Path) -> dict[str, Any] | None:
@@ -351,7 +367,8 @@ class DispatcherService:
                 "Не удалось прочитать лог запуска",
                 "log_unavailable",
             ) from exc
-        return {"name": name, "lines": tail, "error": None, "size_bytes": size}
+        cleaned_lines = [strip_magic_context(line) for line in tail]
+        return {"name": name, "lines": cleaned_lines, "error": None, "size_bytes": size}
 
     def _normalize_job(self, raw: dict[str, Any], *, last: bool = False) -> dict[str, Any] | None:
         issue = _clean_text(raw.get("issue"), 64)
