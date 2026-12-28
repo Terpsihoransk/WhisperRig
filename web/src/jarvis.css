@@ -665,6 +665,15 @@
   overflow-wrap: anywhere;
 }
 
+.jr-social-image {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: cover;
+  border: 1px solid var(--jr-line-soft);
+  border-radius: 8px;
+}
+
 .jr-social-text {
   margin: 0;
   color: var(--jr-ink-2);

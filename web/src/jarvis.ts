@@ -91,6 +91,8 @@ export type JarvisSocialPost = {
   title?: string
   text: string
   subreddit?: string
+  image?: string
+  image_data_url?: string | null
   status: 'pending' | 'editing' | 'approved' | 'published' | 'failed' | string
   status_label?: string
   scheduled_at: number
