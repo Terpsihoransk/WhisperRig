@@ -586,4 +586,34 @@ class YouTrackViewModelTest {
         mainDispatcherRule.dispatcher.scheduler.runCurrent()
         assertEquals(callsAfterStart + 1, repo.boardIssuesCalls)
     }
+
+    @Test
+    fun `unauthorized from action ends session`() {
+        val vm = viewModel()
+        vm.start()
+        vm.openIssue("WR-1")
+        repo.updateHandler = { _, _ -> throw UnauthorizedException() }
+
+        vm.updateDetailState("Выполнено")
+        vm.saveIssue()
+
+        assertTrue(vm.state.value.sessionEnded)
+        assertEquals(1, auth.clearCalls)
+        assertNotNull(vm.state.value.openIssueId)
+    }
+
+    @Test
+    fun `unauthorized from comment ends session`() {
+        val vm = viewModel()
+        vm.start()
+        vm.openIssue("WR-1")
+        repo.commentHandler = { _, _ -> throw UnauthorizedException() }
+
+        vm.updateCommentDraft("Комментарий")
+        vm.submitComment()
+
+        assertTrue(vm.state.value.sessionEnded)
+        assertEquals(1, auth.clearCalls)
+        assertNotNull(vm.state.value.openIssueId)
+    }
 }

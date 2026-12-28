@@ -533,7 +533,7 @@ private fun LazyListScope.boardModeContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(boards, key = { it.id.ifBlank { it.name } }) { board ->
+            items(boards) { board ->
                 FilterChip(
                     selected = board.id == state.selectedBoardId,
                     onClick = { onSelectBoard(board.id) },
@@ -588,7 +588,7 @@ private fun LazyListScope.boardModeContent(
     }
 
     val issues = state.issues
-    val baseColumns = board.columns.map { it.name }.filter { it.isNotBlank() }
+    val baseColumns = board.columns.map { it.name }.filter { it.isNotBlank() }.distinct()
     val extraColumns = issues.orEmpty()
         .map { it.state }
         .filter { it.isNotBlank() && it !in baseColumns }
@@ -635,8 +635,8 @@ private fun LazyListScope.boardModeContent(
                 }
             }
         }
-        // Колонки ленивые по горизонтали; карточки внутри колонки рисуем списком — вертикальный LazyColumn
-        // нельзя вложить в вертикально прокручиваемый родитель.
+        // Колонки ленивые по горизонтали; карточки внутри колонки рисуем списком — у элемента вертикального
+        // LazyColumn внутри вертикально прокручиваемого родителя бесконечное ограничение высоты.
         else -> item {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
