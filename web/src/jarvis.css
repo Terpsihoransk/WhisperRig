@@ -834,3 +834,10 @@
     text-align: left;
   }
 }
+
+@media (max-width: 640px) {
+  .jr-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
