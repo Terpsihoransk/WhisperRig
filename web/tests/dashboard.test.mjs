@@ -16,6 +16,7 @@ import {
   problemTileStatus,
   roleContext,
   shiftState,
+  serviceStateText,
   slotCaption,
 } from '../src/dashboard.ts'
 
@@ -365,4 +366,14 @@ test('русские склонения и подпись слотов', () => {
   assert.equal(slotCaption(0), 'слотов занято из трёх')
   assert.equal(slotCaption(1), 'слот занят из трёх')
   assert.equal(slotCaption(2), 'слотов занято из трёх')
+})
+
+test('остановка службы с оставшимися процессами показывает факт и число', () => {
+  assert.equal(serviceStateText('deactivating'), 'останавливается')
+  assert.equal(
+    serviceStateText('deactivating', 3),
+    'основной процесс остановлен, осталось процессов: 3',
+  )
+  assert.equal(serviceStateText('deactivating', 0), 'останавливается')
+  assert.equal(serviceStateText('active', 3), 'активен')
 })

@@ -26,7 +26,7 @@ packages = ["src/whisperrig"]
 dev = [
     "pytest>=9,<10",
     "httpx>=0.29,<0.30",
-    "ruff>=0.15,<0.16",
+    "ruff>=0.15,<0.18",
 ]
 
 [tool.pytest.ini_options]

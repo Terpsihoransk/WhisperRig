@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiFetch } from './api'
-import { formatMsTime, formatTime } from './dashboard'
+import { formatMsTime, formatTime, serviceStateText } from './dashboard'
 import { ConfirmDialog, DangerZone, Drawer, QuietStatus, SectionHero, SelectField } from './ui'
 import { formatElapsed } from './dispatcher'
 import type {
@@ -468,7 +468,8 @@ export function DispatcherPage({
                 Пульс смены
               </h2>
               <QuietStatus tone={serviceTone}>
-                {textOr(service?.label ?? null, 'youtrack-dispatcher')} · {service?.state ?? 'нет данных'}
+                {textOr(service?.label ?? null, 'youtrack-dispatcher')} ·{' '}
+                {serviceStateText(service?.state, service?.remaining_processes)}
               </QuietStatus>
             </div>
             <p className="muted small">
@@ -505,7 +506,7 @@ export function DispatcherPage({
             )}
             <DangerZone
               title="Служба"
-              hint={`${SERVICE_UNIT} · ${service?.state ?? 'нет данных'}`}
+              hint={`${SERVICE_UNIT} · ${serviceStateText(service?.state, service?.remaining_processes)}`}
             >
               <p className="muted small">
                 Управление службой диспетчера доступно только через белый список и записывается в

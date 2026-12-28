@@ -398,7 +398,7 @@ function serviceBadge(
   if (!status) {
     return { tone: 'off', label: 'Нет данных', desc: 'нет данных' }
   }
-  const stateText = serviceStateText(status.state)
+  const stateText = serviceStateText(status.state, status.remaining_processes)
   const desc = status.error ? `${stateText} · ${status.error}` : stateText
   if (status.error) {
     return { tone: 'error', label: 'Ошибка', desc }
@@ -410,6 +410,13 @@ function serviceBadge(
     return { tone: 'warn', label: 'Запускается', desc }
   }
   if (status.state === 'deactivating') {
+    if (status.remaining_processes && status.remaining_processes > 0) {
+      return {
+        tone: 'warn',
+        label: `Остановлен, осталось процессов: ${status.remaining_processes}`,
+        desc,
+      }
+    }
     return { tone: 'warn', label: 'Останавливается', desc }
   }
   if (status.state === 'inactive' || status.state === 'dead') {

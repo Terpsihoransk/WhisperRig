@@ -527,6 +527,9 @@ function serviceBadge(item: DashboardData['services']['items'][number]): {
     return { tone: 'ok', label: serviceStateText(item.state) }
   }
   if (item.active === false) {
+    if (item.state === 'deactivating' && item.remaining_processes) {
+      return { tone: 'warn', label: 'Остановлен' }
+    }
     return { tone: 'error', label: serviceStateText(item.state) }
   }
   return { tone: 'off', label: serviceStateText(item.state) }
@@ -782,7 +785,9 @@ export function DashboardScreen({
                               <span className="entity-link__name">{service.label}</span>
                               <span className="data-row__meta">
                                 {' '}
-                                · {service.error ?? `состояние: ${serviceStateText(service.state)}`}
+                                ·{' '}
+                                {service.error ??
+                                  `состояние: ${serviceStateText(service.state, service.remaining_processes)}`}
                               </span>
                             </span>
                           </span>

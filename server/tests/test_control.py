@@ -44,15 +44,27 @@ def test_service_runs_exact_systemctl_args_and_errors():
     control = ServiceControl(run=runner)
     ok = control.service("restart", "jarvis-voice")
     assert ok.ok is True
-    assert "Сервис перезапущен" in ok.message
+    assert "Команда перезапуска отправлена" in ok.message
     assert ok.details == {"unit": "jarvis-voice", "service_action": "restart"}
-    assert runner.calls[0][0] == ["systemctl", "--user", "restart", "jarvis-voice.service"]
+    assert runner.calls[0][0] == [
+        "systemctl",
+        "--user",
+        "--no-block",
+        "restart",
+        "jarvis-voice.service",
+    ]
     assert runner.calls[0][1] > 0
 
     failed = control.service("start", "youtrack-dispatcher")
     assert failed.ok is False
     assert "fail" in failed.message
-    assert runner.calls[1][0] == ["systemctl", "--user", "start", "youtrack-dispatcher.service"]
+    assert runner.calls[1][0] == [
+        "systemctl",
+        "--user",
+        "--no-block",
+        "start",
+        "youtrack-dispatcher.service",
+    ]
 
     with pytest.raises(ValueError):
         control.service("restart", "../jarvis-voice")
@@ -63,6 +75,13 @@ def test_service_runs_exact_systemctl_args_and_errors():
     timed_out = ServiceControl(run=timeout_runner).service("stop", "opencode-server")
     assert timed_out.ok is False
     assert timed_out.details["unit"] == "opencode-server"
+    assert timeout_runner.calls[0][0] == [
+        "systemctl",
+        "--user",
+        "--no-block",
+        "stop",
+        "opencode-server.service",
+    ]
 
 
 def test_service_stop_waits_long_and_times_out_in_progress():
@@ -98,7 +117,7 @@ def test_whisperrig_restart_only_uses_no_block():
     control = ServiceControl(run=runner)
     ok = control.service("restart", "whisperrig")
     assert ok.ok is True
-    assert "Сервис перезапущен" in ok.message
+    assert "Команда перезапуска отправлена" in ok.message
     assert runner.calls[0][0][0:4] == [
         "systemd-run",
         "--user",

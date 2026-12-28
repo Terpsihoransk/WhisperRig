@@ -199,6 +199,42 @@ class InspectorSources:
             setattr(self, name, Path(str(value)).expanduser())
 
 
+def service_deactivation_details(
+    unit: str,
+    run: Callable[..., CommandResult],
+) -> tuple[int | None, int | None]:
+    """Вернуть (MainPID, оставшиеся процессы) для службы в состоянии deactivating.
+
+    При KillMode=process systemd может долго держать stop job уже после выхода
+    основного процесса; TasksCurrent показывает, сколько процессов ещё осталось в cgroup.
+    """
+    try:
+        result = run(
+            ["systemctl", "--user", "show", f"{unit}.service", "-p", "MainPID", "-p", "TasksCurrent"],
+            timeout=2.5,
+        )
+    except Exception:  # noqa: BLE001 - источник может упасть любым способом
+        return None, None
+    if result.returncode != 0:
+        return None, None
+    values: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            values[key.strip()] = value.strip()
+    main_pid: int | None
+    try:
+        main_pid = int(values["MainPID"]) if "MainPID" in values else None
+    except ValueError:
+        main_pid = None
+    try:
+        tasks = int(values["TasksCurrent"]) if "TasksCurrent" in values else None
+    except ValueError:
+        tasks = None
+    remaining = tasks if main_pid == 0 and tasks is not None and tasks > 0 else None
+    return main_pid, remaining
+
+
 class SystemInspector:
     def __init__(self, sources: InspectorSources | None = None) -> None:
         self.sources = sources or InspectorSources()
@@ -484,6 +520,10 @@ class SystemInspector:
         for index, (unit, label) in enumerate(USER_SERVICES):
             state = lines[index] if index < len(lines) else None
             item_error = error or (None if state else "Нет ответа systemctl")
+            main_pid: int | None = None
+            remaining_processes: int | None = None
+            if state == "deactivating":
+                main_pid, remaining_processes = service_deactivation_details(unit, self.sources.run_command)
             items.append(
                 {
                     "unit": unit,
@@ -491,6 +531,8 @@ class SystemInspector:
                     "state": state,
                     "active": state == "active" if state else None,
                     "error": item_error,
+                    "main_pid": main_pid,
+                    "remaining_processes": remaining_processes,
                 }
             )
         return {"error": error, "items": items}
