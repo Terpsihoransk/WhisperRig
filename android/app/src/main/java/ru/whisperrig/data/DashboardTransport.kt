@@ -72,6 +72,7 @@ class KtorDashboardTransport(
             ) {
                 val emit: suspend (DashboardMessage) -> Unit = { this@channelFlow.send(it) }
                 for (frame in incoming) {
+                    require(frame.data.size <= 4 * 1024 * 1024)
                     if (frame !is Frame.Text) continue
                     handleTextFrame(frame.readText(), emit)
                 }

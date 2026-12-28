@@ -367,7 +367,7 @@ def test_http_health_check_requires_http_200_and_status_up(monkeypatch):
             self.status = status
             self._body = body
 
-        def read(self) -> bytes:
+        def read(self, size=-1) -> bytes:
             return self._body.encode("utf-8")
 
         def __enter__(self) -> FakeResponse:

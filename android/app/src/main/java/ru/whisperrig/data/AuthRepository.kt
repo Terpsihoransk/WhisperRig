@@ -86,13 +86,8 @@ class DefaultAuthRepository(
     override suspend fun logout() {
         val activeToken = token
         val activeUrl = serverUrl
-        token = null
-        tokenStore.clear()
-        prefs.clearUsername()
-        if (activeToken != null) {
-            // Выход важнее доступности сервера: локальную сессию уже закрыли.
-            runCatching { api.logout(activeUrl, activeToken) }
-        }
+        if (activeToken != null) api.logout(activeUrl, activeToken)
+        if (token == activeToken) clearSession()
     }
 
     override suspend fun clearSession() {

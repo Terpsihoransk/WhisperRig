@@ -173,6 +173,34 @@ def _normalize_message(raw: Any) -> dict[str, Any] | None:
     return None
 
 
+def _chunks(response: httpx.Response) -> Iterator[bytes]:
+    if response.headers.get("content-encoding", "identity").lower() != "identity":
+        raise OpenCodeError("bad_response", "Неожиданное сжатие ответа OpenCode")
+    yield from response.iter_bytes()
+
+
+def _event_lines(response: httpx.Response) -> Iterator[str]:
+    tail = bytearray()
+    size = 0
+    for chunk in _chunks(response):
+        start = 0
+        while start < len(chunk):
+            end = chunk.find(b"\n", start)
+            part = chunk[start:] if end < 0 else chunk[start:end]
+            size += len(part) + 1
+            if size > 2 * 1024 * 1024:
+                raise OpenCodeError("bad_response", "Слишком большое событие OpenCode")
+            tail.extend(part)
+            if end < 0:
+                break
+            line = tail.decode("utf-8", errors="replace").removesuffix("\r")
+            tail.clear()
+            if not line:
+                size = 0
+            yield line
+            start = end + 1
+
+
 class OpenCodeClient:
     def __init__(
         self,
@@ -219,8 +247,10 @@ class OpenCodeClient:
         url = f"{self._base_url}{path}"
         headers = {"Accept": "application/json"}
         try:
-            if self._http_client is not None:
-                response = self._http_client.request(
+            with contextlib.ExitStack() as stack:
+                http = self._http_client or stack.enter_context(httpx.Client(timeout=self._timeout))
+                headers["Accept-Encoding"] = "identity"
+                with http.stream(
                     method,
                     url,
                     params=params,
@@ -228,22 +258,22 @@ class OpenCodeClient:
                     headers=headers,
                     auth=self._auth(),
                     timeout=self._timeout,
-                )
-            else:
-                with httpx.Client(timeout=self._timeout) as http:
-                    response = http.request(
-                        method, url, params=params, json=json, headers=headers, auth=self._auth()
-                    )
+                ) as response:
+                    if response.status_code >= 400:
+                        self._raise_for_status(response.status_code, method, path)
+                    body = bytearray()
+                    for chunk in _chunks(response):
+                        if len(body) + len(chunk) > 32 * 1024 * 1024:
+                            raise OpenCodeError("bad_response", "Слишком большой ответ OpenCode")
+                        body.extend(chunk)
         except httpx.HTTPError as exc:
             logger.warning("OpenCode недоступен: %s %s (%s)", method, path, type(exc).__name__)
             raise OpenCodeError("unavailable", "Экземпляр OpenCode недоступен") from exc
 
-        if response.status_code >= 400:
-            self._raise_for_status(response.status_code, method, path)
-        if not response.content:
+        if not body:
             return None
         try:
-            return response.json()
+            return httpx.Response(200, content=bytes(body)).json()
         except ValueError as exc:
             logger.warning("Некорректный ответ OpenCode: %s %s", method, path)
             raise OpenCodeError("bad_response", "Некорректный ответ OpenCode") from exc
@@ -417,8 +447,8 @@ class OpenCodeClient:
         allowed = set(types) if types is not None else None
 
         def iterator() -> Iterator[dict[str, Any]]:
-            headers = {"Accept": "text/event-stream"}
-            timeout = httpx.Timeout(connect=self._timeout, read=None, write=self._timeout, pool=self._timeout)
+            headers = {"Accept": "text/event-stream", "Accept-Encoding": "identity"}
+            timeout = httpx.Timeout(connect=self._timeout, read=45.0, write=self._timeout, pool=self._timeout)
             with contextlib.ExitStack() as stack:
                 try:
                     if self._http_client is not None:
@@ -437,7 +467,7 @@ class OpenCodeClient:
                     if response.status_code >= 400:
                         self._raise_for_status(response.status_code, "GET", "/api/event")
                     data_lines: list[str] = []
-                    for line in response.iter_lines():
+                    for line in _event_lines(response):
                         if line.startswith(":"):
                             yield {"type": "heartbeat"}
                             continue

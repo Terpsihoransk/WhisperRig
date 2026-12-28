@@ -59,7 +59,14 @@ class DashboardViewModel(
         if (_state.value.loggingOut) return
         _state.update { it.copy(loggingOut = true) }
         viewModelScope.launch {
-            runCatching { auth.logout() }
+            try {
+                auth.logout()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(loggingOut = false, error = DashboardError.Network) }
+                return@launch
+            }
             _state.update { it.copy(loggingOut = false, sessionEnded = true) }
         }
     }

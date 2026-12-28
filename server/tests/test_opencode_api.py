@@ -470,6 +470,21 @@ def test_bearer_auth_can_send_prompt_without_csrf(settings):
         assert fake.calls[-1] == ("send_prompt", ("ses_kate", "С телефона"), {})
 
 
+def test_event_stream_stops_when_device_revoked(settings):
+    fake = _fake_kate()
+    app = _app(settings, {"kate": fake})
+
+    def events(types):
+        yield {"type": "heartbeat"}
+        app.state.auth.set_password("kate", "replacement-password")
+        yield {"type": "session.text.delta", "delta": "after logout"}
+
+    fake.stream_events = events
+    with TestClient(app) as client:
+        _login(client)
+        assert client.get("/api/v1/opencode/events").text == ": heartbeat\n\n"
+
+
 def test_events_stream_forwards_filtered_events(settings):
     fake = _fake_kate()
     app = _app(settings, {"kate": fake, "stepan": _fake_stepan()})

@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import ru.whisperrig.MainActivity
+import ru.whisperrig.NotificationActivity
 import ru.whisperrig.data.NotificationSection
 
 data class DeepLinkRequest(
@@ -32,7 +32,7 @@ object NotificationDeepLink {
     const val EXTRA_TARGET_SECTION = "ru.whisperrig.extra.TARGET_SECTION"
 
     fun intent(context: Context, section: NotificationSection): Intent =
-        Intent(context, MainActivity::class.java).apply {
+        Intent(context, NotificationActivity::class.java).apply {
             putExtra(EXTRA_TARGET_SECTION, section.key)
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }

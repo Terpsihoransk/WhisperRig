@@ -66,6 +66,13 @@ class CommandResult:
     stderr: str
 
 
+def _bounded_body(response):
+    data = response.read(4 * 1024 * 1024 + 1)
+    if len(data) > 4 * 1024 * 1024:
+        raise ValueError("Слишком большой ответ")
+    return data
+
+
 def run_command(args: Sequence[str], timeout: float = 2.0) -> CommandResult:
     completed = subprocess.run(
         list(args),
@@ -99,7 +106,7 @@ def http_health_check(url: str, timeout: float = 1.2) -> tuple[bool, str]:
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
             status = int(response.status)
-            body = response.read().decode("utf-8", errors="replace")
+            body = _bounded_body(response).decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         return False, f"HTTP {exc.code}"
     except TimeoutError:
@@ -139,7 +146,7 @@ def tcp_check(host: str, port: int, timeout: float = 1.0) -> tuple[bool, str]:
 def fetch_json(url: str, headers: dict[str, str], timeout: float = 8.0) -> dict[str, Any]:
     request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        data = json.loads(response.read().decode("utf-8"))
+        data = json.loads(_bounded_body(response).decode("utf-8"))
     if not isinstance(data, dict):
         raise ValueError("ожидался JSON-объект")
     return data

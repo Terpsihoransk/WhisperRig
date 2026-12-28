@@ -160,6 +160,8 @@ class SessionWatcher:
             with self._state_lock:
                 key = (user_id, session_id)
                 self._generation[key] = self._generation.get(key, 0) + 1
+                if len(self._generation) > 4096:
+                    self._generation.pop(next(iter(self._generation)))
             return []
         spec = TERMINAL_EVENTS.get(str(event_type))
         if spec is None:

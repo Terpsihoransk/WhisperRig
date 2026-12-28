@@ -138,6 +138,7 @@ class DeviceHub:
             items.discard(connection)
             if not items:
                 self._connections.pop(connection.device_id, None)
+                self._delivery_locks.pop(connection.device_id, None)
 
     def wake_device(self, device_id: int) -> None:
         with self._lock:
@@ -358,6 +359,12 @@ class NotificationService:
                 if cursor.rowcount == 0:
                     continue
                 event_id = int(cursor.lastrowid)
+                conn.execute(
+                    "DELETE FROM notification_events WHERE user_id=? AND id <= "
+                    "(SELECT id FROM notification_events WHERE user_id=? "
+                    "ORDER BY id DESC LIMIT 1 OFFSET 5000)",
+                    (uid, uid),
+                )
                 devices = conn.execute(
                     "SELECT id FROM devices WHERE user_id = ? AND revoked_at IS NULL ORDER BY id",
                     (uid,),

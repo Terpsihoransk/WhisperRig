@@ -136,9 +136,20 @@ def test_ws_cookie_auth(settings):
             },
         )
         assert login.status_code == 200
-        with client.websocket_connect("/api/v1/ws") as ws:
+        for headers in ({}, {"Origin": "https://other.test"}):
+            with client.websocket_connect("/api/v1/ws", headers=headers) as ws:
+                assert ws.receive()["code"] == 4401
+        with client.websocket_connect("/api/v1/ws", headers={"Origin": "http://testserver"}) as ws:
             first = ws.receive_json()
             assert first["type"] == "dashboard"
+            assert (
+                client.post(
+                    "/api/v1/auth/logout", headers={"X-CSRF-Token": login.json()["csrf_token"]}
+                ).status_code
+                == 204
+            )
+            ws.send_json({"type": "ping"})
+            assert ws.receive()["code"] == 4401
 
 
 def test_ws_heartbeat_timeout_closes(settings):

@@ -315,20 +315,21 @@ export default function App() {
       await apiFetch('/api/v1/auth/logout', { method: 'POST' })
     } catch (err) {
       if (!(err instanceof ApiError) || err.status !== 401) {
-        setError(err instanceof Error ? err.message : 'Не удалось выйти')
+        setError('Выход не подтверждён сервером. Проверьте соединение и повторите попытку.')
+        return
       }
     } finally {
-      setMe(null)
-      setDevices([])
-      setDashboard(null)
-      setDashboardLoading(true)
-      setDashboardError('')
-      setWsState('connecting')
-      setPage('dashboard')
-      setToast(null)
-      setStage('unauth')
       setBusy(false)
     }
+    setMe(null)
+    setDevices([])
+    setDashboard(null)
+    setDashboardLoading(true)
+    setDashboardError('')
+    setWsState('connecting')
+    setPage('dashboard')
+    setToast(null)
+    setStage('unauth')
   }
 
   async function handleRevoke(id: number) {

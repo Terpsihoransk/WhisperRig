@@ -96,6 +96,7 @@ class KtorNotificationTransport(
                         val result = withTimeoutOrNull(readTimeout) { incoming.receiveCatching() }
                             ?: throw NetworkException("Сервер не отвечает")
                         val frame = result.getOrNull() ?: break
+                        require(frame.data.size <= 4 * 1024 * 1024)
                         if (frame !is Frame.Text) continue
                         when (val parsed = parseNotificationFrame(frame.readText(), json)) {
                             is ParsedNotificationFrame.Event -> emit(NotificationStreamMessage.Event(parsed.item))

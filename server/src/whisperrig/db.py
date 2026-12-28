@@ -178,7 +178,12 @@ class Database:
             conn.close()
 
     def migrate(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path.touch(mode=0o600, exist_ok=True)
+        for suffix in ("", "-wal", "-shm"):
+            file = Path(str(self.path) + suffix)
+            if file.exists():
+                file.chmod(0o600)
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.execute("BEGIN IMMEDIATE")

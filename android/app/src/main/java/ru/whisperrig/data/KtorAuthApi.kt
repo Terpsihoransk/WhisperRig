@@ -1,6 +1,7 @@
 package ru.whisperrig.data
 
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -27,10 +28,34 @@ val WhisperRigJson: Json = Json {
     coerceInputValues = true
 }
 
-fun createHttpClient(): HttpClient = HttpClient {
+fun createHttpClient(): HttpClient = HttpClient(OkHttp) {
+    engine {
+        addInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            // Ktor буферизует обычный ответ до возврата из get/post.
+            val events = response.isSuccessful && chain.request().url.encodedPath.endsWith("/opencode/events")
+            if (response.code != 101 && !events) {
+                val limit = when {
+                    !response.isSuccessful -> 64L * 1024
+                    chain.request().url.encodedPath.endsWith("/dashboard") -> 4L * 1024 * 1024
+                    else -> 32L * 1024 * 1024
+                }
+                try {
+                    if (response.body.source().request(limit + 1)) {
+                        throw java.io.IOException("Response size limit exceeded")
+                    }
+                } catch (e: java.io.IOException) {
+                    response.close()
+                    throw e
+                }
+            }
+            response
+        }
+    }
     install(ContentNegotiation) {
         json(WhisperRigJson)
     }
+    // OkHttp rejects Ktor's maxFrameSize; check frames before readText in both transports.
     install(WebSockets)
     install(HttpTimeout) {
         connectTimeoutMillis = 5_000

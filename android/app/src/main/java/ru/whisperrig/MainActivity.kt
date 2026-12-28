@@ -19,7 +19,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         container = (application as WhisperRigApplication).container
-        handleDeepLink(intent)
         setContent {
             val themeMode by container.themeController.mode.collectAsStateWithLifecycle()
             WhisperRigTheme(theme = themeMode) {
@@ -31,7 +30,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleDeepLink(intent)
     }
 
     override fun onResume() {
@@ -42,11 +40,19 @@ class MainActivity : ComponentActivity() {
             container.notificationController.ensureStarted()
         }
     }
+}
 
-    private fun handleDeepLink(intent: Intent?) {
-        val raw = intent?.getStringExtra(NotificationDeepLink.EXTRA_TARGET_SECTION) ?: return
-        intent.removeExtra(NotificationDeepLink.EXTRA_TARGET_SECTION)
-        val section = NotificationSection.fromKey(raw) ?: NotificationSection.DASHBOARD
-        container.deepLinks.open(section)
+// Only immutable PendingIntents may select a section through this private activity.
+class NotificationActivity : android.app.Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val container = (application as WhisperRigApplication).container
+        intent.getStringExtra(NotificationDeepLink.EXTRA_TARGET_SECTION)?.let { key ->
+            NotificationSection.fromKey(key)?.let(container.deepLinks::open)
+        }
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        })
+        finish()
     }
 }

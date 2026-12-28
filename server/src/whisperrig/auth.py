@@ -8,7 +8,7 @@ import re
 import secrets
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from argon2 import PasswordHasher
@@ -67,8 +67,9 @@ class SessionContext:
 
 
 class AuthService:
-    def __init__(self, db: Database, hasher: PasswordHasher | None = None) -> None:
+    def __init__(self, db: Database, hasher: PasswordHasher | None = None, *, max_age: int = 2592000) -> None:
         self.db = db
+        self.max_age = max_age
         self.hasher = hasher or PasswordHasher()
         # Хеш-заглушка выравнивает время ответа для несуществующего пользователя.
         self._dummy_hash = self.hasher.hash("whisperrig-dummy-password")
@@ -116,7 +117,7 @@ class AuthService:
         )
         return {"id": row["id"], "username": row["username"], "changed_at": now}
 
-    def authenticate(self, username: str, password: str) -> dict[str, Any] | None:
+    def login(self, username: str, password: str, name: str, kind: str) -> tuple[dict, dict] | None:
         normalized = normalize_username(username)
         with self.db.connect() as conn:
             row = conn.execute(
@@ -131,35 +132,60 @@ class AuthService:
             ok = False
         if not ok:
             return None
-        if self.hasher.check_needs_rehash(row["password_hash"]):
-            new_hash = self.hasher.hash(password)
-            with self.db.connect() as conn:
-                conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, row["id"]))
-        return {"id": row["id"], "username": row["username"]}
+        old = row["password_hash"]
+        replacement = self.hasher.hash(password) if self.hasher.check_needs_rehash(old) else None
+        # Смена пароля и выдача устройства должны выполняться последовательно.
+        with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if not conn.execute(
+                "SELECT 1 FROM users WHERE id=? AND password_hash=?", (row["id"], old)
+            ).fetchone():
+                return None
+            if replacement:
+                conn.execute("UPDATE users SET password_hash=? WHERE id=?", (replacement, row["id"]))
+            session = self._insert_device(conn, row["id"], name, kind, kind == "web")
+        return {"id": row["id"], "username": row["username"]}, session
+
+    def cutoff(self) -> str:
+        return (datetime.now(UTC) - timedelta(seconds=self.max_age)).isoformat(timespec="seconds")
+
+    def active(self, device_id: int) -> bool:
+        with self.db.connect() as conn:
+            return (
+                conn.execute(
+                    "SELECT 1 FROM devices WHERE id=? AND revoked_at IS NULL AND created_at > ?",
+                    (device_id, self.cutoff()),
+                ).fetchone()
+                is not None
+            )
 
     def _verify_dummy(self, password: str) -> None:
         with contextlib.suppress(VerificationError, InvalidHashError):
             self.hasher.verify(self._dummy_hash, password)
 
     def create_device_session(self, user_id: int, name: str, kind: str, *, with_csrf: bool) -> dict[str, Any]:
+        with self.db.connect() as conn:
+            return self._insert_device(conn, user_id, name, kind, with_csrf)
+
+    @staticmethod
+    def _insert_device(conn: sqlite3.Connection, user_id: int, name: str, kind: str, with_csrf: bool) -> dict:
         token = secrets.token_urlsafe(32)
         csrf_token = secrets.token_urlsafe(24) if with_csrf else None
         now = now_iso()
-        with self.db.connect() as conn:
-            cur = conn.execute(
-                "INSERT INTO devices(user_id, name, kind, token_hash, csrf_hash, created_at, last_seen_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    user_id,
-                    name,
-                    kind,
-                    hash_secret(token),
-                    hash_secret(csrf_token) if csrf_token else None,
-                    now,
-                    now,
-                ),
-            )
-            device_id = cur.lastrowid
+        cur = conn.execute(
+            "INSERT INTO devices(user_id, name, kind, token_hash, csrf_hash, created_at, last_seen_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                user_id,
+                name,
+                kind,
+                hash_secret(token),
+                hash_secret(csrf_token) if csrf_token else None,
+                now,
+                now,
+            ),
+        )
+        device_id = cur.lastrowid
         return {
             "token": token,
             "csrf_token": csrf_token,
@@ -183,9 +209,9 @@ class AuthService:
                        u.id AS user_id, u.username
                 FROM devices d
                 JOIN users u ON u.id = d.user_id
-                WHERE d.token_hash = ? AND d.revoked_at IS NULL
+                WHERE d.token_hash = ? AND d.revoked_at IS NULL AND d.created_at > ?
                 """,
-                (hash_secret(token),),
+                (hash_secret(token), self.cutoff()),
             ).fetchone()
             if row is None:
                 return None
@@ -219,10 +245,10 @@ class AuthService:
                 """
                 SELECT id, name, kind, created_at, last_seen_at
                 FROM devices
-                WHERE user_id = ? AND revoked_at IS NULL
+                WHERE user_id = ? AND revoked_at IS NULL AND created_at > ?
                 ORDER BY id DESC
                 """,
-                (user_id,),
+                (user_id, self.cutoff()),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -262,3 +288,9 @@ class AuthService:
                     json.dumps(details or {}, ensure_ascii=False, sort_keys=True),
                 ),
             )
+            if event in {"login_failed", "login_blocked"}:
+                conn.execute(
+                    "DELETE FROM audit_log WHERE event IN ('login_failed','login_blocked') "
+                    "AND id <= (SELECT id FROM audit_log WHERE event IN ('login_failed','login_blocked') "
+                    "ORDER BY id DESC LIMIT 1 OFFSET 10000)"
+                )
