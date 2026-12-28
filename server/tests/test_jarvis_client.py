@@ -121,6 +121,35 @@ def test_status_reminders_alarm_settings_command_and_audit(tmp_path):
     assert seen[11][:4] == ("GET", "/api/v1/audit", {"limit": "25", "kind": "api"}, None)
 
 
+def test_social_posts_methods(tmp_path: Path):
+    seen: list[tuple[str, str, dict | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else None
+        seen.append((request.method, request.url.path, body))
+        assert request.headers["authorization"] == f"Bearer {SECRET}"
+        if request.method == "GET" and request.url.path == "/api/v1/social/posts":
+            return httpx.Response(200, json={"ok": True, "items": [{"id": "sp_1", "status": "pending"}]})
+        if request.method == "POST" and request.url.path == "/api/v1/social/posts/sp_1/approve":
+            return httpx.Response(200, json={"ok": True, "item": {"id": "sp_1", "status": "approved"}})
+        if request.method == "POST" and request.url.path == "/api/v1/social/posts/sp_1/edit":
+            return httpx.Response(
+                202,
+                json={"ok": True, "item": {"id": "sp_1", "status": "editing"}},
+            )
+        raise AssertionError(f"Неожиданный запрос: {request.method} {request.url}")
+
+    client = _client(handler, tmp_path)
+    assert client.list_social_posts()["items"][0]["id"] == "sp_1"
+    assert client.approve_social_post("sp_1")["item"]["status"] == "approved"
+    assert client.edit_social_post("sp_1", "Короче")["item"]["status"] == "editing"
+    assert seen == [
+        ("GET", "/api/v1/social/posts", None),
+        ("POST", "/api/v1/social/posts/sp_1/approve", None),
+        ("POST", "/api/v1/social/posts/sp_1/edit", {"instruction": "Короче"}),
+    ]
+
+
 def test_token_file_missing_empty_and_permissions(tmp_path: Path, caplog):
     caplog.set_level(logging.DEBUG)
     missing = tmp_path / "missing"

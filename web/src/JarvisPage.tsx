@@ -7,9 +7,12 @@ import type { JarvisVoiceResponse } from './voice'
 import { createVoiceRecorder } from './voiceRecording'
 import type { VoicePhase, VoiceRecorder } from './voiceRecording'
 import {
+  approveJarvisSocialPost,
   createJarvisReminder,
   deleteJarvisReminder,
+  editJarvisSocialPost,
   fetchJarvisAudit,
+  fetchJarvisSocial,
   fetchJarvisStatus,
   runJarvisCommand,
   setJarvisAlarm,
@@ -21,6 +24,7 @@ import type {
   JarvisAuditItem,
   JarvisCommandResponse,
   JarvisReminder,
+  JarvisSocialPost,
   JarvisStatusResponse,
 } from './jarvis'
 import type { ActionResult, Confirmation } from './server'
@@ -126,6 +130,67 @@ function formatAuditTime(value?: string): string {
 
 function kindLabel(kind: JarvisReminder['kind']): string {
   return kind === 'timer' ? 'Таймер' : 'Напоминание'
+}
+
+function formatSocialTime(seconds?: number | null): string {
+  if (!seconds) {
+    return '—'
+  }
+  const date = new Date(seconds * 1000)
+  if (Number.isNaN(date.getTime())) {
+    return '—'
+  }
+  return date.toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function socialNetworkLabel(network: string): string {
+  if (network === 'vk') {
+    return 'VK'
+  }
+  if (network === 'reddit') {
+    return 'Reddit'
+  }
+  return network
+}
+
+function socialStatusLabel(post: JarvisSocialPost): string {
+  switch (post.status) {
+    case 'pending':
+      return 'Ждёт одобрения'
+    case 'editing':
+      return 'В очереди на редактирование'
+    case 'approved':
+      return 'Одобрен'
+    case 'published':
+      return 'Опубликован'
+    case 'failed':
+      return 'Ошибка публикации'
+    default:
+      return post.status_label || post.status
+  }
+}
+
+function socialBadgeClass(status: string): string {
+  if (status === 'published' || status === 'approved') {
+    return 'jr-badge--ok'
+  }
+  if (status === 'editing' || status === 'failed') {
+    return 'jr-badge--warn'
+  }
+  return 'jr-badge--off'
+}
+
+function safeExternalUrl(value?: string | null): string | undefined {
+  if (!value) {
+    return undefined
+  }
+  return /^https?:\/\//i.test(value) ? value : undefined
 }
 
 function Switch({
@@ -269,6 +334,12 @@ function JarvisModal({
 export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [status, setStatus] = useState<JarvisStatusResponse | null>(null)
   const [audit, setAudit] = useState<JarvisAuditItem[]>([])
+  const [social, setSocial] = useState<JarvisSocialPost[]>([])
+  const [socialError, setSocialError] = useState('')
+  const [socialBusyId, setSocialBusyId] = useState<string | null>(null)
+  const [socialEditTarget, setSocialEditTarget] = useState<JarvisSocialPost | null>(null)
+  const [socialEditInstruction, setSocialEditInstruction] = useState('')
+  const [socialFormError, setSocialFormError] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -314,8 +385,22 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
             }
             setAudit([])
           }
+          try {
+            const socialData = await fetchJarvisSocial()
+            setSocial(socialData.items)
+            setSocialError('')
+          } catch (err) {
+            if (isUnauthorized(err)) {
+              onUnauthorized()
+              return
+            }
+            setSocial([])
+            setSocialError(errorMessage(err, 'Не удалось загрузить посты соцсетей'))
+          }
         } else {
           setAudit([])
+          setSocial([])
+          setSocialError('')
         }
       } catch (err) {
         if (isUnauthorized(err)) {
@@ -611,6 +696,72 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
     }
   }
 
+  async function approveSocialPost(post: JarvisSocialPost) {
+    if (socialBusyId) {
+      return
+    }
+    setSocialBusyId(post.id)
+    setSocialError('')
+    setActionError('')
+    setActionResult(null)
+    try {
+      await approveJarvisSocialPost(post.id)
+      setActionResult({
+        ok: true,
+        message: 'Пост одобрен и поставлен в очередь публикации',
+      })
+      await loadStatus()
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        onUnauthorized()
+        return
+      }
+      setActionError(errorMessage(err, 'Не удалось одобрить пост'))
+    } finally {
+      setSocialBusyId(null)
+    }
+  }
+
+  function openSocialEdit(post: JarvisSocialPost, trigger?: HTMLElement | null) {
+    modalTriggerRef.current = trigger ?? null
+    setSocialFormError('')
+    setSocialEditInstruction('')
+    setSocialEditTarget(post)
+  }
+
+  async function submitSocialEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!socialEditTarget) {
+      return
+    }
+    const instruction = socialEditInstruction.trim()
+    if (!instruction) {
+      setSocialFormError('Напиши, что поправить в посте')
+      return
+    }
+    setBusy(true)
+    setSocialFormError('')
+    setActionError('')
+    setActionResult(null)
+    try {
+      await editJarvisSocialPost(socialEditTarget.id, instruction)
+      setSocialEditTarget(null)
+      setActionResult({
+        ok: true,
+        message: 'Пост отправлен на редактирование',
+      })
+      await loadStatus()
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        onUnauthorized()
+        return
+      }
+      setSocialFormError(errorMessage(err, 'Не удалось отправить пост на редактирование'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function submitCommand(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const text = commandText.trim()
@@ -723,6 +874,12 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   }
 
   const auditLines = audit.map((item) => JSON.stringify(item)).join('\n')
+  const socialDrafts = social
+    .filter((post) => post.status !== 'published')
+    .sort((a, b) => a.scheduled_at - b.scheduled_at)
+  const socialPublished = social
+    .filter((post) => post.status === 'published')
+    .sort((a, b) => (b.published_at ?? 0) - (a.published_at ?? 0))
 
   return (
     <main className="jr-root" id="main">
@@ -1161,6 +1318,129 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
         </div>
       </div>
 
+      <section className="jr-panel" aria-labelledby="jr-social-title">
+        <div className="jr-panel-head">
+          <h2 className="jr-title" id="jr-social-title">
+            Соцсети
+          </h2>
+          <span className="jr-panel-meta">VK и Reddit · черновики и опубликованное</span>
+        </div>
+        {!available ? (
+          <p className="jr-hint">
+            Соцсети читаются через управляющий API и недоступны, пока служба остановлена.
+          </p>
+        ) : (
+          <>
+            {socialError && (
+              <p className="jr-banner jr-banner--warn" role="status">
+                {socialError}
+              </p>
+            )}
+            <div className="jr-social-grid">
+              <div className="jr-social-col" aria-label="Посты, которые Джарвис хочет опубликовать">
+                <h3 className="jr-social-col-title">Хочет опубликовать</h3>
+                {socialDrafts.length === 0 ? (
+                  <p className="jr-hint">Черновиков пока нет.</p>
+                ) : (
+                  <ul className="jr-social-list">
+                    {socialDrafts.map((post) => (
+                      <li key={post.id} className="jr-social-card">
+                        <div className="jr-social-card-head">
+                          <span className="jr-social-network">{socialNetworkLabel(post.network)}</span>
+                          <span className={`jr-badge ${socialBadgeClass(post.status)}`}>
+                            {socialStatusLabel(post)}
+                          </span>
+                        </div>
+                        <p className="jr-social-date">
+                          Публикация: {formatSocialTime(post.scheduled_at)}
+                        </p>
+                        {post.subreddit ? (
+                          <p className="jr-social-subreddit">r/{post.subreddit}</p>
+                        ) : null}
+                        {post.title ? (
+                          <p className="jr-social-post-title">{post.title}</p>
+                        ) : null}
+                        <p className="jr-social-text">{post.text}</p>
+                        {post.status === 'editing' && post.edit_instruction ? (
+                          <p className="jr-hint">Правка: {post.edit_instruction}</p>
+                        ) : null}
+                        {post.status === 'editing' ? (
+                          <p className="jr-hint">Джарвис перерабатывает пост…</p>
+                        ) : null}
+                        {post.last_error ? (
+                          <p className="jr-social-error">{post.last_error}</p>
+                        ) : null}
+                        {post.status === 'pending' ? (
+                          <div className="jr-social-actions">
+                            <button
+                              type="button"
+                              className="jr-btn jr-btn--primary"
+                              onClick={() => approveSocialPost(post)}
+                              disabled={!available || socialBusyId !== null}
+                            >
+                              {socialBusyId === post.id ? 'Одобряем…' : 'Одобрить'}
+                            </button>
+                            <button
+                              type="button"
+                              className="jr-btn jr-btn--ghost"
+                              onClick={(event) => openSocialEdit(post, event.currentTarget)}
+                              disabled={!available || socialBusyId !== null}
+                            >
+                              Редактировать
+                            </button>
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="jr-social-col" aria-label="Опубликованные посты">
+                <h3 className="jr-social-col-title">Опубликовано</h3>
+                {socialPublished.length === 0 ? (
+                  <p className="jr-hint">Опубликованных постов пока нет.</p>
+                ) : (
+                  <ul className="jr-social-list">
+                    {socialPublished.map((post) => {
+                      const href = safeExternalUrl(post.url)
+                      return (
+                        <li key={post.id} className="jr-social-card">
+                          <div className="jr-social-card-head">
+                            <span className="jr-social-network">
+                              {socialNetworkLabel(post.network)}
+                            </span>
+                            <span className="jr-badge jr-badge--ok">Опубликован</span>
+                          </div>
+                          <p className="jr-social-date">
+                            Опубликовано: {formatSocialTime(post.published_at)}
+                          </p>
+                          {post.title ? (
+                            <p className="jr-social-post-title">{post.title}</p>
+                          ) : null}
+                          <p className="jr-social-text">{post.text}</p>
+                          {href ? (
+                            <a
+                              className="jr-social-link"
+                              href={href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              Открыть пост в {socialNetworkLabel(post.network)}
+                            </a>
+                          ) : (
+                            <p className="jr-hint">Ссылка на пост недоступна.</p>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+
       <section className="jr-panel" aria-labelledby="jr-audit-title">
         <div className="jr-panel-head">
           <h2 className="jr-title" id="jr-audit-title">
@@ -1180,6 +1460,52 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           </pre>
         )}
       </section>
+
+      {socialEditTarget && (
+        <JarvisModal
+          titleId="jr-social-edit-title"
+          busy={busy}
+          onClose={() => setSocialEditTarget(null)}
+          returnFocusRef={modalTriggerRef}
+        >
+          <form onSubmit={submitSocialEdit}>
+            <h2 id="jr-social-edit-title">Редактировать пост</h2>
+            <p className="muted small">
+              {socialNetworkLabel(socialEditTarget.network)} · напиши, что поправить, и
+              Джарвис переработает пост. Он снова попадёт на одобрение.
+            </p>
+            {socialFormError && (
+              <p className="jr-banner jr-banner--error" role="alert">
+                {socialFormError}
+              </p>
+            )}
+            <label>
+              Что поправить
+              <textarea
+                value={socialEditInstruction}
+                onChange={(event) => setSocialEditInstruction(event.target.value)}
+                placeholder="Например: сократи до трёх предложений и добавь немного иронии"
+                maxLength={1000}
+                disabled={busy}
+                required
+              />
+            </label>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="jr-btn jr-btn--ghost"
+                onClick={() => setSocialEditTarget(null)}
+                disabled={busy}
+              >
+                Отмена
+              </button>
+              <button type="submit" className="jr-btn jr-btn--primary" disabled={busy}>
+                {busy ? 'Отправляем…' : 'Отправить на доработку'}
+              </button>
+            </div>
+          </form>
+        </JarvisModal>
+      )}
 
       {reminderDialog && (
         <JarvisModal
