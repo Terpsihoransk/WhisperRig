@@ -1,6 +1,7 @@
 package ru.whisperrig.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -54,8 +55,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -70,6 +74,7 @@ import ru.whisperrig.data.JarvisReminderDto
 import ru.whisperrig.data.JarvisStatusPayloadDto
 import ru.whisperrig.data.JarvisStatusResponseDto
 import ru.whisperrig.data.TileStatus
+import ru.whisperrig.data.formatJarvisAuditLine
 import ru.whisperrig.data.formatJarvisDue
 import ru.whisperrig.data.jarvisRepeatMinutes
 import ru.whisperrig.ui.theme.WhisperTheme
@@ -109,15 +114,15 @@ fun JarvisScreen(
     LaunchedEffect(Unit) { onStart() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    // Поворот экрана пересоздаёт активность: запись в ViewModel продолжается, отменяем
+    // голос только при уходе в фон.
+    val activity = context as? Activity
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) onCancelVoice()
+            if (event == Lifecycle.Event.ON_STOP && activity?.isChangingConfigurations != true) onCancelVoice()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            onCancelVoice()
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -333,14 +338,14 @@ private fun ServiceCard(
     onOpenAction: (action: String, label: String, description: String) -> Unit,
 ) {
     val service = status.service
-    val active = service.active == true
+    val active = service.active
+    val isActive = active == true
+    val stateKnown = active != null
     val unit = service.unit.ifBlank { JARVIS_SERVICE_UNIT }
-    val stateText = service.state?.takeIf { it.isNotBlank() }
     val editsUnavailable = stringResource(R.string.jarvis_edits_unavailable)
     val meta = buildString {
         append(unit)
-        if (stateText != null) append(" · ").append(stateText)
-        if (active && !status.available) append(" · ").append(editsUnavailable)
+        if (isActive && !status.available) append(" · ").append(editsUnavailable)
     }
     val startLabel = stringResource(R.string.jarvis_action_start)
     val startButton = stringResource(R.string.jarvis_action_start_service)
@@ -362,25 +367,26 @@ private fun ServiceCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val lede = when {
-                active && status.available -> stringResource(R.string.jarvis_service_active_lede)
-                active -> status.error?.takeIf { it.isNotBlank() }
+                isActive && status.available -> stringResource(R.string.jarvis_service_active_lede)
+                isActive -> status.error?.takeIf { it.isNotBlank() }
                     ?.let { stringResource(R.string.jarvis_api_error, it) }
                     ?: stringResource(R.string.jarvis_api_unavailable)
-                else -> stringResource(R.string.jarvis_service_stopped_hint)
+                stateKnown -> stringResource(R.string.jarvis_service_stopped_hint)
+                else -> stringResource(R.string.jarvis_service_unknown_hint)
             }
             Text(
                 text = lede,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (active && !status.available) WhisperTheme.statusColors.warn else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isActive && !status.available) WhisperTheme.statusColors.warn else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (!active && !service.error.isNullOrBlank()) {
+            if (!isActive && !service.error.isNullOrBlank()) {
                 Text(
                     text = service.error,
                     style = MaterialTheme.typography.bodySmall,
                     color = WhisperTheme.statusColors.error,
                 )
             }
-            if (active) {
+            if (isActive) {
                 OutlinedButton(
                     onClick = { onOpenAction("service.restart", restartLabel, restartDescription) },
                     enabled = !busy,
@@ -393,7 +399,7 @@ private fun ServiceCard(
                     shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text(stopLabel) }
-            } else {
+            } else if (stateKnown) {
                 Button(
                     onClick = { onOpenAction("service.start", startLabel, startDescription) },
                     enabled = !busy,
@@ -512,7 +518,14 @@ private fun VoiceCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CountBadge(voiceStatus)
+                    // Смена статуса записи объявляется TalkBack (WCAG 4.1.3).
+                    CountBadge(
+                        text = voiceStatus,
+                        modifier = Modifier.clearAndSetSemantics {
+                            contentDescription = voiceStatus
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    )
                     Switch(
                         checked = state.synthesize,
                         onCheckedChange = onSynthesizeChange,
@@ -797,7 +810,7 @@ private fun ReminderRow(
 }
 
 @Composable
-private fun UnavailableDataCard(serviceActive: Boolean) {
+private fun UnavailableDataCard(serviceActive: Boolean?) {
     SectionCard {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -806,8 +819,11 @@ private fun UnavailableDataCard(serviceActive: Boolean) {
             )
             Text(
                 text = stringResource(
-                    if (serviceActive) R.string.jarvis_data_unavailable_api
-                    else R.string.jarvis_data_unavailable_stopped,
+                    when (serviceActive) {
+                        true -> R.string.jarvis_data_unavailable_api
+                        false -> R.string.jarvis_data_unavailable_stopped
+                        null -> R.string.jarvis_service_unknown_hint
+                    },
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -952,7 +968,7 @@ private fun AuditCard(state: JarvisUiState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 else -> LogBlock(
-                    lines = state.audit.map { it.toString() },
+                    lines = state.audit.map { formatJarvisAuditLine(it) },
                     label = stringResource(R.string.jarvis_audit_label),
                 )
             }

@@ -1,5 +1,6 @@
 package ru.whisperrig.ui
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -293,7 +294,7 @@ class JarvisViewModelTest {
 
         val state = vm.state.value
         assertFalse(state.jarvisAvailable)
-        assertTrue(state.serviceActive)
+        assertEquals(true, state.serviceActive)
         assertEquals("Сервис Джарвиса недоступен", state.status?.error)
         assertTrue(state.audit.isEmpty())
         assertEquals(0, repository.auditCalls)
@@ -641,6 +642,39 @@ class JarvisViewModelTest {
         assertEquals(1, recorder.recording.cancelCalls)
         assertEquals(0, repository.voiceCalls)
         assertEquals(0, recorder.recording.stopCalls)
+    }
+
+    @Test
+    fun `cancel voice during processing aborts request and playback`() {
+        val gate = CompletableDeferred<Unit>()
+        repository.voiceHandler = { _, _ ->
+            gate.await()
+            JarvisVoiceResponseDto(
+                ok = true,
+                person = "Катя",
+                text = "который час",
+                handled = true,
+                answer = "Сейчас 01:07",
+                audio = JarvisVoiceAudioDto(
+                    base64 = Base64.getEncoder().encodeToString("RIFF-audio".toByteArray()),
+                ),
+            )
+        }
+        val vm = viewModel()
+        vm.start()
+        vm.startVoice()
+        vm.stopVoice()
+        assertEquals(JarvisVoiceState.Processing, vm.state.value.voiceState)
+        assertEquals(1, repository.voiceCalls)
+
+        vm.cancelVoice()
+
+        assertEquals(JarvisVoiceState.Idle, vm.state.value.voiceState)
+        gate.complete(Unit)
+        mainDispatcherRule.dispatcher.scheduler.runCurrent()
+        assertNull(vm.state.value.voiceResult)
+        assertNull(vm.state.value.voiceNetworkError)
+        assertEquals(0, player.playCalls)
     }
 
     @Test

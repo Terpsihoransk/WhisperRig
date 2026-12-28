@@ -1,5 +1,7 @@
 package ru.whisperrig.data
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -122,6 +124,43 @@ class JarvisModelsTest {
     }
 
     @Test
+    fun `formats audit record as human readable line`() {
+        val api = JsonObject(
+            mapOf(
+                "source" to JsonPrimitive("api"),
+                "ts" to JsonPrimitive("2026-12-27T08:55:00+07:00"),
+                "actor" to JsonPrimitive("control-api"),
+                "action" to JsonPrimitive("jarvis_local_command"),
+            ),
+        )
+        assertEquals("27.12.2026 08:55 · jarvis_local_command · api", formatJarvisAuditLine(api))
+
+        val action = JsonObject(
+            mapOf(
+                "source" to JsonPrimitive("action"),
+                "ts" to JsonPrimitive("2026-12-27T08:56:30"),
+                "action" to JsonPrimitive("голосовая команда (Катя): который час"),
+            ),
+        )
+        assertEquals(
+            "27.12.2026 08:56 · голосовая команда (Катя): который час · action",
+            formatJarvisAuditLine(action),
+        )
+    }
+
+    @Test
+    fun `audit line skips missing fields and keeps unknown records`() {
+        val partial = JsonObject(mapOf("action" to JsonPrimitive("будильник выключен")))
+        assertEquals("будильник выключен", formatJarvisAuditLine(partial))
+
+        val unknown = JsonObject(mapOf("ts" to JsonPrimitive("не дата"), "action" to JsonPrimitive("x")))
+        assertEquals("не дата · x", formatJarvisAuditLine(unknown))
+
+        val empty = JsonObject(emptyMap())
+        assertEquals("{}", formatJarvisAuditLine(empty))
+    }
+
+    @Test
     fun `parses reminder and command responses`() {
         val created = WhisperRigJson.decodeFromString(
             JarvisReminderCreateResponseDto.serializer(),
@@ -151,11 +190,11 @@ class JarvisModelsTest {
         val seconds = OffsetDateTime.parse("2026-12-27T08:07:00+07:00").toEpochSecond().toDouble()
 
         assertEquals("27.12.2026 08:07", formatJarvisDue(seconds))
-        assertEquals("27.12.2026 08:07", formatJarvisDueInput(seconds))
+        assertEquals("27.12.2026 08:07", formatJarvisDue(seconds, fallback = ""))
         assertEquals(seconds, parseJarvisDueInput("27.12.2026 08:07"))
 
         assertEquals("—", formatJarvisDue(0.0))
-        assertEquals("", formatJarvisDueInput(Double.NaN))
+        assertEquals("", formatJarvisDue(Double.NaN, fallback = ""))
         assertNull(parseJarvisDueInput(""))
         assertNull(parseJarvisDueInput("27.12.2026"))
         assertNull(parseJarvisDueInput("31.02.2026 10:00"))
@@ -185,7 +224,7 @@ class JarvisModelsTest {
                 jarvis = JarvisStatusPayloadDto(),
             ),
         )
-        assertTrue(activeAvailable.serviceActive)
+        assertEquals(true, activeAvailable.serviceActive)
         assertTrue(activeAvailable.jarvisAvailable)
         val stoppedApi = JarvisUiState(
             status = JarvisStatusResponseDto(
@@ -194,7 +233,7 @@ class JarvisModelsTest {
                 jarvis = null,
             ),
         )
-        assertTrue(stoppedApi.serviceActive)
+        assertEquals(true, stoppedApi.serviceActive)
         assertFalse(stoppedApi.jarvisAvailable)
         val inactive = JarvisUiState(
             status = JarvisStatusResponseDto(
@@ -203,7 +242,16 @@ class JarvisModelsTest {
                 jarvis = null,
             ),
         )
-        assertFalse(inactive.serviceActive)
+        assertEquals(false, inactive.serviceActive)
         assertFalse(inactive.jarvisAvailable)
+        val unknown = JarvisUiState(
+            status = JarvisStatusResponseDto(
+                service = JarvisServiceInfoDto(active = null),
+                available = false,
+                jarvis = null,
+            ),
+        )
+        assertNull(unknown.serviceActive)
+        assertFalse(unknown.jarvisAvailable)
     }
 }

@@ -172,17 +172,18 @@ class AndroidJarvisAudioPlayer : JarvisAudioPlayer {
                     .build(),
             )
             mediaPlayer.setDataSource(source)
+            mediaPlayer.setOnPreparedListener { it.start() }
             mediaPlayer.setOnCompletionListener { release(it) }
             mediaPlayer.setOnErrorListener { mp, _, _ ->
                 release(mp)
                 onError()
                 true
             }
-            mediaPlayer.prepare()
-            mediaPlayer.start()
             player = mediaPlayer
+            mediaPlayer.prepareAsync()
         } catch (e: Exception) {
             runCatching { mediaPlayer.release() }
+            if (player === mediaPlayer) player = null
             onError()
         }
     }

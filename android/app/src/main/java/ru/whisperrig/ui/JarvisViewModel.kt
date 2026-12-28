@@ -33,7 +33,7 @@ import ru.whisperrig.data.ServerRepository
 import ru.whisperrig.data.UnauthorizedException
 import ru.whisperrig.data.decodeJarvisAudio
 import ru.whisperrig.data.defaultJarvisDueInput
-import ru.whisperrig.data.formatJarvisDueInput
+import ru.whisperrig.data.formatJarvisDue
 import ru.whisperrig.data.parseJarvisDueInput
 
 const val JARVIS_POLL_INTERVAL_MS = 5_000L
@@ -106,8 +106,9 @@ data class JarvisUiState(
     val sessionEnded: Boolean = false,
 )
 
-val JarvisUiState.serviceActive: Boolean
-    get() = status?.service?.active == true
+/** null — состояние службы неизвестно: управляющий API не вернул данные о `jarvis-voice`. */
+val JarvisUiState.serviceActive: Boolean?
+    get() = status?.service?.active
 
 val JarvisUiState.jarvisAvailable: Boolean
     get() = status?.available == true && status.jarvis != null
@@ -128,6 +129,7 @@ class JarvisViewModel(
     private var statusRequest = 0
     private var recordingHandle: JarvisRecording? = null
     private var recordingTimer: Job? = null
+    private var voiceJob: Job? = null
 
     fun start() {
         if (started) return
@@ -339,7 +341,7 @@ class JarvisViewModel(
                     id = item.id,
                     kind = item.kind,
                     text = item.text,
-                    dueInput = formatJarvisDueInput(item.due),
+                    dueInput = formatJarvisDue(item.due, fallback = ""),
                 ),
                 reminderFormLocalError = null,
                 reminderFormError = null,
@@ -576,7 +578,7 @@ class JarvisViewModel(
             )
         }
         val synthesize = current.synthesize
-        viewModelScope.launch {
+        voiceJob = viewModelScope.launch {
             val wav = try {
                 withContext(workerDispatcher) { handle.stop() }
             } catch (e: CancellationException) {
@@ -626,7 +628,11 @@ class JarvisViewModel(
         recordingTimer = null
         recordingHandle?.let { runCatching { it.cancel() } }
         recordingHandle = null
-        if (_state.value.voiceState == JarvisVoiceState.Recording) {
+        // Уже отправленный на распознавание запрос отменяем: в фоне он не должен дойти
+        // до озвучки ответа.
+        voiceJob?.cancel()
+        voiceJob = null
+        if (_state.value.voiceState != JarvisVoiceState.Idle) {
             _state.update { it.copy(voiceState = JarvisVoiceState.Idle) }
         }
         runCatching { player.stop() }
@@ -662,6 +668,8 @@ class JarvisViewModel(
         recordingTimer?.cancel()
         recordingHandle?.let { runCatching { it.cancel() } }
         recordingHandle = null
+        voiceJob?.cancel()
+        voiceJob = null
         runCatching { player.release() }
         super.onCleared()
     }
@@ -733,6 +741,8 @@ class JarvisViewModel(
         recordingTimer = null
         recordingHandle?.let { runCatching { it.cancel() } }
         recordingHandle = null
+        voiceJob?.cancel()
+        voiceJob = null
         runCatching { player.stop() }
         runCatching { auth.clearSession() }
         _state.update {

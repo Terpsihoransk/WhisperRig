@@ -3,8 +3,11 @@ package ru.whisperrig.data
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Base64
@@ -195,19 +198,14 @@ private val JARVIS_DUE_FORMAT: DateTimeFormatter = DateTimeFormatter
     .ofPattern("dd.MM.uuuu HH:mm")
     .withResolverStyle(ResolverStyle.STRICT)
 private val JARVIS_DUE_FORMATTER: DateTimeFormatter = JARVIS_DUE_FORMAT.withZone(SERVER_ZONE)
+private val JARVIS_AUDIT_TS_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm")
 
-fun formatJarvisDue(seconds: Double): String {
-    if (!seconds.isFinite() || seconds <= 0.0) return "—"
+/** Fallback подставляется вместо времени: «—» в списках, пустая строка в поле ввода. */
+fun formatJarvisDue(seconds: Double, fallback: String = "—"): String {
+    if (!seconds.isFinite() || seconds <= 0.0) return fallback
     return runCatching {
         JARVIS_DUE_FORMATTER.format(Instant.ofEpochSecond(seconds.toLong()))
-    }.getOrElse { "—" }
-}
-
-fun formatJarvisDueInput(seconds: Double): String {
-    if (!seconds.isFinite() || seconds <= 0.0) return ""
-    return runCatching {
-        JARVIS_DUE_FORMATTER.format(Instant.ofEpochSecond(seconds.toLong()))
-    }.getOrElse { "" }
+    }.getOrElse { fallback }
 }
 
 /** Время вводится и показывается в часовом поясе сервера (UTC+7). */
@@ -223,8 +221,34 @@ fun parseJarvisDueInput(value: String): Double? {
 
 fun defaultJarvisDueInput(nowMillis: Long = System.currentTimeMillis()): String {
     val seconds = (nowMillis / 1000.0) + 3600.0
-    return formatJarvisDueInput(seconds)
+    return formatJarvisDue(seconds, fallback = "")
 }
+
+/**
+ * Журнал Джарвиса — разнородные JSON-записи `control_audit.log` и `action_audit.log`.
+ * Для экрана собираем короткую строку «время · действие · источник» вместо сырого JSON;
+ * неизвестная запись остаётся как есть.
+ */
+fun formatJarvisAuditLine(item: JsonObject): String {
+    val parts = listOfNotNull(
+        auditField(item, "ts")?.let { formatJarvisAuditTime(it) },
+        auditField(item, "action"),
+        auditField(item, "source"),
+    )
+    return if (parts.isEmpty()) item.toString() else parts.joinToString(" · ")
+}
+
+private fun auditField(item: JsonObject, key: String): String? =
+    (item[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+
+private fun formatJarvisAuditTime(value: String): String = runCatching {
+    val offset = runCatching { OffsetDateTime.parse(value) }.getOrNull()
+    if (offset != null) {
+        JARVIS_AUDIT_TS_FORMAT.format(offset)
+    } else {
+        JARVIS_AUDIT_TS_FORMAT.format(LocalDateTime.parse(value))
+    }
+}.getOrElse { value }
 
 fun jarvisRepeatMinutes(repeatSec: Int?): Int? =
     repeatSec?.takeIf { it > 0 }?.let { (it / 60.0).roundToInt() }
