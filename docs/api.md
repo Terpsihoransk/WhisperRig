@@ -26,7 +26,8 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   Для `web` выставляет httpOnly-cookie `whisperrig_session` и читаемую `whisperrig_csrf`;
   для `android` возвращает одноразово `token` устройства.
 - `POST /api/v1/auth/logout` — выход и отзыв текущей сессии/устройства.
-- `GET /api/v1/me` — текущий пользователь и устройство.
+- `GET /api/v1/me` — текущий пользователь, устройство и подписи навигации `labels.server` /
+  `labels.pc` из секции `[ui]` (по умолчанию «Сервер» и «ПК»).
 - `GET /api/v1/devices` — активные устройства пользователя.
 - `DELETE /api/v1/devices/{id}` — отзыв устройства.
 - `GET /api/v1/youtrack/...` — раздел YouTrack через REST API с токеном пользователя
@@ -80,7 +81,9 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   стоп, рестарт) и `restart_only_units` — `whisperrig` только для перезапуска; старт/стоп/рестарт
   существующих Docker-контейнеров
   (`docker.start`/`docker.stop`/`docker.restart`), уборка мусора по белому списку
-  `cleanup.py`, отложенная перезагрузка (слово `ПЕРЕЗАГРУЗИТЬ`), TTL подтверждения.
+  `cleanup.py`, отложенная перезагрузка (слово `ПЕРЕЗАГРУЗИТЬ`), блок `pc` —
+  `pc.reboot`/`pc.shutdown` для тестового ПК (слова `ПЕРЕЗАГРУЗИТЬ`/`ВЫКЛЮЧИТЬ`, задержка
+  2 с), TTL подтверждения.
 - `POST /api/v1/server/actions/request` — `{action, unit?, container?}`: проверка белого
   списка (для Docker-действий контейнер должен существовать в `docker ps -a`) и выдача
   одноразового `confirmation_id` с TTL (`action_confirm_ttl_seconds`, по умолчанию 120 с).

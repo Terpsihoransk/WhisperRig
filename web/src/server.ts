@@ -16,6 +16,10 @@ export type ServerCatalog = {
   action_labels: Record<string, string>
   cleanup: { action: string; label: string }
   reboot: { action: string; label: string; word: string; delay_seconds: number }
+  pc?: {
+    reboot: { action: string; label: string; word: string; delay_seconds?: number }
+    shutdown: { action: string; label: string; word: string; delay_seconds?: number }
+  }
   log_units: ServerUnit[]
   ttl_seconds: number
 }

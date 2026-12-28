@@ -359,6 +359,7 @@ def create_app(
         auth,
         docker=app.state.docker,
         dispatcher=app.state.dispatcher,
+        pc=app.state.pc,
         ttl_seconds=settings.action_confirm_ttl_seconds,
         clock=action_clock or time.time,
     )
@@ -592,7 +593,15 @@ def create_app(
 
     @app.get("/api/v1/me")
     def me(ctx: AuthDep) -> dict[str, Any]:
-        return {"user": ctx.user, "device": ctx.device, "auth_method": ctx.auth_method}
+        return {
+            "user": ctx.user,
+            "device": ctx.device,
+            "auth_method": ctx.auth_method,
+            "labels": {
+                "server": app.state.settings.server_label,
+                "pc": app.state.settings.pc_label,
+            },
+        }
 
     @app.get("/api/v1/devices")
     def list_devices(ctx: AuthDep) -> dict[str, Any]:

@@ -101,6 +101,15 @@ export function Dashboard({
   const clock = usePageClock()
   const activeNavPage: PageId = page === 'project' ? 'dispatcher' : page
   const currentSection = NAV_ITEMS.find((item) => item.id === activeNavPage) ?? NAV_ITEMS[0]
+  function navLabel(item: (typeof NAV_ITEMS)[number]): string {
+    if (item.id === 'server') {
+      return me.labels?.server || item.label
+    }
+    if (item.id === 'pc') {
+      return me.labels?.pc || item.label
+    }
+    return item.label
+  }
   const snapshotTime = dashboard ? formatSnapshotTime(dashboard.generated_at) : null
   const userInitial = (me.user.username.trim()[0] ?? '?').toUpperCase()
   const deviceKind = me.device.kind === 'android' ? 'Android' : 'Веб'
@@ -175,7 +184,7 @@ export function Dashboard({
                   onClick={() => changePage(item.id)}
                 >
                   <span className="nav-idx">{item.index}</span>
-                  {item.label}
+                  {navLabel(item)}
                 </button>
               </li>
             ))}
@@ -197,7 +206,7 @@ export function Dashboard({
           <p className="crumb">
             {page === 'project'
               ? `диспетчер / проекты / ${projectName} / следы мышления`
-              : `${currentSection.label.toLowerCase()} / нейроконтур смены`}
+              : `${navLabel(currentSection).toLowerCase()} / нейроконтур смены`}
           </p>
           <div className="topbar__end">
             <span className={liveClass} role="status">
@@ -343,7 +352,7 @@ export function Dashboard({
             aria-current={activeNavPage === item.id ? 'page' : undefined}
             onClick={() => changePage(item.id)}
           >
-            {item.label}
+            {navLabel(item)}
           </button>
         ))}
       </nav>
