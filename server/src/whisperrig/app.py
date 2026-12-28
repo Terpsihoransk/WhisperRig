@@ -48,6 +48,7 @@ from .notifications import (
     notification_message,
 )
 from .opencode import RELAY_EVENT_TYPES, OpenCodeClient, OpenCodeError, build_opencode_client
+from .pc import PCService
 from .projects import DEFAULT_FLOWER_LIMIT, MAX_FLOWER_LIMIT, MAX_PERIOD_DAYS, ProjectError, ProjectService
 from .session_watch import SessionWatcher
 from .throttle import LoginThrottle
@@ -270,6 +271,7 @@ def create_app(
     dashboard: DashboardService | None = None,
     control: Any | None = None,
     docker: Any | None = None,
+    pc: Any | None = None,
     dispatcher: Any | None = None,
     action_clock: Callable[[], float] | None = None,
     notification_clock: Callable[[], datetime] | None = None,
@@ -341,6 +343,7 @@ def create_app(
     )
     app.state.control = control or ServiceControl()
     app.state.docker = docker or DockerControl()
+    app.state.pc = pc or PCService(settings.pc_ssh_host, timeout=settings.pc_timeout_seconds)
     app.state.dispatcher = dispatcher or DispatcherService()
     app.state.projects = projects or ProjectService(app.state.dispatcher.sources)
     app.state.hub = DeviceHub()
@@ -686,6 +689,10 @@ def create_app(
         lines: int = Query(default=200, ge=1, le=1000),
     ) -> dict[str, Any]:
         return app.state.actions.read_logs(ctx, unit, lines, remote_addr=_client_ip(request))
+
+    @app.get("/api/v1/pc/overview")
+    def pc_overview(_ctx: AuthDep, fresh: bool = Query(default=False)) -> dict[str, Any]:
+        return app.state.pc.overview(fresh=fresh)
 
     @app.get("/api/v1/docker/containers")
     def docker_containers(_ctx: AuthDep) -> dict[str, Any]:

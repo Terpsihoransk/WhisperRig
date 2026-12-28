@@ -31,6 +31,8 @@ const SERVICE_ACTION_VERBS: Record<string, string> = {
 
 type GaugeTone = 'ok' | 'warn' | 'error' | 'off'
 
+export type { GaugeTone }
+
 type DialogState = {
   action: string
   label: string
@@ -211,7 +213,7 @@ function formatCelsius(value: number | null): string {
   return value === null ? '—' : `${value.toFixed(0)} °C`
 }
 
-function Gauge({
+export function Gauge({
   title,
   value,
   unit,
@@ -268,7 +270,7 @@ function Gauge({
   )
 }
 
-function MetricCell({ value, label }: { value: string; label: string }) {
+export function MetricCell({ value, label }: { value: string; label: string }) {
   return (
     <div className="metric-cell">
       <span className="metric-cell__value">{value}</span>
