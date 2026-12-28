@@ -807,7 +807,7 @@ export function ServerPage({
             </div>
             <ul className="data-list">
               <li className="data-row">
-                <span className="data-row__main">Запуск, остановка и перезапуск пяти служб и перезапуск WhisperRig</span>
+                <span className="data-row__main">Запуск, остановка и перезапуск шести служб и перезапуск WhisperRig</span>
               </li>
               <li className="data-row">
                 <span className="data-row__main">Старт, стоп и перезапуск контейнеров</span>
