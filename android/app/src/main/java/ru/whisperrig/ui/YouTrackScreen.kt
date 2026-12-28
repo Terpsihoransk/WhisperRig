@@ -3,7 +3,6 @@ package ru.whisperrig.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +58,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import ru.whisperrig.R
 import ru.whisperrig.data.YtCommentDto
 import ru.whisperrig.data.YtIssueDto
@@ -69,6 +76,7 @@ import ru.whisperrig.ui.theme.WhisperTheme
 fun YouTrackScreen(
     state: YouTrackUiState,
     onStart: () -> Unit,
+    onStopPolling: () -> Unit,
     onRefresh: () -> Unit,
     onSelectBoard: (String) -> Unit,
     onSelectMode: (YouTrackMode) -> Unit,
@@ -96,6 +104,19 @@ fun YouTrackScreen(
     onSubmitCreate: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onStart() }
+    // Опрос идёт только на переднем плане: на ON_STOP останавливаем, на ON_START возобновляем.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> onStart()
+                Lifecycle.Event.ON_STOP -> onStopPolling()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     BackHandler(enabled = state.createOpen || state.openIssueId != null || state.boardsOpen) {
         when {
             state.createOpen -> onCloseCreate()
@@ -373,35 +394,34 @@ private fun YouTrackMainContent(
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 state.notice?.let { notice ->
-                    NoticeBanner(
-                        text = when (notice) {
-                            YouTrackNotice.IssueSaved -> stringResource(R.string.youtrack_notice_issue_saved)
-                            YouTrackNotice.CommentAdded -> stringResource(R.string.youtrack_notice_comment_added)
-                            is YouTrackNotice.IssueCreated -> stringResource(
-                                R.string.youtrack_notice_issue_created,
-                                notice.idReadable,
-                            )
-                        },
-                        ok = true,
-                    )
+                    item {
+                        NoticeBanner(
+                            text = when (notice) {
+                                YouTrackNotice.IssueSaved -> stringResource(R.string.youtrack_notice_issue_saved)
+                                YouTrackNotice.CommentAdded -> stringResource(R.string.youtrack_notice_comment_added)
+                                is YouTrackNotice.IssueCreated -> stringResource(
+                                    R.string.youtrack_notice_issue_created,
+                                    notice.idReadable,
+                                )
+                            },
+                            ok = true,
+                        )
+                    }
                 }
 
                 when {
-                    state.boardsLoading && boards == null -> LoadingCard(
-                        stringResource(R.string.youtrack_boards_loading),
-                    )
-                    state.boardsError != null && boards == null -> ErrorCard(
-                        error = state.boardsError,
-                        onRetry = onRefresh,
-                    )
+                    state.boardsLoading && boards == null -> item {
+                        LoadingCard(stringResource(R.string.youtrack_boards_loading))
+                    }
+                    state.boardsError != null && boards == null -> item {
+                        ErrorCard(error = state.boardsError, onRetry = onRefresh)
+                    }
                     boards != null -> {
                         // Ошибку списка показывает сам режим; общий баннер нужен, только если своей ошибки нет.
                         val modeError = when (state.mode) {
@@ -410,11 +430,11 @@ private fun YouTrackMainContent(
                             YouTrackMode.Search -> state.searchError
                         }
                         state.boardsError?.takeIf { modeError == null }?.let { error ->
-                            ErrorBannerWithRetry(error = error, onRetry = onRefresh)
+                            item { ErrorBannerWithRetry(error = error, onRetry = onRefresh) }
                         }
-                        ModeSelector(state.mode, onSelectMode)
+                        item { ModeSelector(state.mode, onSelectMode) }
                         when (state.mode) {
-                            YouTrackMode.Board -> BoardModeContent(
+                            YouTrackMode.Board -> boardModeContent(
                                 state = state,
                                 boards = boards,
                                 onSelectBoard = onSelectBoard,
@@ -424,12 +444,12 @@ private fun YouTrackMainContent(
                                 onOpenIssue = onOpenIssue,
                                 onRefresh = onRefresh,
                             )
-                            YouTrackMode.My -> MyIssuesContent(
+                            YouTrackMode.My -> myIssuesContent(
                                 state = state,
                                 onOpenIssue = onOpenIssue,
                                 onRefresh = onRefresh,
                             )
-                            YouTrackMode.Search -> SearchContent(
+                            YouTrackMode.Search -> searchContent(
                                 state = state,
                                 onSearchInput = onSearchInput,
                                 onSearchSubmit = onSearchSubmit,
@@ -437,7 +457,7 @@ private fun YouTrackMainContent(
                             )
                         }
                     }
-                    else -> EmptyText(stringResource(R.string.youtrack_boards_empty))
+                    else -> item { EmptyText(stringResource(R.string.youtrack_boards_empty)) }
                 }
             }
 
@@ -463,35 +483,38 @@ private fun YouTrackMainContent(
 
 @Composable
 private fun ModeSelector(mode: YouTrackMode, onSelectMode: (YouTrackMode) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FilterChip(
-            selected = mode == YouTrackMode.Board,
-            onClick = { onSelectMode(YouTrackMode.Board) },
-            label = { Text(stringResource(R.string.youtrack_mode_board)) },
-            modifier = Modifier.heightIn(min = 48.dp),
-        )
-        FilterChip(
-            selected = mode == YouTrackMode.My,
-            onClick = { onSelectMode(YouTrackMode.My) },
-            label = { Text(stringResource(R.string.youtrack_mode_my)) },
-            modifier = Modifier.heightIn(min = 48.dp),
-        )
-        FilterChip(
-            selected = mode == YouTrackMode.Search,
-            onClick = { onSelectMode(YouTrackMode.Search) },
-            label = { Text(stringResource(R.string.youtrack_mode_search)) },
-            modifier = Modifier.heightIn(min = 48.dp),
-        )
+        item {
+            FilterChip(
+                selected = mode == YouTrackMode.Board,
+                onClick = { onSelectMode(YouTrackMode.Board) },
+                label = { Text(stringResource(R.string.youtrack_mode_board)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+        }
+        item {
+            FilterChip(
+                selected = mode == YouTrackMode.My,
+                onClick = { onSelectMode(YouTrackMode.My) },
+                label = { Text(stringResource(R.string.youtrack_mode_my)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+        }
+        item {
+            FilterChip(
+                selected = mode == YouTrackMode.Search,
+                onClick = { onSelectMode(YouTrackMode.Search) },
+                label = { Text(stringResource(R.string.youtrack_mode_search)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+        }
     }
 }
 
-@Composable
-private fun BoardModeContent(
+private fun LazyListScope.boardModeContent(
     state: YouTrackUiState,
     boards: List<ru.whisperrig.data.YtBoardDto>,
     onSelectBoard: (String) -> Unit,
@@ -502,66 +525,70 @@ private fun BoardModeContent(
     onRefresh: () -> Unit,
 ) {
     if (boards.isEmpty()) {
-        EmptyText(stringResource(R.string.youtrack_boards_empty))
+        item { EmptyText(stringResource(R.string.youtrack_boards_empty)) }
         return
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        boards.forEach { board ->
-            FilterChip(
-                selected = board.id == state.selectedBoardId,
-                onClick = { onSelectBoard(board.id) },
-                label = {
-                    Text(
-                        text = board.name.ifBlank { board.projects.firstOrNull()?.shortName.orEmpty() },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
-            )
+    item {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(boards) { board ->
+                FilterChip(
+                    selected = board.id == state.selectedBoardId,
+                    onClick = { onSelectBoard(board.id) },
+                    label = {
+                        Text(
+                            text = board.name.ifBlank { board.projects.firstOrNull()?.shortName.orEmpty() },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
         }
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FilterChip(
-            selected = state.compact,
-            onClick = onToggleCompact,
-            label = { Text(stringResource(R.string.youtrack_compact_toggle)) },
-            modifier = Modifier.heightIn(min = 48.dp),
-        )
-        OutlinedButton(
-            onClick = onOpenBoards,
-            shape = MaterialTheme.shapes.large,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            modifier = Modifier.heightIn(min = 48.dp),
+    item {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(stringResource(R.string.youtrack_boards_open, boards.size))
+            item {
+                FilterChip(
+                    selected = state.compact,
+                    onClick = onToggleCompact,
+                    label = { Text(stringResource(R.string.youtrack_compact_toggle)) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+            item {
+                OutlinedButton(
+                    onClick = onOpenBoards,
+                    shape = MaterialTheme.shapes.large,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.youtrack_boards_open, boards.size))
+                }
+            }
         }
     }
 
     val board = state.board ?: boards.firstOrNull { it.id == state.selectedBoardId }
     if (board == null) {
-        EmptyText(stringResource(R.string.youtrack_boards_empty))
+        item { EmptyText(stringResource(R.string.youtrack_boards_empty)) }
         return
     }
 
     state.issuesError?.let { error ->
-        ErrorBannerWithRetry(error = error, onRetry = onRefresh)
+        item { ErrorBannerWithRetry(error = error, onRetry = onRefresh) }
     }
 
     val issues = state.issues
-    val baseColumns = board.columns.map { it.name }.filter { it.isNotBlank() }
+    val baseColumns = board.columns.map { it.name }.filter { it.isNotBlank() }.distinct()
     val extraColumns = issues.orEmpty()
         .map { it.state }
         .filter { it.isNotBlank() && it !in baseColumns }
@@ -569,76 +596,82 @@ private fun BoardModeContent(
     val columns = baseColumns + extraColumns
 
     when {
-        issues == null && (state.issuesLoading || state.issuesError == null) -> LoadingCard(
-            stringResource(R.string.youtrack_board_loading),
-        )
+        issues == null && (state.issuesLoading || state.issuesError == null) -> item {
+            LoadingCard(stringResource(R.string.youtrack_board_loading))
+        }
         issues == null -> Unit
-        columns.isEmpty() -> EmptyText(stringResource(R.string.youtrack_column_empty))
+        columns.isEmpty() -> item { EmptyText(stringResource(R.string.youtrack_column_empty)) }
         state.compact -> {
             val selected = state.selectedColumn?.takeIf { it in columns } ?: columns.firstOrNull()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                columns.forEach { column ->
-                    FilterChip(
-                        selected = column == selected,
-                        onClick = { onSelectColumn(column) },
-                        label = {
-                            Text(stringResource(R.string.youtrack_column_count, column, issues.count { it.state == column }))
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    )
+            item {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(columns, key = { it }) { column ->
+                        FilterChip(
+                            selected = column == selected,
+                            onClick = { onSelectColumn(column) },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        R.string.youtrack_column_count,
+                                        column,
+                                        issues.count { it.state == column },
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
                 }
             }
             val columnIssues = issues.filter { it.state == selected }
             if (columnIssues.isEmpty()) {
-                EmptyText(stringResource(R.string.youtrack_column_empty))
+                item { EmptyText(stringResource(R.string.youtrack_column_empty)) }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    columnIssues.forEach { issue ->
-                        IssueCard(issue = issue, onClick = { onOpenIssue(issue.apiIdForUi()) })
-                    }
+                items(columnIssues) { issue ->
+                    IssueCard(issue = issue, onClick = { onOpenIssue(issue.apiIdForUi()) })
                 }
             }
         }
-        else -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            columns.forEach { column ->
-                val columnIssues = issues.filter { it.state == column }
-                Column(
-                    modifier = Modifier.width(280.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Колонки ленивые по горизонтали; карточки внутри колонки рисуем списком — у элемента вертикального
+        // LazyColumn внутри вертикально прокручиваемого родителя бесконечное ограничение высоты.
+        else -> item {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(columns, key = { it }) { column ->
+                    val columnIssues = issues.filter { it.state == column }
+                    Column(
+                        modifier = Modifier.width(280.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = column,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        CountBadge(columnIssues.size.toString())
-                    }
-                    if (columnIssues.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.youtrack_column_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        columnIssues.forEach { issue ->
-                            IssueCard(issue = issue, onClick = { onOpenIssue(issue.apiIdForUi()) })
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = column,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            CountBadge(columnIssues.size.toString())
+                        }
+                        if (columnIssues.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.youtrack_column_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            columnIssues.forEach { issue ->
+                                IssueCard(issue = issue, onClick = { onOpenIssue(issue.apiIdForUi()) })
+                            }
                         }
                     }
                 }
@@ -649,8 +682,7 @@ private fun BoardModeContent(
 
 private fun YtIssueDto.apiIdForUi(): String = idReadable.ifBlank { id }
 
-@Composable
-private fun MyIssuesContent(
+private fun LazyListScope.myIssuesContent(
     state: YouTrackUiState,
     onOpenIssue: (String) -> Unit,
     onRefresh: () -> Unit,
@@ -658,74 +690,73 @@ private fun MyIssuesContent(
     val issues = state.myIssues
     state.myError?.let { error ->
         if (issues == null) {
-            ErrorCard(error = error, onRetry = onRefresh)
+            item { ErrorCard(error = error, onRetry = onRefresh) }
             return
         }
-        ErrorBannerWithRetry(error = error, onRetry = onRefresh)
+        item { ErrorBannerWithRetry(error = error, onRetry = onRefresh) }
     }
     when {
-        issues == null && (state.myLoading || state.myError == null) -> LoadingCard(
-            stringResource(R.string.youtrack_my_loading),
-        )
+        issues == null && (state.myLoading || state.myError == null) -> item {
+            LoadingCard(stringResource(R.string.youtrack_my_loading))
+        }
         issues == null -> Unit
-        issues.isEmpty() -> EmptyText(stringResource(R.string.youtrack_my_empty))
-        else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            issues.forEach { issue ->
-                IssueCard(issue = issue, onClick = { onOpenIssue(issue.apiIdForUi()) })
-            }
+        issues.isEmpty() -> item { EmptyText(stringResource(R.string.youtrack_my_empty)) }
+        else -> items(issues) { issue ->
+            IssueCard(issue = issue, onClick = { onOpenIssue(issue.apiIdForUi()) })
         }
     }
 }
 
-@Composable
-private fun SearchContent(
+private fun LazyListScope.searchContent(
     state: YouTrackUiState,
     onSearchInput: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     onOpenIssue: (String) -> Unit,
 ) {
-    OutlinedTextField(
-        value = state.searchInput,
-        onValueChange = onSearchInput,
-        label = { Text(stringResource(R.string.youtrack_search_hint)) },
-        singleLine = true,
-        enabled = !state.searchLoading,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Button(
-        onClick = onSearchSubmit,
-        enabled = !state.searchLoading,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-    ) {
-        Text(
-            stringResource(
-                if (state.searchLoading) R.string.youtrack_search_loading else R.string.youtrack_search_action,
-            ),
+    item {
+        OutlinedTextField(
+            value = state.searchInput,
+            onValueChange = onSearchInput,
+            label = { Text(stringResource(R.string.youtrack_search_hint)) },
+            singleLine = true,
+            enabled = !state.searchLoading,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
+            modifier = Modifier.fillMaxWidth(),
         )
+    }
+    item {
+        Button(
+            onClick = onSearchSubmit,
+            enabled = !state.searchLoading,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(
+                stringResource(
+                    if (state.searchLoading) R.string.youtrack_search_loading else R.string.youtrack_search_action,
+                ),
+            )
+        }
     }
 
     val results = state.searchResults
     state.searchError?.let { error ->
         if (results == null) {
-            ErrorCard(error = error, onRetry = onSearchSubmit)
+            item { ErrorCard(error = error, onRetry = onSearchSubmit) }
             return
         }
-        ErrorBannerWithRetry(error = error, onRetry = onSearchSubmit)
+        item { ErrorBannerWithRetry(error = error, onRetry = onSearchSubmit) }
     }
     when {
-        state.searchQuery.isBlank() -> EmptyText(stringResource(R.string.youtrack_search_prompt))
-        results == null && (state.searchLoading || state.searchError == null) -> LoadingCard(
-            stringResource(R.string.youtrack_search_loading),
-        )
+        state.searchQuery.isBlank() -> item { EmptyText(stringResource(R.string.youtrack_search_prompt)) }
+        results == null && (state.searchLoading || state.searchError == null) -> item {
+            LoadingCard(stringResource(R.string.youtrack_search_loading))
+        }
         results == null -> Unit
-        results.isEmpty() -> EmptyText(stringResource(R.string.youtrack_search_empty))
-        else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            results.forEach { issue ->
-                IssueCard(issue = issue, onClick = { onOpenIssue(issue.apiIdForUi()) })
-            }
+        results.isEmpty() -> item { EmptyText(stringResource(R.string.youtrack_search_empty)) }
+        else -> items(results) { issue ->
+            IssueCard(issue = issue, onClick = { onOpenIssue(issue.apiIdForUi()) })
         }
     }
 }
@@ -850,147 +881,164 @@ private fun IssueDetailContent(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             state.notice?.let { notice ->
-                val text = when (notice) {
-                    YouTrackNotice.IssueSaved -> stringResource(R.string.youtrack_notice_issue_saved)
-                    YouTrackNotice.CommentAdded -> stringResource(R.string.youtrack_notice_comment_added)
-                    is YouTrackNotice.IssueCreated -> stringResource(
-                        R.string.youtrack_notice_issue_created,
-                        notice.idReadable,
-                    )
+                item {
+                    val text = when (notice) {
+                        YouTrackNotice.IssueSaved -> stringResource(R.string.youtrack_notice_issue_saved)
+                        YouTrackNotice.CommentAdded -> stringResource(R.string.youtrack_notice_comment_added)
+                        is YouTrackNotice.IssueCreated -> stringResource(
+                            R.string.youtrack_notice_issue_created,
+                            notice.idReadable,
+                        )
+                    }
+                    NoticeBanner(text = text, ok = true)
                 }
-                NoticeBanner(text = text, ok = true)
             }
 
             val issue = state.issue
             if (issue == null) {
                 state.issueError?.let { error ->
-                    ErrorCard(error = error, onRetry = onRetry)
+                    item { ErrorCard(error = error, onRetry = onRetry) }
                 }
                 if (state.issueError == null || state.issueLoading) {
-                    LoadingCard(stringResource(R.string.youtrack_task_loading))
+                    item { LoadingCard(stringResource(R.string.youtrack_task_loading)) }
                 }
-                return@Column
-            }
+            } else {
+                state.issueError?.let { error ->
+                    item { ErrorBannerWithRetry(error = error, onRetry = onRetry) }
+                }
 
-            state.issueError?.let { error ->
-                ErrorBannerWithRetry(error = error, onRetry = onRetry)
-            }
-
-            Text(
-                text = issue.summary,
-                style = MaterialTheme.typography.titleLarge,
-            )
-            val projectName = issue.project.displayName()
-            if (projectName != "—") {
-                Text(
-                    text = projectName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            val stateOptions = (youtrackColumnsForIssue(state.boards.orEmpty(), issue) + state.detailState)
-                .filter { it.isNotBlank() }
-                .distinct()
-            val users = (state.users + listOfNotNull(issue.assignee)).distinctBy { it.id }
-                .filter { it.id.isNotBlank() }
-            val assigneeOptions = buildList {
-                add("" to stringResource(R.string.youtrack_unassigned))
-                users.forEach { add(it.id to it.displayName()) }
-            }
-            val assigneeValue = state.detailAssigneeId.takeIf { it.isNotBlank() }?.let { id ->
-                users.firstOrNull { it.id == id }?.displayName() ?: id
-            } ?: stringResource(R.string.youtrack_unassigned)
-            val changed = state.detailState != issue.state ||
-                state.detailAssigneeId != issue.assignee?.id.orEmpty()
-
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SelectorField(
-                        label = stringResource(R.string.youtrack_field_status),
-                        value = state.detailState.ifBlank { stringResource(R.string.youtrack_no_status) },
-                        options = stateOptions.map { it to it },
-                        enabled = !state.saving && stateOptions.isNotEmpty(),
-                        onSelect = onStateChange,
+                item {
+                    Text(
+                        text = issue.summary,
+                        style = MaterialTheme.typography.titleLarge,
                     )
-                    SelectorField(
-                        label = stringResource(R.string.youtrack_field_assignee),
-                        value = assigneeValue,
-                        options = assigneeOptions,
-                        enabled = !state.saving && assigneeOptions.isNotEmpty(),
-                        onSelect = onAssigneeChange,
+                }
+                val projectName = issue.project.displayName()
+                if (projectName != "—") {
+                    item {
+                        Text(
+                            text = projectName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                item {
+                    val stateOptions = (youtrackColumnsForIssue(state.boards.orEmpty(), issue) + state.detailState)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    val users = (state.users + listOfNotNull(issue.assignee)).distinctBy { it.id }
+                        .filter { it.id.isNotBlank() }
+                    val assigneeOptions = buildList {
+                        add("" to stringResource(R.string.youtrack_unassigned))
+                        users.forEach { add(it.id to it.displayName()) }
+                    }
+                    val assigneeValue = state.detailAssigneeId.takeIf { it.isNotBlank() }?.let { id ->
+                        users.firstOrNull { it.id == id }?.displayName() ?: id
+                    } ?: stringResource(R.string.youtrack_unassigned)
+                    val changed = state.detailState != issue.state ||
+                        state.detailAssigneeId != issue.assignee?.id.orEmpty()
+
+                    SectionCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SelectorField(
+                                label = stringResource(R.string.youtrack_field_status),
+                                value = state.detailState.ifBlank { stringResource(R.string.youtrack_no_status) },
+                                options = stateOptions.map { it to it },
+                                enabled = !state.saving && stateOptions.isNotEmpty(),
+                                onSelect = onStateChange,
+                            )
+                            SelectorField(
+                                label = stringResource(R.string.youtrack_field_assignee),
+                                value = assigneeValue,
+                                options = assigneeOptions,
+                                enabled = !state.saving && assigneeOptions.isNotEmpty(),
+                                onSelect = onAssigneeChange,
+                            )
+                            state.usersError?.let { ErrorBanner(it) }
+                            state.saveError?.let { ErrorBanner(it) }
+                            Button(
+                                onClick = onSave,
+                                enabled = changed && !state.saving,
+                                shape = MaterialTheme.shapes.large,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (state.saving) R.string.youtrack_saving else R.string.youtrack_save,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        text = stringResource(R.string.youtrack_description_title),
+                        style = MaterialTheme.typography.titleMedium,
                     )
-                    state.usersError?.let { ErrorBanner(it) }
-                    state.saveError?.let { ErrorBanner(it) }
+                }
+                item {
+                    Text(
+                        text = issue.description.ifBlank { "—" },
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+
+                item {
+                    Text(
+                        text = stringResource(R.string.youtrack_comments_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                if (issue.comments.isEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.youtrack_comments_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    items(issue.comments) { comment -> CommentCard(comment) }
+                }
+
+                state.commentError?.let { error ->
+                    item { ErrorBanner(error) }
+                }
+                item {
+                    OutlinedTextField(
+                        value = state.commentDraft,
+                        onValueChange = onCommentDraftChange,
+                        label = { Text(stringResource(R.string.youtrack_comment_new)) },
+                        enabled = !state.commentSaving,
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                item {
                     Button(
-                        onClick = onSave,
-                        enabled = changed && !state.saving,
+                        onClick = onSubmitComment,
+                        enabled = state.commentDraft.trim().isNotEmpty() && !state.commentSaving,
                         shape = MaterialTheme.shapes.large,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
                         Text(
                             stringResource(
-                                if (state.saving) R.string.youtrack_saving else R.string.youtrack_save,
+                                if (state.commentSaving) R.string.youtrack_comment_sending
+                                else R.string.youtrack_comment_send,
                             ),
                         )
                     }
                 }
-            }
-
-            Text(
-                text = stringResource(R.string.youtrack_description_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = issue.description.ifBlank { "—" },
-                style = MaterialTheme.typography.bodyLarge,
-            )
-
-            Text(
-                text = stringResource(R.string.youtrack_comments_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            if (issue.comments.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.youtrack_comments_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    issue.comments.forEach { comment -> CommentCard(comment) }
-                }
-            }
-
-            state.commentError?.let { ErrorBanner(it) }
-            OutlinedTextField(
-                value = state.commentDraft,
-                onValueChange = onCommentDraftChange,
-                label = { Text(stringResource(R.string.youtrack_comment_new)) },
-                enabled = !state.commentSaving,
-                minLines = 2,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(
-                onClick = onSubmitComment,
-                enabled = state.commentDraft.trim().isNotEmpty() && !state.commentSaving,
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(
-                    stringResource(
-                        if (state.commentSaving) R.string.youtrack_comment_sending
-                        else R.string.youtrack_comment_send,
-                    ),
-                )
             }
         }
     }

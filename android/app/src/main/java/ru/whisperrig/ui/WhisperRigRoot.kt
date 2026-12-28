@@ -449,6 +449,7 @@ private fun AppNavHost(
             YouTrackScreen(
                 state = state,
                 onStart = youTrackViewModel::start,
+                onStopPolling = youTrackViewModel::stopPolling,
                 onRefresh = youTrackViewModel::refresh,
                 onSelectBoard = youTrackViewModel::selectBoard,
                 onSelectMode = youTrackViewModel::selectMode,
