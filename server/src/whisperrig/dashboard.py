@@ -378,6 +378,7 @@ class DashboardService:
             ("postgresql", "PostgreSQL"),
             ("youtrack", "YouTrack"),
             ("whisperrig", "WhisperRig"),
+            ("magic_context", "Magic Context"),
         ):
             backup = backups.get(key)
             if not isinstance(backup, dict):

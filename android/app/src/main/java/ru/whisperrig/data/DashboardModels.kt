@@ -138,6 +138,7 @@ data class BackupsDto(
     val postgresql: BackupDto? = null,
     val youtrack: BackupDto? = null,
     val whisperrig: BackupDto? = null,
+    @SerialName("magic_context") val magicContext: BackupDto? = null,
 )
 
 @Serializable

@@ -44,7 +44,8 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   RAM/swap, диск `/`, температуры k10temp/amdgpu/nvme, сеть `enp2s0`/`wlp3s0`, uptime),
   статусы пользовательских сервисов, ключевые проверки (приложение :5222 через `/actuator/health`,
   Prometheus, Grafana, PostgreSQL, YouTrack, Docker-контейнеры), Docker-контейнеры, бэкапы
-  PostgreSQL, YouTrack и WhisperRig (`backups.postgresql`, `.youtrack`, `.whisperrig`; поле
+  PostgreSQL, YouTrack, WhisperRig и Magic Context (`backups.postgresql`, `.youtrack`,
+  `.whisperrig`, `.magic_context`; поле
   `backup` — совместимый алиас PostgreSQL) и лимит подписки OpenCode Go (только чтение),
   плитки разделов и список проблем
   (включая упавший последний job диспетчера). Недоступный источник отдаёт `error` и `null`
@@ -57,8 +58,8 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   `opencode_reply` (ответ в отслеживаемой сессии OpenCode), `service` (сервис или
   контейнер перешёл в неактивное/нездоровое состояние; перезапуск короче интервала опроса
   не фиксируется), `dispatcher` (ошибка/сетевой обрыв диспетчера), `agent_job`
-  (упавший запуск агента), `backup` (пропущенный бэкап БД: PostgreSQL, YouTrack или
-  WhisperRig), `subscription` (порог
+  (упавший запуск агента), `backup` (пропущенный бэкап БД: PostgreSQL, YouTrack,
+  WhisperRig или Magic Context), `subscription` (порог
   лимита подписки OpenCode Go), `jarvis` (проблемы Джарвиса). У события есть
   `severity`: `critical` у падения и восстановления сервисов/контейнеров и службы
   `youtrack-dispatcher`, `warning` у остальных событий (ошибки и сетевые обрывы

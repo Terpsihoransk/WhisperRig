@@ -75,6 +75,14 @@ def healthy_snapshot() -> dict[str, Any]:
                 "checked_path": "/mnt/router-backup/backup-server/bd-whisperring",
                 "detail": "1 ч назад",
             },
+            "magic_context": {
+                "error": None,
+                "status": "ok",
+                "latest_file": "magic-context-2026-12-28.db",
+                "age_seconds": 3600,
+                "checked_path": "/mnt/router-backup/backup-server/magic-context",
+                "detail": "1 ч назад",
+            },
         },
         "opencode_go": {
             "error": None,
