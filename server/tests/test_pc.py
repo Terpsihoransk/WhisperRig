@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from conftest import FAST_HASHER
 from whisperrig.app import create_app
 from whisperrig.config import settings_from_path
+from whisperrig.control import ControlResult
 from whisperrig.inspector import CommandResult
 from whisperrig.pc import PCService
 
@@ -113,6 +115,8 @@ class FakeDashboard:
 class FakePC:
     def __init__(self) -> None:
         self.calls: list[bool] = []
+        self.power_calls: list[str] = []
+        self.power_result = ControlResult(True, "Перезагрузка ПК запланирована через 2 секунды")
 
     def overview(self, *, fresh: bool = False) -> dict[str, Any]:
         self.calls.append(fresh)
@@ -121,6 +125,10 @@ class FakePC:
             "error": None,
             **SAMPLE,
         }
+
+    def power(self, action: str) -> ControlResult:
+        self.power_calls.append(action)
+        return self.power_result
 
 
 def _make_app(settings, pc: Any | None = None):
@@ -232,3 +240,97 @@ def test_pc_config_parsing(tmp_path):
     settings = settings_from_path(config_path)
     assert settings.pc_ssh_host == "pc.local"
     assert settings.pc_timeout_seconds == 5.0
+
+
+def test_pc_service_power_actions():
+    calls: list[tuple[str, str, float]] = []
+
+    def power_run(host: str, action: str, timeout: float) -> CommandResult:
+        calls.append((host, action, timeout))
+        return CommandResult(0, "", "")
+
+    service = PCService("pc", timeout=6.0, power_runner=power_run)
+    reboot = service.power("reboot")
+    assert reboot.ok is True
+    assert reboot.details["action"] == "reboot"
+    assert "2 секунды" in reboot.message
+    shutdown = service.power("shutdown")
+    assert shutdown.ok is True
+    assert shutdown.details["action"] == "shutdown"
+    assert calls == [("pc", "reboot", 6.0), ("pc", "shutdown", 6.0)]
+
+    def failed(host: str, action: str, timeout: float) -> CommandResult:
+        return CommandResult(1, "", "sudo: a password is required")
+
+    failed_result = PCService("pc", power_runner=failed).power("shutdown")
+    assert failed_result.ok is False
+    assert "sudo: a password is required" in failed_result.message
+    with pytest.raises(ValueError):
+        service.power("sleep")
+
+
+def test_pc_power_actions_require_word_and_audit(settings):
+    app, fake = _make_app(settings)
+    with TestClient(app) as client:
+        headers = _bearer(client)
+        catalog = client.get("/api/v1/server/actions", headers=headers).json()
+        assert catalog["pc"]["reboot"]["action"] == "pc.reboot"
+        assert catalog["pc"]["reboot"]["word"] == "ПЕРЕЗАГРУЗИТЬ"
+        assert catalog["pc"]["shutdown"]["action"] == "pc.shutdown"
+        assert catalog["pc"]["shutdown"]["word"] == "ВЫКЛЮЧИТЬ"
+
+        requested = client.post(
+            "/api/v1/server/actions/request",
+            json={"action": "pc.reboot"},
+            headers=headers,
+        )
+        assert requested.status_code == 200
+        data = requested.json()
+        assert data["requires_word"] is True
+        assert data["label"] == "Перезагрузка ПК"
+
+        wrong = client.post(
+            "/api/v1/server/actions/confirm",
+            json={"confirmation_id": data["confirmation_id"], "word": "да"},
+            headers=headers,
+        )
+        assert wrong.status_code == 400
+        assert wrong.json()["error"]["code"] == "confirm_word_invalid"
+        assert fake.power_calls == []
+
+        reboot_req = client.post(
+            "/api/v1/server/actions/request",
+            json={"action": "pc.reboot"},
+            headers=headers,
+        ).json()
+        confirmed = client.post(
+            "/api/v1/server/actions/confirm",
+            json={"confirmation_id": reboot_req["confirmation_id"], "word": "ПЕРЕЗАГРУЗИТЬ"},
+            headers=headers,
+        )
+        assert confirmed.status_code == 200
+        assert confirmed.json()["status"] == "ok"
+        assert fake.power_calls == ["reboot"]
+
+        shutdown_req = client.post(
+            "/api/v1/server/actions/request",
+            json={"action": "pc.shutdown"},
+            headers=headers,
+        ).json()
+        assert shutdown_req["requires_word"] is True
+        shutdown_ok = client.post(
+            "/api/v1/server/actions/confirm",
+            json={"confirmation_id": shutdown_req["confirmation_id"], "word": "выключить"},
+            headers=headers,
+        )
+        assert shutdown_ok.status_code == 200
+        assert shutdown_ok.json()["status"] == "ok"
+        assert fake.power_calls == ["reboot", "shutdown"]
+
+        audit = client.get("/api/v1/server/audit", headers=headers).json()["items"]
+        actions = [
+            item["action"]
+            for item in audit
+            if item["event"] == "action_executed" and item["action"] in {"pc.reboot", "pc.shutdown"}
+        ]
+        assert actions == ["pc.shutdown", "pc.reboot"]

@@ -3,7 +3,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError, apiFetch } from './api'
 import { formatBytes, formatNumber, formatPercent, formatTime, formatUptime } from './dashboard'
 import type { PcContainer, PcOverview, PcService } from './pc'
+import type { ActionResult, Confirmation, ServerCatalog } from './server'
 import {
+  ConfirmDialog,
+  DangerZone,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -14,7 +17,7 @@ import { Gauge, MetricCell } from './ServerPage'
 import type { GaugeTone } from './ServerPage'
 
 const PC_LEDE =
-  'Данные Conky PC Widget по SSH: метрики тестового ПК, Docker-контейнеры, стенды и службы. Только чтение.'
+  'Данные Conky PC Widget по SSH: метрики тестового ПК, Docker-контейнеры, стенды, службы и питание ПК.'
 
 function errorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError || err instanceof Error) {
@@ -286,6 +289,16 @@ export function PcPage() {
   const [data, setData] = useState<PcOverview | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [catalog, setCatalog] = useState<ServerCatalog | null>(null)
+  const [dialog, setDialog] = useState<{
+    action: string
+    label: string
+    description: string
+  } | null>(null)
+  const [pending, setPending] = useState<Confirmation | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const [actionResult, setActionResult] = useState<{ ok: boolean; message: string } | null>(null)
 
   const load = useCallback(async (fresh: boolean) => {
     setLoading(true)
@@ -305,15 +318,94 @@ export function PcPage() {
     }
   }, [])
 
+  const loadCatalog = useCallback(async () => {
+    try {
+      setCatalog(await apiFetch<ServerCatalog>('/api/v1/server/actions'))
+    } catch {
+      setCatalog(null)
+    }
+  }, [])
+
   useEffect(() => {
     // Первичная загрузка снимка ПК при открытии вкладки и автообновление раз в 15 с.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(false)
+    void loadCatalog()
     const timer = window.setInterval(() => {
       void load(false)
     }, 15000)
     return () => window.clearInterval(timer)
-  }, [load])
+  }, [load, loadCatalog])
+
+  function openAction(action: string, label: string, description: string) {
+    setActionError('')
+    setActionResult(null)
+    setDialog({ action, label, description })
+  }
+
+  async function requestConfirmation() {
+    if (!dialog) {
+      return
+    }
+    setBusy(true)
+    setActionError('')
+    setActionResult(null)
+    try {
+      const data = await apiFetch<Confirmation>('/api/v1/server/actions/request', {
+        method: 'POST',
+        body: JSON.stringify({ action: dialog.action }),
+      })
+      setPending(data)
+      setDialog(null)
+    } catch (err) {
+      setActionError(errorMessage(err, 'Не удалось запросить подтверждение'))
+      setDialog(null)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function confirmAction(word: string) {
+    if (!pending) {
+      return
+    }
+    setBusy(true)
+    setActionError('')
+    try {
+      const body: { confirmation_id: string; word?: string } = {
+        confirmation_id: pending.confirmation_id,
+      }
+      if (pending.requires_word) {
+        body.word = word
+      }
+      const result = await apiFetch<ActionResult>('/api/v1/server/actions/confirm', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+      setActionResult({ ok: result.status === 'ok', message: result.message })
+      setPending(null)
+      if (result.status === 'ok') {
+        window.setTimeout(() => {
+          void load(true)
+        }, 5000)
+      }
+    } catch (err) {
+      setActionError(errorMessage(err, 'Не удалось выполнить действие'))
+      setPending(null)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pcReboot = catalog?.pc?.reboot
+  const pcShutdown = catalog?.pc?.shutdown
+  const pendingWord = pending
+    ? pcReboot?.action === pending.action
+      ? pcReboot.word
+      : pcShutdown?.action === pending.action
+        ? pcShutdown.word
+        : ''
+    : ''
 
   const services = data?.services?.items ?? []
   const activeServices = services.filter((item) => item.active).length
@@ -363,6 +455,19 @@ export function PcPage() {
       {error && (
         <p className="banner banner--error" role="alert">
           <span className="banner__text">{error}</span>
+        </p>
+      )}
+      {actionError && (
+        <p className="banner banner--error" role="alert">
+          <span className="banner__text">{actionError}</span>
+        </p>
+      )}
+      {actionResult && (
+        <p
+          className={actionResult.ok ? 'banner banner--ok' : 'banner banner--error'}
+          role="status"
+        >
+          <span className="banner__text">{actionResult.message}</span>
         </p>
       )}
 
@@ -497,7 +602,82 @@ export function PcPage() {
               контейнерами и службами ПК из панели недоступны.
             </p>
           </section>
+
+          {(pcReboot || pcShutdown) && (
+            <DangerZone title="Питание ПК" hint="перезагрузка · выключение · ввод слова">
+              <p className="muted small">
+                Команды выполняются на ПК по SSH через {pcReboot?.delay_seconds ?? 2} с после
+                подтверждения, требуют ввода слова и записываются в журнал действий. После
+                выключения ПК вернётся в работу только при физическом включении.
+              </p>
+              <div className="cluster">
+                {pcReboot && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() =>
+                      openAction(
+                        pcReboot.action,
+                        'Перезагрузить ПК?',
+                        `Перезагрузить ПК через ${pcReboot.delay_seconds ?? 2} с после подтверждения? Потребуется ввести слово «${pcReboot.word}».`,
+                      )
+                    }
+                  >
+                    {pcReboot.label}
+                  </button>
+                )}
+                {pcShutdown && (
+                  <button
+                    type="button"
+                    className="btn btn--danger"
+                    disabled={busy}
+                    onClick={() =>
+                      openAction(
+                        pcShutdown.action,
+                        'Выключить ПК?',
+                        `Выключить ПК через ${pcShutdown.delay_seconds ?? 2} с после подтверждения? Потребуется ввести слово «${pcShutdown.word}».`,
+                      )
+                    }
+                  >
+                    {pcShutdown.label}
+                  </button>
+                )}
+              </div>
+            </DangerZone>
+          )}
         </>
+      )}
+
+      {dialog && (
+        <ConfirmDialog
+          title={dialog.label}
+          text={dialog.description}
+          className="dialog--compact"
+          confirmLabel={busy ? 'Запрос…' : 'Продолжить'}
+          busy={busy}
+          onCancel={() => setDialog(null)}
+          onConfirm={() => {
+            void requestConfirmation()
+          }}
+        />
+      )}
+
+      {pending && (
+        <ConfirmDialog
+          title={`Подтверждение: ${pending.label}`}
+          text={`Одноразовое подтверждение действует до ${formatTime(pending.expires_at)}`}
+          className="dialog--compact"
+          context={<span>Действие входит в белый список и записывается в журнал.</span>}
+          confirmLabel={busy ? 'Выполняем…' : 'Подтвердить'}
+          danger={pending.action === pcShutdown?.action}
+          requireWord={pending.requires_word ? pendingWord : undefined}
+          busy={busy}
+          onCancel={() => setPending(null)}
+          onConfirm={(word) => {
+            void confirmAction(word)
+          }}
+        />
       )}
     </div>
   )

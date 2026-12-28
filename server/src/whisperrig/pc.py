@@ -14,12 +14,23 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from .control import ControlResult
 from .inspector import CommandResult, now_iso
 
 logger = logging.getLogger(__name__)
 
 PROBE_TIMEOUT_SECONDS = 8.0
 PROBE_CACHE_SECONDS = 2.0
+PC_POWER_ACTIONS = ("reboot", "shutdown")
+PC_POWER_DELAY_SECONDS = 2
+_SSH_OPTIONS = (
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=3",
+    "-o",
+    "StrictHostKeyChecking=accept-new",
+)
 
 PROBE_SCRIPT = r"""
 import glob
@@ -566,19 +577,26 @@ def ssh_probe(host: str, script: str, timeout: float) -> CommandResult:
     """Выполнить probe-скрипт на ПК через SSH без пароля (ключ kate)."""
     try:
         completed = subprocess.run(
-            [
-                "ssh",
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=3",
-                "-o",
-                "StrictHostKeyChecking=accept-new",
-                host,
-                "python3",
-                "-",
-            ],
+            ["ssh", *_SSH_OPTIONS, host, "python3", "-"],
             input=script,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return CommandResult(124, "", f"ssh {host}: таймаут")
+    except OSError as exc:
+        return CommandResult(127, "", f"ssh {host}: {exc.strerror or exc}")
+    return CommandResult(completed.returncode, completed.stdout, completed.stderr)
+
+
+def ssh_power(host: str, action: str, timeout: float) -> CommandResult:
+    """Запустить на ПК отложенные reboot/poweroff через разрешённый sudo-хелпер."""
+    remote_action = "reboot" if action == "reboot" else "poweroff"
+    try:
+        completed = subprocess.run(
+            ["ssh", *_SSH_OPTIONS, host, "sudo", "-n", "/usr/local/sbin/pc-power.sh", remote_action],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -613,12 +631,14 @@ class PCService:
         timeout: float = PROBE_TIMEOUT_SECONDS,
         ttl_seconds: float = PROBE_CACHE_SECONDS,
         probe: Callable[[str, str, float], CommandResult] | None = None,
+        power_runner: Callable[[str, str, float], CommandResult] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.host = host
         self.timeout = timeout
         self.ttl_seconds = ttl_seconds
         self._probe = probe or ssh_probe
+        self._power_runner = power_runner or ssh_power
         self._clock = clock
         self._lock = threading.Lock()
         self._cache: tuple[float, dict[str, Any]] | None = None
@@ -657,3 +677,26 @@ class PCService:
         data["generated_at"] = now_iso()
         data["error"] = None
         return data
+
+    def power(self, action: str) -> ControlResult:
+        if action not in PC_POWER_ACTIONS:
+            raise ValueError("Недопустимое действие питания ПК")
+        try:
+            result = self._power_runner(self.host, action, self.timeout)
+        except Exception as exc:  # noqa: BLE001 - SSH может упасть неожиданно
+            logger.warning("Питание ПК %s (%s): %s", self.host, action, type(exc).__name__)
+            return ControlResult(False, "Не удалось выполнить команду питания ПК", {"action": action})
+        if result.returncode != 0:
+            detail = (result.stderr or "").strip() or (result.stdout or "").strip()
+            detail = detail.splitlines()[-1][:300] if detail else f"код {result.returncode}"
+            verb = "перезагрузить" if action == "reboot" else "выключить"
+            return ControlResult(
+                False,
+                f"Не удалось {verb} ПК: {detail}",
+                {"action": action, "returncode": result.returncode},
+            )
+        if action == "reboot":
+            message = f"Перезагрузка ПК запланирована через {PC_POWER_DELAY_SECONDS} секунды"
+        else:
+            message = f"Выключение ПК запланировано через {PC_POWER_DELAY_SECONDS} секунды"
+        return ControlResult(True, message, {"action": action, "delay_seconds": PC_POWER_DELAY_SECONDS})

@@ -18,6 +18,10 @@ export type MeResponse = {
   user: User
   device: Device
   auth_method: 'cookie' | 'bearer'
+  labels?: {
+    server?: string
+    pc?: string
+  }
 }
 
 type ErrorBody = {
