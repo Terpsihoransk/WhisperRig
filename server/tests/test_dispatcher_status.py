@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from whisperrig.dispatcher import (
+    DEFAULT_STATUS_SCRIPT,
     DispatcherLogError,
     DispatcherService,
     DispatcherSources,
@@ -389,6 +390,16 @@ def test_status_deactivating_reports_remaining_processes(tmp_path):
     assert data["service"]["active"] is False
     assert data["service"]["main_pid"] is None
     assert data["service"]["remaining_processes"] == 4
+
+
+def test_default_status_script_uses_current_user_home(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    sources = DispatcherSources()
+
+    assert sources.status_script == tmp_path / "opencode-dispatcher" / "status.py"
+    assert Path("~/opencode-dispatcher/status.py") == DEFAULT_STATUS_SCRIPT
+    assert str(sources.status_script).startswith(str(tmp_path))
 
 
 def test_status_missing_status_script_and_files_report_warnings(tmp_path):
