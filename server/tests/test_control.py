@@ -77,9 +77,7 @@ def test_service_stop_waits_long_and_times_out_in_progress():
     assert restarted.ok is True
     assert runner.calls[1][1] == SERVICE_ACTION_TIMEOUT_SECONDS == 30
 
-    timeout_runner = Recorder(
-        [subprocess.TimeoutExpired(["systemctl"], SERVICE_STOP_TIMEOUT_SECONDS)]
-    )
+    timeout_runner = Recorder([subprocess.TimeoutExpired(["systemctl"], SERVICE_STOP_TIMEOUT_SECONDS)])
     timed_out = ServiceControl(run=timeout_runner).service("stop", "youtrack-dispatcher")
     assert timed_out.ok is True
     assert "Остановка продолжается" in timed_out.message
