@@ -47,6 +47,11 @@ login_lockout_seconds = 900
 # ssh_host = "pc"
 # timeout_seconds = 8
 
+# Подписи пунктов навигации «Сервер» и «ПК» (по умолчанию — Сервер и ПК).
+# [ui]
+# server_label = "Сервер"
+# pc_label = "ПК"
+
 # Управляющий API Джарвиса на loopback: URL и файл Bearer-токена (права 600).
 # [jarvis]
 # url = "http://127.0.0.1:8788"

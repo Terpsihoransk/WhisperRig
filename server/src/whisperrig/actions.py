@@ -25,10 +25,12 @@ from .control import (
 )
 from .dispatcher import DispatcherLogError, DispatcherService
 from .docker import DOCKER_ACTIONS, DockerControl, is_valid_container_name
+from .pc import PC_POWER_DELAY_SECONDS
 
 logger = logging.getLogger(__name__)
 
 REBOOT_WORD = "ПЕРЕЗАГРУЗИТЬ"
+SHUTDOWN_WORD = "ВЫКЛЮЧИТЬ"
 
 SERVICE_ACTIONS_MAP = {
     "service.start": "start",
@@ -41,8 +43,14 @@ SUPPORTED_ACTIONS = {
     **{key: ("docker", value) for key, value in DOCKER_ACTIONS_MAP.items()},
     "cleanup.run": ("cleanup", None),
     "server.reboot": ("reboot", None),
+    "pc.reboot": ("pc_power", "reboot"),
+    "pc.shutdown": ("pc_power", "shutdown"),
 }
-ACTION_REQUIRES_WORD = {"server.reboot": True}
+ACTION_WORDS = {
+    "server.reboot": REBOOT_WORD,
+    "pc.reboot": REBOOT_WORD,
+    "pc.shutdown": SHUTDOWN_WORD,
+}
 ACTION_LABELS = {
     "service.start": "Запуск сервиса",
     "service.stop": "Остановка сервиса",
@@ -52,6 +60,8 @@ ACTION_LABELS = {
     "docker.restart": "Перезапуск контейнера",
     "cleanup.run": "Уборка мусора",
     "server.reboot": "Перезагрузка сервера",
+    "pc.reboot": "Перезагрузка ПК",
+    "pc.shutdown": "Выключение ПК",
 }
 
 
@@ -82,12 +92,14 @@ class ActionRegistry:
         *,
         docker: DockerControl | None = None,
         dispatcher: DispatcherService | None = None,
+        pc: Any | None = None,
         ttl_seconds: float = 120.0,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.control = control
         self.docker = docker or DockerControl()
         self.dispatcher = dispatcher or DispatcherService()
+        self.pc = pc
         self.auth = auth
         self.ttl_seconds = float(ttl_seconds)
         self._clock = clock
@@ -115,6 +127,20 @@ class ActionRegistry:
                 "label": "Перезагрузить сервер",
                 "word": REBOOT_WORD,
                 "delay_seconds": REBOOT_DELAY_SECONDS,
+            },
+            "pc": {
+                "reboot": {
+                    "action": "pc.reboot",
+                    "label": "Перезагрузить ПК",
+                    "word": REBOOT_WORD,
+                    "delay_seconds": PC_POWER_DELAY_SECONDS,
+                },
+                "shutdown": {
+                    "action": "pc.shutdown",
+                    "label": "Выключить ПК",
+                    "word": SHUTDOWN_WORD,
+                    "delay_seconds": PC_POWER_DELAY_SECONDS,
+                },
             },
             "log_units": [{"unit": unit, "label": label} for unit, label in ALLOWED_UNITS.items()],
             "ttl_seconds": self.ttl_seconds,
@@ -345,7 +371,7 @@ class ActionRegistry:
             unit=normalized_unit,
             container=normalized_container,
             expires_at=expires_at,
-            requires_word=ACTION_REQUIRES_WORD.get(action, False),
+            requires_word=action in ACTION_WORDS,
         )
         with self._lock:
             self._purge_old_locked(now)
@@ -414,7 +440,8 @@ class ActionRegistry:
                 )
             self._pending.pop(confirmation_id, None)
 
-        if pending.requires_word and (word or "").strip().upper() != REBOOT_WORD:
+        expected_word = ACTION_WORDS.get(pending.action)
+        if expected_word and (word or "").strip().upper() != expected_word:
             raise self._refuse(
                 ctx,
                 action=pending.action,
@@ -423,7 +450,7 @@ class ActionRegistry:
                 reason="confirm_word_invalid",
                 status_code=400,
                 code="confirm_word_invalid",
-                message=f"Неверное слово подтверждения, нужно: {REBOOT_WORD}",
+                message=f"Неверное слово подтверждения, нужно: {expected_word}",
                 remote_addr=remote_addr,
             )
 
@@ -456,8 +483,16 @@ class ActionRegistry:
                 result = self.docker.action(service_action, container)
             elif kind == "cleanup":
                 result = self.control.cleanup()
-            else:
+            elif kind == "reboot":
                 result = self.control.reboot()
+            elif kind == "pc_power":
+                assert service_action in ("reboot", "shutdown")
+                if self.pc is None:
+                    result = ControlResult(False, "ПК не настроен", {"action": service_action})
+                else:
+                    result = self.pc.power(service_action)
+            else:
+                result = ControlResult(False, "Неизвестное действие", {"action": action})
         except Exception:  # noqa: BLE001 - сбой адаптера не должен ронять API
             logger.exception("Ошибка выполнения действия %s", action)
             result = ControlResult(False, "Не удалось выполнить действие", {"error": "exception"})
