@@ -703,4 +703,7 @@
     <string name="agents_project_note">+ project</string>
     <string name="agents_catalog_env_tab">%1$s · %2$d</string>
     <string name="agents_fact_access">Права</string>
+    <string name="action_dispatcher_stopping">Диспетчер останавливается: если сейчас выполняется задача, он дождётся её завершения (до 60 минут).</string>
+    <string name="action_dispatcher_stopping_button">Останавливается…</string>
+    <string name="dispatcher_action_stop_description">%1$s службу «Диспетчер YouTrack» (%2$s.service)? Если сейчас выполняется задача, диспетчер дождётся её завершения — остановка может занять до 60 минут. Действие входит в белый список и попадёт в журнал действий.</string>
 </resources>

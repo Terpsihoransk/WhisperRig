@@ -518,11 +518,15 @@ export function ServerPage({
       unit === 'whisperrig'
         ? ' Панель перезапустит службу сама: страница может на несколько секунд стать недоступна.'
         : ''
+    const stopDispatcher =
+      action === 'service.stop' && unit === 'youtrack-dispatcher'
+        ? ' Если сейчас выполняется задача, диспетчер дождётся её завершения — остановка может занять до 60 минут.'
+        : ''
     openAction(
       action,
       `${verb} службу`,
       unit,
-      `${verb} службу «${unitLabel}» (${unit}.service)? Действие входит в белый список, требует подтверждения и записывается в журнал.${selfRestart}`,
+      `${verb} службу «${unitLabel}» (${unit}.service)? Действие входит в белый список, требует подтверждения и записывается в журнал.${selfRestart}${stopDispatcher}`,
     )
   }
 
@@ -616,6 +620,8 @@ export function ServerPage({
   const activeServices = (dashboard?.services.items ?? []).filter((item) => item.active === true).length
   const totalServices = dashboard?.services.items.length ?? 0
   const auditByUnit = catalog?.log_units ?? []
+  const stoppingDispatcher =
+    pending?.action === 'service.stop' && pending.unit === 'youtrack-dispatcher'
 
   return (
     <div className="server-page">
@@ -1031,8 +1037,16 @@ export function ServerPage({
           title={`Подтверждение: ${pending.label}`}
           text={`Одноразовое подтверждение действует до ${formatTime(pending.expires_at)}${pending.unit ? ` · ${pending.unit}` : ''}`}
           className="dialog--compact"
-          context={<span>Действие входит в белый список и записывается в журнал.</span>}
-          confirmLabel={busy ? 'Выполняем…' : 'Подтвердить'}
+          context={
+            <span>
+              {busy && stoppingDispatcher
+                ? 'Диспетчер останавливается: если сейчас выполняется задача, он дождётся её завершения (до 60 минут).'
+                : 'Действие входит в белый список и записывается в журнал.'}
+            </span>
+          }
+          confirmLabel={
+            busy ? (stoppingDispatcher ? 'Останавливается…' : 'Выполняем…') : 'Подтвердить'
+          }
           danger={pending.action === 'server.reboot'}
           requireWord={
             pending.requires_word ? (catalog?.reboot.word ?? 'ПЕРЕЗАГРУЗИТЬ') : undefined
