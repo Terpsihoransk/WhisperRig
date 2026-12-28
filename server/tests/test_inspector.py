@@ -495,17 +495,19 @@ def test_backup_missing_dir_and_no_dumps(tmp_path):
     assert no_dumps["latest_file"] is None
 
 
-def test_youtrack_and_whisperrig_backup_statuses(tmp_path):
+def test_youtrack_whisperrig_and_magic_context_backup_statuses(tmp_path):
     now = 1_700_000_000.0
     pg = tmp_path / "pg"
     yt = tmp_path / "youtrack"
     wr = tmp_path / "bd-whisperring"
-    for d in (pg, yt, wr):
+    mc = tmp_path / "magic-context"
+    for d in (pg, yt, wr, mc):
         d.mkdir()
     pg_file = pg / "spending_tracker-2026-12-25.dump"
     yt_file = yt / "2026-12-25-04-30-00.tar.gz"
     wr_file = wr / "whisperrig-2026-12-25.db"
-    for f in (pg_file, yt_file, wr_file):
+    mc_file = mc / "magic-context-2026-12-25.db"
+    for f in (pg_file, yt_file, wr_file, mc_file):
         f.write_bytes(b"backup")
         os.utime(f, (now - 3600, now - 3600))
     inspector = SystemInspector(
@@ -515,15 +517,17 @@ def test_youtrack_and_whisperrig_backup_statuses(tmp_path):
             backup_dir=pg,
             youtrack_backup_dir=yt,
             whisperrig_backup_dir=wr,
+            magic_context_backup_dir=mc,
             clock=lambda: now,
         )
     )
     data = inspector.backups()
-    assert set(data) == {"postgresql", "youtrack", "whisperrig"}
+    assert set(data) == {"postgresql", "youtrack", "whisperrig", "magic_context"}
     for key, expected_file in (
         ("postgresql", pg_file.name),
         ("youtrack", yt_file.name),
         ("whisperrig", wr_file.name),
+        ("magic_context", mc_file.name),
     ):
         item = data[key]
         assert item["error"] is None
@@ -542,6 +546,18 @@ def test_youtrack_and_whisperrig_backup_statuses(tmp_path):
     ).whisperrig_backup()
     assert wr_result["status"] == "error"
     assert wr_result["error"] == "Копий бэкапа WhisperRig не найдено"
+
+    (mc_file).unlink()
+    mc_result = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            magic_context_backup_dir=mc,
+            clock=lambda: now,
+        )
+    ).magic_context_backup()
+    assert mc_result["status"] == "error"
+    assert mc_result["error"] == "Копий бэкапа Magic Context не найдено"
 
 
 def _usage_payload() -> dict[str, Any]:

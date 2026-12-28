@@ -79,6 +79,14 @@ class DashboardModelsTest {
               "age_seconds": 3600,
               "checked_path": "/mnt/router-backup/backup-server/bd-whisperring",
               "detail": "1 ч назад"
+            },
+            "magic_context": {
+              "error": null,
+              "status": "ok",
+              "latest_file": "magic-context-2026-12-28.db",
+              "age_seconds": 3600,
+              "checked_path": "/mnt/router-backup/backup-server/magic-context",
+              "detail": "1 ч назад"
             }
           },
           "opencode_go": {
@@ -151,6 +159,7 @@ class DashboardModelsTest {
         val backups = data.backups!!
         assertEquals("warning", backups.youtrack!!.status)
         assertEquals("whisperrig-2026-12-27.db", backups.whisperrig!!.latestFile)
+        assertEquals("magic-context-2026-12-28.db", backups.magicContext!!.latestFile)
         assertEquals(40.0, data.opencodeGo!!.meters.single().usedPercent!!, 0.001)
         assertEquals("WR-7", data.sections.dispatcher.activeJobs.single().issue)
         assertEquals("failure", data.sections.dispatcher.lastJob!!.outcome)

@@ -118,6 +118,14 @@ def _healthy_data() -> dict[str, Any]:
                 "checked_path": "/mnt/router-backup/backup-server/bd-whisperring",
                 "detail": "1 ч назад",
             },
+            "magic_context": {
+                "error": None,
+                "status": "ok",
+                "latest_file": "magic-context-2026-12-28.db",
+                "age_seconds": 3600,
+                "checked_path": "/mnt/router-backup/backup-server/magic-context",
+                "detail": "1 ч назад",
+            },
         },
         "opencode_go": {
             "error": None,
@@ -214,9 +222,10 @@ def test_dashboard_healthy_snapshot():
         "summary": "Контейнер: запущен · HTTP: HTTP 200",
         "error": None,
     }
-    assert set(data["backups"]) == {"postgresql", "youtrack", "whisperrig"}
+    assert set(data["backups"]) == {"postgresql", "youtrack", "whisperrig", "magic_context"}
     assert data["backups"]["youtrack"]["latest_file"].endswith(".tar.gz")
     assert data["backups"]["whisperrig"]["latest_file"].endswith(".db")
+    assert data["backups"]["magic_context"]["latest_file"] == "magic-context-2026-12-28.db"
 
 
 def test_dashboard_deactivating_with_remaining_processes():

@@ -13,6 +13,7 @@ export type BackupsInfo = {
   postgresql: BackupInfo
   youtrack: BackupInfo
   whisperrig: BackupInfo
+  magic_context: BackupInfo
 }
 
 export type MetricTemperature = {
@@ -315,6 +316,7 @@ export function backupItems(data: DashboardData): Array<{ key: string; label: st
     ['postgresql', 'PostgreSQL'],
     ['youtrack', 'YouTrack'],
     ['whisperrig', 'WhisperRig'],
+    ['magic_context', 'Magic Context'],
   ]
   const items: Array<{ key: string; label: string; backup: BackupInfo }> = []
   for (const [key, label] of labels) {

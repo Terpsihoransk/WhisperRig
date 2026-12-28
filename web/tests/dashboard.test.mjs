@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   DISPATCHER_SLOTS,
   EMPTY_EXTRAS,
+  backupItems,
   buildRoleViews,
   dashboardAttention,
   entitySummaries,
@@ -58,6 +59,7 @@ function makeData(overrides = {}) {
       postgresql: { error: null, status: 'ok', latest_file: 'x', age_seconds: 10, checked_path: '/x', detail: 'только что' },
       youtrack: { error: null, status: 'ok', latest_file: 'x', age_seconds: 10, checked_path: '/x', detail: 'только что' },
       whisperrig: { error: null, status: 'ok', latest_file: 'x', age_seconds: 10, checked_path: '/x', detail: 'только что' },
+      magic_context: { error: null, status: 'ok', latest_file: 'magic-context-2026-12-28.db', age_seconds: 10, checked_path: '/mnt/router-backup/backup-server/magic-context', detail: 'только что' },
     },
     opencode_go: { error: null, plan: 'OpenCode Go', meters: [], note: null, checked_at: '2026-12-26T18:07:05+00:00' },
     sections: {
@@ -366,6 +368,19 @@ test('русские склонения и подпись слотов', () => {
   assert.equal(slotCaption(0), 'слотов занято из трёх')
   assert.equal(slotCaption(1), 'слот занят из трёх')
   assert.equal(slotCaption(2), 'слотов занято из трёх')
+})
+
+test('backupItems показывает Magic Context', () => {
+  const items = backupItems(makeData())
+  assert.deepEqual(
+    items.map(({ key, label }) => [key, label]),
+    [
+      ['postgresql', 'PostgreSQL'],
+      ['youtrack', 'YouTrack'],
+      ['whisperrig', 'WhisperRig'],
+      ['magic_context', 'Magic Context'],
+    ],
+  )
 })
 
 test('остановка службы с оставшимися процессами показывает факт и число', () => {

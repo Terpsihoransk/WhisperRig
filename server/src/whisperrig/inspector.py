@@ -176,6 +176,7 @@ class InspectorSources:
     backup_dir: Path = Path("/mnt/router-backup/backup-server/pg")
     youtrack_backup_dir: Path = Path("/mnt/router-backup/backup-server/youtrack")
     whisperrig_backup_dir: Path = Path("/mnt/router-backup/backup-server/bd-whisperring")
+    magic_context_backup_dir: Path = Path("/mnt/router-backup/backup-server/magic-context")
     dispatcher_status_file: Path = Path("~/.local/state/youtrack-dispatcher/status.json")
     jarvis_state_dir: Path = Path("~/voice-assistant/state")
     opencode_auth_file: Path = Path("~/.local/share/opencode/auth.json")
@@ -199,6 +200,7 @@ class InspectorSources:
             "backup_dir",
             "youtrack_backup_dir",
             "whisperrig_backup_dir",
+            "magic_context_backup_dir",
             "dispatcher_status_file",
             "jarvis_state_dir",
             "opencode_auth_file",
@@ -732,11 +734,19 @@ class SystemInspector:
             "Копий бэкапа WhisperRig не найдено",
         )
 
+    def magic_context_backup(self) -> dict[str, Any]:
+        return self._backup_status(
+            self.sources.magic_context_backup_dir,
+            "magic-context-*.db",
+            "Копий бэкапа Magic Context не найдено",
+        )
+
     def backups(self) -> dict[str, dict[str, Any]]:
         return {
             "postgresql": self.backup(),
             "youtrack": self.youtrack_backup(),
             "whisperrig": self.whisperrig_backup(),
+            "magic_context": self.magic_context_backup(),
         }
 
     def _usage_error(self, message: str) -> dict[str, Any]:

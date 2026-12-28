@@ -117,6 +117,7 @@ fun DashboardData.allBackups(): List<Pair<String, BackupDto>> {
     (backups?.postgresql ?: backup)?.let { result.add("PostgreSQL" to it) }
     backups?.youtrack?.let { result.add("YouTrack" to it) }
     backups?.whisperrig?.let { result.add("WhisperRig" to it) }
+    backups?.magicContext?.let { result.add("Magic Context" to it) }
     return result
 }
 

@@ -126,7 +126,7 @@
     <string name="notification_channel_agent_job_name">Запуски агентов</string>
     <string name="notification_channel_agent_job_description">Упавший запуск агента и восстановление</string>
     <string name="notification_channel_backup_name">Бэкап БД</string>
-    <string name="notification_channel_backup_description">Пропущенный бэкап PostgreSQL, YouTrack или WhisperRig и восстановление</string>
+    <string name="notification_channel_backup_description">Пропущенный бэкап PostgreSQL, YouTrack, WhisperRig или Magic Context и восстановление</string>
     <string name="notification_channel_subscription_name">Лимит подписки OpenCode Go</string>
     <string name="notification_channel_subscription_description">Порог 90% и исчерпание лимита</string>
     <string name="notification_channel_jarvis_name">Джарвис</string>

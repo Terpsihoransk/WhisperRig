@@ -608,6 +608,7 @@ class NotificationService:
                 ("postgresql", "PostgreSQL"),
                 ("youtrack", "YouTrack"),
                 ("whisperrig", "WhisperRig"),
+                ("magic_context", "Magic Context"),
             ):
                 item = raw_backups.get(key)
                 if not isinstance(item, dict) or not ("status" in item or "error" in item):
