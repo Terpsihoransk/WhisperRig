@@ -13,9 +13,11 @@ import {
   formatTime,
   jobText,
   jobTimeValue,
+  isProblemNotification,
   localizeOutcomeWords,
-  latestNotifications,
+  mergeNotifications,
   plural,
+  problemNotifications,
   roleContext,
   sectionStatusText,
   serviceStateText,
@@ -539,6 +541,8 @@ export function DashboardScreen({
   dashboard,
   dashboardLoading,
   dashboardError,
+  wsState,
+  liveNotifications,
   busy,
   onPageChange,
   onOpenProject,
@@ -547,6 +551,8 @@ export function DashboardScreen({
   dashboard: DashboardData | null
   dashboardLoading: boolean
   dashboardError: string
+  wsState: 'connecting' | 'connected' | 'disconnected'
+  liveNotifications: NotificationItem[]
   busy: boolean
   onPageChange: (page: PageId) => void
   onOpenProject?: (project: string) => void
@@ -597,6 +603,13 @@ export function DashboardScreen({
     )
   }
 
+  const notificationsLoading =
+    extras.notifications === null && liveNotifications.length === 0 && !extras.notificationsError
+  const notificationItems =
+    extras.notifications !== null || liveNotifications.length > 0
+      ? mergeNotifications(extras.notifications ?? [], liveNotifications, 20)
+      : null
+  const visibleNotifications = problemNotifications(notificationItems ?? [], 3)
   const extrasSummary: DashboardExtras = {
     opencodeSessionsTotal: extras.sessions ? extras.sessions.length : null,
     opencodeSessionsBusy: extras.sessions ? extras.sessions.filter((session) => session.busy).length : null,
@@ -604,7 +617,9 @@ export function DashboardScreen({
     youtrackBoards: extras.boards ? extras.boards.length : null,
     youtrackMyIssues: extras.myIssues ? extras.myIssues.length : null,
     youtrackError: extras.youtrackError || null,
-    notificationsCount: extras.notifications ? extras.notifications.length : null,
+    notificationsCount: notificationItems
+      ? notificationItems.filter(isProblemNotification).length
+      : null,
     notificationsError: extras.notificationsError || null,
   }
   const shift = shiftState(dashboard, extrasSummary)
@@ -623,8 +638,6 @@ export function DashboardScreen({
   const attention = dashboardAttention(dashboard, extrasSummary)
   const stoppedServices = attention.stoppedServices
   const problems = attention.problems
-  const notifications = extras.notifications ?? []
-  const visibleNotifications = latestNotifications(notifications)
   const snapshotShort = formatSnapshotTime(dashboard.generated_at).slice(0, 5)
   const sessions = extras.sessions ?? []
   const busySessions = sessions.filter((session) => session.busy)
@@ -822,33 +835,70 @@ export function DashboardScreen({
               )}
             </>
           )}
-          {visibleNotifications.length > 0 && (
-            <div>
+          <div
+            className="dashboard-notifications"
+            aria-live="polite"
+            aria-busy={notificationsLoading}
+          >
+            <div className="strip-line-head">
               <h3 className="strip-subhead">Последние уведомления</h3>
-              <ul className="data-list">
-                {visibleNotifications.map((item) => (
-                  <li className="data-row" key={item.id}>
-                    <span className="data-row__main">
-                      <span
-                        className={`badge badge--${
-                          item.severity === 'critical' ? 'error' : 'warn'
-                        }`}
-                      >
-                        {item.kind === 'recovery' ? 'восстановление' : 'внимание'}
-                      </span>
-                      <span className="attention-text">
-                        {item.title}
-                        {item.body ? ` — ${item.body}` : ''}
-                      </span>
-                    </span>
-                    <span className="data-row__end data-row__meta">
-                      {formatTime(item.created_at)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <span className="muted small">3 последних</span>
             </div>
-          )}
+            {wsState === 'disconnected' && (
+              <p className="muted small" role="status">
+                Поток обновлений прерван — список обновляется опросом.
+              </p>
+            )}
+            {notificationsLoading ? (
+              <p className="muted">Загрузка последних уведомлений…</p>
+            ) : extras.notificationsError && notificationItems === null ? (
+              <p className="tile-error" role="alert">
+                Не удалось загрузить уведомления: {extras.notificationsError}
+              </p>
+            ) : notificationItems === null ? (
+              <p className="tile-error" role="alert">
+                Не удалось загрузить уведомления.
+              </p>
+            ) : visibleNotifications.length === 0 ? (
+              <p className="muted">
+                Проблем нет — уведомлений о сбоях и восстановлениях не было.
+              </p>
+            ) : (
+              <ul className="data-list">
+                {visibleNotifications.map((item) => {
+                  const recovery = item.kind === 'recovery'
+                  const tone = recovery
+                    ? 'recovery'
+                    : item.severity === 'critical'
+                      ? 'critical'
+                      : 'alert'
+                  const badgeTone = recovery ? 'ok' : item.severity === 'critical' ? 'error' : 'warn'
+                  const badgeLabel = recovery
+                    ? 'восстановление'
+                    : item.severity === 'critical'
+                      ? 'ошибка'
+                      : 'внимание'
+                  return (
+                    <li
+                      className={`data-row notification-row notification-row--${tone}`}
+                      key={item.id}
+                    >
+                      <span className="data-row__main">
+                        <span className={`badge badge--${badgeTone}`}>{badgeLabel}</span>
+                        <span className="attention-text">
+                          {item.title}
+                          {item.body ? ` — ${item.body}` : ''}
+                        </span>
+                      </span>
+                      <span className="data-row__end data-row__meta">
+                        {formatTime(item.created_at)}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
         </div>
 
         <div>

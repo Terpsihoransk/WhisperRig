@@ -11,10 +11,13 @@ import {
   formatResetIn,
   formatSnapshotTime,
   formatTime,
+  isProblemNotification,
   latestNotifications,
   localizeOutcomeWords,
+  mergeNotifications,
   outcomeTone,
   plural,
+  problemNotifications,
   problemTileStatus,
   roleContext,
   shiftState,
@@ -224,6 +227,49 @@ test('последние уведомления берутся свежими н
   assert.deepEqual(
     latestNotifications([...items].reverse(), 3).map((item) => item.id),
     [6, 5, 4],
+  )
+})
+
+test('лента проблем берёт 3 свежих проблемных уведомления без ответов OpenCode', () => {
+  const items = [
+    { id: 1, category: 'opencode_reply', kind: 'alert', created_at: '2026-12-26T15:00:00+00:00' },
+    { id: 2, category: 'service', kind: 'alert', created_at: '2026-12-26T14:00:00+00:00' },
+    { id: 3, category: 'backup', kind: 'warning', created_at: '2026-12-26T13:00:00+00:00' },
+    { id: 4, category: 'service', kind: 'recovery', created_at: '2026-12-26T12:00:00+00:00' },
+    { id: 5, category: 'dispatcher', kind: 'alert', created_at: '2026-12-26T11:00:00+00:00' },
+  ]
+  assert.equal(isProblemNotification({ category: 'opencode_reply' }), false)
+  assert.equal(isProblemNotification({ category: 'service' }), true)
+  assert.deepEqual(
+    problemNotifications(items).map((item) => item.id),
+    [2, 3, 4],
+  )
+  assert.deepEqual(
+    problemNotifications([...items].reverse(), 2).map((item) => item.id),
+    [2, 3],
+  )
+})
+
+test('mergeNotifications добавляет WS-кадры без дублей и держит свежие сверху', () => {
+  const existing = [
+    { id: 3, created_at: '2026-12-26T13:00:00+00:00' },
+    { id: 2, created_at: '2026-12-26T12:00:00+00:00' },
+  ]
+  const incoming = [
+    { id: 4, created_at: '2026-12-26T14:00:00+00:00' },
+    { id: 3, created_at: '2026-12-26T13:00:00+00:00' },
+  ]
+  assert.deepEqual(
+    mergeNotifications(existing, incoming).map((item) => item.id),
+    [4, 3, 2],
+  )
+  assert.deepEqual(
+    mergeNotifications(existing, incoming, 2).map((item) => item.id),
+    [4, 3],
+  )
+  assert.deepEqual(
+    mergeNotifications([], [{ id: 10, created_at: '2026-12-26T10:00:00+00:00' }]).map((item) => item.id),
+    [10],
   )
 })
 

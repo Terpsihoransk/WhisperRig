@@ -1870,6 +1870,37 @@ button.small-button.btn {
   color: var(--ink-2);
 }
 
+.strip-line-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.dashboard-notifications {
+  margin-top: var(--space-8);
+}
+
+.dashboard-notifications .strip-subhead {
+  margin-bottom: var(--space-4);
+}
+
+.notification-row--recovery {
+  border-left: 2px solid var(--ok);
+  padding-left: var(--space-12);
+}
+
+.notification-row--alert {
+  border-left: 2px solid var(--warn);
+  padding-left: var(--space-12);
+}
+
+.notification-row--critical {
+  border-left: 2px solid var(--error);
+  padding-left: var(--space-12);
+}
+
 .attention-text {
   min-width: 0;
   overflow-wrap: anywhere;
