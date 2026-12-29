@@ -849,3 +849,76 @@ def test_device_hub_latest_connection_and_lock_cleanup():
         assert hub.delivery_lock(1) is not lock
     finally:
         loop.close()
+
+
+def test_evaluate_snapshot_subscription_tracks_each_opencode_go_account(tmp_path):
+    h = Harness(tmp_path)
+    snapshot = healthy_snapshot()
+    snapshot["opencode_go"] = {
+        "error": None,
+        "plan": "OpenCode Go Teams",
+        "meters": [],
+        "note": None,
+        "checked_at": "2026-12-29T10:00:00+00:00",
+        "accounts": [
+            {
+                "id": "server-account",
+                "label": "server-account",
+                "error": None,
+                "plan": "OpenCode Go Teams",
+                "meters": [
+                    {
+                        "key": "fiveHour",
+                        "label": "За пять часов",
+                        "used_percent": 10,
+                        "remaining_percent": 90,
+                        "exhausted": False,
+                    }
+                ],
+                "note": None,
+                "checked_at": "2026-12-29T10:00:00+00:00",
+            },
+            {
+                "id": "laptop-account",
+                "label": "laptop-account",
+                "error": None,
+                "plan": "OpenCode Go Plus",
+                "meters": [
+                    {
+                        "key": "fiveHour",
+                        "label": "За пять часов",
+                        "used_percent": 10,
+                        "remaining_percent": 90,
+                        "exhausted": False,
+                    }
+                ],
+                "note": None,
+                "checked_at": "2026-12-29T10:00:00+00:00",
+            },
+        ],
+    }
+    assert h.service.evaluate_snapshot(snapshot) == []
+
+    warned = clone_snapshot(snapshot)
+    warned["opencode_go"]["accounts"][0]["meters"][0]["used_percent"] = 95
+    created = h.service.evaluate_snapshot(warned)
+    assert len(created) == 1
+    assert created[0]["category"] == "subscription"
+    assert created[0]["title"] == "Порог лимита подписки OpenCode Go (server-account)"
+
+    exhausted = clone_snapshot(warned)
+    exhausted["opencode_go"]["accounts"][1]["meters"][0]["used_percent"] = 100
+    exhausted["opencode_go"]["accounts"][1]["meters"][0]["exhausted"] = True
+    created = h.service.evaluate_snapshot(exhausted)
+    assert len(created) == 1
+    assert created[0]["title"] == "Лимит подписки OpenCode Go (laptop-account) исчерпан"
+    assert created[0]["data"]["account"] == "laptop-account"
+
+    recovered = clone_snapshot(snapshot)
+    created = h.service.evaluate_snapshot(recovered)
+    assert {item["category"] for item in created} == {"subscription"}
+    assert {item["kind"] for item in created} == {"recovery"}
+    assert {item["title"] for item in created} == {
+        "Лимит подписки OpenCode Go снизился (server-account)",
+        "Лимит подписки OpenCode Go снизился (laptop-account)",
+    }

@@ -23,6 +23,39 @@ export type MetricTemperature = {
 
 export type DispatcherJob = Record<string, string | number | null>
 
+export type UsageMeter = {
+  key: string
+  label: string
+  used_percent: number
+  remaining_percent: number
+  exhausted: boolean
+  used_usd?: number | null
+  limit_usd?: number | null
+  resets_at?: string | null
+  starts_at?: string | null
+}
+
+export type OpenCodeGoAccount = {
+  id?: string | null
+  label?: string | null
+  error: string | null
+  plan: string | null
+  meters: UsageMeter[]
+  note: string | null
+  checked_at: string
+}
+
+export type OpenCodeGoUsage = OpenCodeGoAccount & {
+  accounts?: OpenCodeGoAccount[]
+}
+
+export function usageAccounts(usage: OpenCodeGoUsage): OpenCodeGoAccount[] {
+  if (Array.isArray(usage.accounts) && usage.accounts.length > 0) {
+    return usage.accounts
+  }
+  return [usage]
+}
+
 export type DashboardData = {
   generated_at: string
   metrics: {
@@ -100,19 +133,7 @@ export type DashboardData = {
   }
   backup: BackupInfo
   backups?: Partial<BackupsInfo>
-  opencode_go: {
-    error: string | null
-    plan: string | null
-    meters: Array<{
-      key: string
-      label: string
-      used_percent: number
-      remaining_percent: number
-      exhausted: boolean
-    }>
-    note: string | null
-    checked_at: string
-  }
+  opencode_go: OpenCodeGoUsage
   sections: {
     docker: {
       status: SectionStatus
@@ -290,6 +311,32 @@ export function formatMsTime(ms: number | null): string {
   return formatTime(new Date(ms).toISOString())
 }
 
+export function formatResetIn(iso: string | null | undefined, nowMs: number = Date.now()): string {
+  if (!iso) {
+    return '—'
+  }
+  const target = new Date(iso).getTime()
+  if (Number.isNaN(target)) {
+    return iso
+  }
+  const diffMs = target - nowMs
+  if (diffMs <= 0) {
+    return 'скоро'
+  }
+  const totalMinutes = Math.floor(diffMs / 60_000)
+  if (totalMinutes < 60) {
+    return `${totalMinutes} мин`
+  }
+  const totalHours = Math.floor(totalMinutes / 60)
+  if (totalHours < 24) {
+    const minutes = totalMinutes % 60
+    return minutes > 0 ? `${totalHours} ч ${minutes} мин` : `${totalHours} ч`
+  }
+  const days = Math.floor(totalHours / 24)
+  const hours = totalHours % 24
+  return hours > 0 ? `${days} дн ${hours} ч` : `${days} дн`
+}
+
 export function flagText(value: boolean | null): string {
   if (value === null) {
     return '—'
@@ -333,6 +380,7 @@ export function serverTileStatus(data: DashboardData): SectionStatus {
   const services = data.services
   const checks = data.checks
   const usage = data.opencode_go
+  const accounts = usageAccounts(usage)
   const backups = backupItems(data).map((item) => item.backup)
   if (
     services.error ||
@@ -343,11 +391,15 @@ export function serverTileStatus(data: DashboardData): SectionStatus {
   }
   if (
     backups.some((backup) => backup.error || backup.status === 'error') ||
-    usage.meters.some((m) => m.exhausted)
+    accounts.some((account) => account.meters.some((m) => m.exhausted))
   ) {
     return 'error'
   }
-  if (metrics.errors.length > 0 || backups.some((backup) => backup.status === 'warning') || usage.error) {
+  if (
+    metrics.errors.length > 0 ||
+    backups.some((backup) => backup.status === 'warning') ||
+    accounts.some((account) => Boolean(account.error))
+  ) {
     return 'warning'
   }
   return 'ok'

@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -60,12 +61,15 @@ import ru.whisperrig.data.DashboardData
 import ru.whisperrig.data.NotificationSection
 import ru.whisperrig.data.JobDto
 import ru.whisperrig.data.TileStatus
+import ru.whisperrig.data.accountsForDisplay
 import ru.whisperrig.data.allBackups
 import ru.whisperrig.data.formatBytes
 import ru.whisperrig.data.formatMillisTime
 import ru.whisperrig.data.formatNumber
 import ru.whisperrig.data.formatPercent
+import ru.whisperrig.data.formatResetIn
 import ru.whisperrig.data.formatServerTime
+import ru.whisperrig.data.formatUsd
 import ru.whisperrig.data.formatTemperature
 import ru.whisperrig.data.formatUptime
 import ru.whisperrig.data.parseTileStatus
@@ -308,6 +312,7 @@ private fun DashboardContent(
         add("server-metrics")
         add("sections")
         add("backups")
+        if (!data.opencodeGo?.accountsForDisplay().isNullOrEmpty()) add("usage")
         add("problems")
         add("snapshot")
     }
@@ -332,6 +337,7 @@ private fun DashboardContent(
                 "server-metrics" -> ServerMetricsCard(data = data)
                 "sections" -> SectionListCard(data = data, highlightSection = highlightSection)
                 "backups" -> BackupsCard(data = data)
+                "usage" -> OpenCodeUsageCard(data = data)
                 "problems" -> ProblemsCard(data = data)
                 "snapshot" -> Text(
                     text = stringResource(R.string.dashboard_snapshot_time, formatServerTime(data.generatedAt)),
@@ -797,6 +803,133 @@ private fun BackupRow(label: String, backup: BackupDto) {
             }
         }
         StatusBadge(status)
+    }
+}
+
+@Composable
+private fun OpenCodeUsageCard(data: DashboardData) {
+    val accounts = data.opencodeGo?.accountsForDisplay().orEmpty()
+    if (accounts.isEmpty()) return
+    WhisperCard {
+        Text(
+            text = stringResource(R.string.dashboard_usage_title),
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Spacer(Modifier.height(4.dp))
+        accounts.forEach { account ->
+            val status = when {
+                account.error != null -> TileStatus.ERROR
+                account.meters.any { it.exhausted } -> TileStatus.ERROR
+                account.meters.isEmpty() -> TileStatus.UNKNOWN
+                account.meters.any { (it.usedPercent ?: 0.0) >= 90.0 } -> TileStatus.WARNING
+                else -> TileStatus.OK
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = account.label ?: account.plan ?: "OpenCode Go",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    val plan = account.plan
+                    if (!plan.isNullOrBlank() && plan != account.label) {
+                        Text(
+                            text = plan,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                StatusBadge(status)
+            }
+            val error = account.error
+            if (!error.isNullOrBlank()) {
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = statusContentColor(TileStatus.ERROR),
+                )
+            } else if (account.meters.isEmpty()) {
+                Text(
+                    text = account.note ?: "—",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                account.meters.forEach { meter ->
+                    val used = meter.usedPercent ?: 0.0
+                    val fraction = (used / 100.0).coerceIn(0.0, 1.0).toFloat()
+                    val tone = when {
+                        meter.exhausted || used >= 100.0 -> TileStatus.ERROR
+                        used >= 90.0 -> TileStatus.WARNING
+                        else -> TileStatus.OK
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = meter.label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            val amount = if (meter.usedUsd != null && meter.limitUsd != null) {
+                                " · ${formatUsd(meter.usedUsd)} из ${formatUsd(meter.limitUsd)}"
+                            } else {
+                                ""
+                            }
+                            Text(
+                                text = "${used.toInt()}%$amount",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fraction)
+                                    .height(6.dp)
+                                    .background(
+                                        if (tone == TileStatus.OK) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            statusContentColor(tone)
+                                        },
+                                    ),
+                            )
+                        }
+                        if (!meter.resetsAt.isNullOrBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.dashboard_usage_reset,
+                                    formatResetIn(meter.resetsAt),
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

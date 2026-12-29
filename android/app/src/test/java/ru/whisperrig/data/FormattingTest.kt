@@ -79,11 +79,44 @@ class FormattingTest {
         )
         assertEquals(TileStatus.ERROR, exhausted.serverStatus())
 
+        val secondAccountExhausted = sampleDashboard().copy(
+            opencodeGo = OpenCodeGoDto(
+                accounts = listOf(
+                    OpenCodeGoAccountDto(label = "server-account", meters = listOf(UsageMeterDto(key = "month", usedPercent = 20.0))),
+                    OpenCodeGoAccountDto(label = "laptop-account", meters = listOf(UsageMeterDto(key = "month", exhausted = true))),
+                ),
+            ),
+        )
+        assertEquals(TileStatus.ERROR, secondAccountExhausted.serverStatus())
+
+        val secondAccountError = sampleDashboard().copy(
+            opencodeGo = OpenCodeGoDto(
+                accounts = listOf(
+                    OpenCodeGoAccountDto(label = "server-account", meters = listOf(UsageMeterDto(key = "month", usedPercent = 20.0))),
+                    OpenCodeGoAccountDto(label = "laptop-account", error = "HTTP 401"),
+                ),
+            ),
+        )
+        assertEquals(TileStatus.WARNING, secondAccountError.serverStatus())
+
         val backupWarning = sampleDashboard().copy(backup = BackupDto(status = "warning"))
         assertEquals(TileStatus.WARNING, backupWarning.serverStatus())
 
         val backupError = sampleDashboard().copy(backup = BackupDto(status = "error"))
         assertEquals(TileStatus.ERROR, backupError.serverStatus())
+    }
+
+    @Test
+    fun `formats USD and reset countdown`() {
+        assertEquals("$4.92", formatUsd(4.92))
+        assertEquals("$12.00", formatUsd(12.0))
+        assertEquals("—", formatUsd(null))
+        val now = Instant.parse("2026-12-29T10:00:00Z").toEpochMilli()
+        assertEquals("30 мин", formatResetIn("2026-12-29T10:30:00Z", now))
+        assertEquals("2 ч 15 мин", formatResetIn("2026-12-29T12:15:00Z", now))
+        assertEquals("5 дн 14 ч", formatResetIn("2027-01-04T00:00:00Z", now))
+        assertEquals("скоро", formatResetIn("2026-12-29T09:00:00Z", now))
+        assertEquals("—", formatResetIn(null, now))
     }
 
     @Test

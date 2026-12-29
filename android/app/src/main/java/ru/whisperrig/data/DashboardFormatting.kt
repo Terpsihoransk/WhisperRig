@@ -103,6 +103,39 @@ fun formatServerDateTime(iso: String?): String {
     }.getOrElse { iso }
 }
 
+fun formatUsd(value: Double?): String =
+    if (value == null) "—" else String.format(Locale.US, "$%.2f", value)
+
+fun formatResetIn(iso: String?, nowMillis: Long = System.currentTimeMillis()): String {
+    if (iso.isNullOrBlank()) return "—"
+    val target = runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull() ?: return "—"
+    val diff = target - nowMillis
+    if (diff <= 0) return "скоро"
+    val totalMinutes = diff / 60_000
+    if (totalMinutes < 60) return "$totalMinutes мин"
+    val totalHours = totalMinutes / 60
+    if (totalHours < 24) {
+        val minutes = totalMinutes % 60
+        return if (minutes > 0) "$totalHours ч $minutes мин" else "$totalHours ч"
+    }
+    val days = totalHours / 24
+    val hours = totalHours % 24
+    return if (hours > 0) "$days дн $hours ч" else "$days дн"
+}
+
+fun OpenCodeGoDto.accountsForDisplay(): List<OpenCodeGoAccountDto> =
+    accounts.ifEmpty {
+        listOf(
+            OpenCodeGoAccountDto(
+                error = error,
+                plan = plan,
+                meters = meters,
+                note = note,
+                checkedAt = checkedAt,
+            ),
+        )
+    }
+
 enum class TileStatus { OK, WARNING, ERROR, UNKNOWN }
 
 fun parseTileStatus(status: String?): TileStatus = when (status) {
@@ -127,10 +160,14 @@ fun DashboardData.serverStatus(): TileStatus {
     val checksBroken = checks.items.any { !it.ok }
     if (servicesBroken || checksBroken) return TileStatus.ERROR
     val backupList = allBackups().map { it.second }
-    val usage = opencodeGo
+    val usageAccounts = opencodeGo?.accountsForDisplay().orEmpty()
     if (backupList.any { it.error != null || it.status == "error" }) return TileStatus.ERROR
-    if (usage?.meters?.any { it.exhausted } == true) return TileStatus.ERROR
-    if (metrics.errors.isNotEmpty() || backupList.any { it.status == "warning" } || usage?.error != null) {
+    if (usageAccounts.any { account -> account.meters.any { it.exhausted } }) return TileStatus.ERROR
+    if (
+        metrics.errors.isNotEmpty() ||
+        backupList.any { it.status == "warning" } ||
+        usageAccounts.any { it.error != null }
+    ) {
         return TileStatus.WARNING
     }
     return TileStatus.OK

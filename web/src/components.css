@@ -442,6 +442,84 @@
   font-variant-numeric: tabular-nums;
 }
 
+.data-row--usage {
+  align-items: stretch;
+}
+
+.usage-account {
+  display: grid;
+  gap: var(--space-8);
+  width: 100%;
+  min-width: 0;
+}
+
+.usage-account__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.usage-meters {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.usage-meter {
+  display: grid;
+  gap: 4px;
+}
+
+.usage-meter__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-8);
+  font-size: var(--text-12);
+  color: var(--ink-2);
+}
+
+.usage-meter__value {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-meter__track {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--panel-3);
+}
+
+.usage-meter__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+
+.usage-meter__fill--ok {
+  background: var(--ok);
+}
+
+.usage-meter__fill--warn {
+  background: var(--warn);
+}
+
+.usage-meter__fill--error {
+  background: var(--error);
+}
+
+.usage-meter__fill--off {
+  background: var(--ink-3);
+}
+
+.usage-meter__reset {
+  font-size: var(--text-12);
+  color: var(--ink-3);
+}
+
 /* --- таблицы --- */
 .table-wrap {
   overflow-x: auto;

@@ -22,7 +22,54 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .config import OpenCodeUsageAccount
+
 logger = logging.getLogger(__name__)
+
+MICROCENTS_PER_USD = 100_000_000
+
+
+def usage_accounts(usage: dict[str, Any]) -> list[dict[str, Any]]:
+    """Вернуть список аккаунтов OpenCode Go; поддерживает и старый снимок без accounts."""
+    raw = usage.get("accounts")
+    if isinstance(raw, list) and raw:
+        return [item for item in raw if isinstance(item, dict)]
+    return [usage]
+
+
+def extract_opencode_go_key(auth: Any) -> str | None:
+    """Извлечь ключ opencode-go из auth.json OpenCode или вывода `opencode auth export`."""
+    if isinstance(auth, dict):
+        provider = auth.get("opencode-go")
+        if isinstance(provider, dict):
+            key = provider.get("key")
+            if isinstance(key, str) and key:
+                return key
+        if auth.get("integrationID") == "opencode-go":
+            value = auth.get("value")
+            if isinstance(value, dict):
+                key = value.get("key")
+                if isinstance(key, str) and key:
+                    return key
+        return None
+    if isinstance(auth, list):
+        fallback: str | None = None
+        for item in auth:
+            if not isinstance(item, dict) or item.get("integrationID") != "opencode-go":
+                continue
+            value = item.get("value")
+            if not isinstance(value, dict):
+                continue
+            key = value.get("key")
+            if not isinstance(key, str) or not key:
+                continue
+            if item.get("active") is not False:
+                return key
+            if fallback is None:
+                fallback = key
+        return fallback
+    return None
+
 
 NETWORK_INTERFACES = ("enp2s0", "wlp3s0")
 SENSORS = (
@@ -181,6 +228,7 @@ class InspectorSources:
     dispatcher_status_file: Path = Path("~/.local/state/youtrack-dispatcher/status.json")
     jarvis_state_dir: Path = Path("~/voice-assistant/state")
     opencode_auth_file: Path = Path("~/.local/share/opencode/auth.json")
+    opencode_usage_accounts: tuple[OpenCodeUsageAccount, ...] = ()
     opencode_go_url: str = "https://opencode.ai/console/api/go/status"
     run_command: Callable[..., CommandResult] = run_command
     http_check: Callable[[str, float], tuple[bool, str]] = http_check
@@ -759,19 +807,18 @@ class SystemInspector:
             "checked_at": now_iso(),
         }
 
-    def _fetch_opencode_go(self) -> dict[str, Any]:
+    def _fetch_opencode_go_account(self, auth_file: Path) -> dict[str, Any]:
         def error_result(message: str) -> dict[str, Any]:
             return self._usage_error(message)
 
         try:
-            auth = json.loads(self._read_text(self.sources.opencode_auth_file))
+            auth = json.loads(self._read_text(auth_file))
         except OSError:
             return error_result("Не удалось прочитать auth.json OpenCode")
         except ValueError, UnicodeDecodeError:
             return error_result("Некорректный auth.json OpenCode")
-        provider = auth.get("opencode-go") if isinstance(auth, dict) else None
-        key = provider.get("key") if isinstance(provider, dict) else None
-        if not isinstance(key, str) or not key:
+        key = extract_opencode_go_key(auth)
+        if not key:
             return error_result("Ключ opencode-go не найден в auth.json")
         headers = {
             "Authorization": "Bearer " + key,
@@ -821,6 +868,8 @@ class SystemInspector:
             if limit <= 0:
                 continue
             used_percent = min(100, int(round(used * 100 / limit)))
+            resets_at = meter.get("resetsAt")
+            starts_at = meter.get("startsAt")
             meters.append(
                 {
                     "key": meter_key,
@@ -828,11 +877,32 @@ class SystemInspector:
                     "used_percent": used_percent,
                     "remaining_percent": 100 - used_percent,
                     "exhausted": used >= limit,
+                    "used_usd": round(used / MICROCENTS_PER_USD, 2),
+                    "limit_usd": round(limit / MICROCENTS_PER_USD, 2),
+                    "resets_at": resets_at if isinstance(resets_at, str) else None,
+                    "starts_at": starts_at if isinstance(starts_at, str) else None,
                 }
             )
         result["meters"] = meters
         if not meters:
             result["note"] = "Нет данных о лимитах"
+        return result
+
+    def _fetch_opencode_go(self) -> dict[str, Any]:
+        accounts: list[dict[str, Any]] = []
+        configured = self.sources.opencode_usage_accounts
+        if configured:
+            for account in configured:
+                data = self._fetch_opencode_go_account(account.auth_file.expanduser())
+                accounts.append({"id": account.id, "label": account.label, **data})
+        else:
+            data = self._fetch_opencode_go_account(self.sources.opencode_auth_file)
+            accounts.append({"id": "default", "label": None, **data})
+        first = accounts[0]
+        result: dict[str, Any] = {
+            key: first[key] for key in ("error", "plan", "meters", "note", "checked_at")
+        }
+        result["accounts"] = accounts
         return result
 
     def _refresh_usage(self) -> None:
@@ -872,6 +942,7 @@ class SystemInspector:
                 "meters": [],
                 "note": "Данные загружаются…",
                 "checked_at": now_iso(),
+                "accounts": [],
             }
         result = self._fetch_opencode_go()
         with self._lock:

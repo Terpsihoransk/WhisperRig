@@ -38,7 +38,7 @@ from .dashboard import DashboardService
 from .db import Database
 from .dispatcher import DispatcherService
 from .docker import DockerControl
-from .inspector import SystemInspector
+from .inspector import InspectorSources, SystemInspector
 from .jarvis import MAX_AUDIT_LIMIT, JarvisClient, JarvisError
 from .notifications import (
     DeviceConnection,
@@ -344,7 +344,8 @@ def create_app(
     app.state.auth = auth
     app.state.throttle = throttle
     app.state.dashboard = dashboard or DashboardService(
-        SystemInspector(), ttl_seconds=settings.dashboard_interval_seconds
+        SystemInspector(InspectorSources(opencode_usage_accounts=tuple(settings.opencode_usage_accounts))),
+        ttl_seconds=settings.dashboard_interval_seconds,
     )
     app.state.control = control or ServiceControl()
     app.state.docker = docker or DockerControl()
