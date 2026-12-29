@@ -12,10 +12,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.whisperrig.R
@@ -198,64 +203,107 @@ fun OpenCodeScreen(
                     }
                 }
             }
-            else -> Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (state.error != null) {
-                    ErrorBanner(state.error)
-                }
-                state.actionError?.let {
-                    ErrorBanner(
-                        error = it,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(0.34f)
-                        .verticalScroll(topScroll),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    ProjectSessionCard(
-                        state = state,
-                        onSelectProject = onSelectProject,
-                        onRetrySessions = onRetrySessions,
-                        onSelectCreateAgent = onSelectCreateAgent,
-                        onSelectCreateModel = onSelectCreateModel,
-                        onCreateSession = onCreateSession,
-                        onSelectSession = onSelectSession,
-                    )
-                }
+            else -> {
                 val session = state.currentSession()
-                if (session == null) {
-                    SectionCard(modifier = Modifier.fillMaxWidth().weight(0.66f)) {
-                        Text(
-                            text = stringResource(R.string.opencode_chat_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                val errorBanners: @Composable () -> Unit = {
+                    if (state.error != null) {
+                        ErrorBanner(state.error)
+                    }
+                    state.actionError?.let {
+                        ErrorBanner(
+                            error = it,
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                            },
                         )
                     }
-                } else {
-                    ChatCard(
-                        modifier = Modifier.fillMaxWidth().weight(0.66f),
-                        state = state,
-                        session = session,
-                        onRetryMessages = onRetryMessages,
-                        onSelectAgent = onSelectAgent,
-                        onSelectModel = onSelectModel,
-                        onInputChange = onInputChange,
-                        onAddAttachment = onAddAttachment,
-                        onAttachmentError = onAttachmentError,
-                        onRemoveAttachment = onRemoveAttachment,
-                        onSend = onSend,
-                        onInterrupt = onInterrupt,
-                        onReplyPermission = onReplyPermission,
-                        onToggleSubscription = onToggleSubscription,
-                    )
+                }
+                val chatArea: @Composable (Modifier) -> Unit = { areaModifier ->
+                    if (session == null) {
+                        SectionCard(modifier = areaModifier.fillMaxWidth()) {
+                            Text(
+                                text = stringResource(R.string.opencode_chat_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        ChatCard(
+                            modifier = areaModifier.fillMaxWidth(),
+                            state = state,
+                            session = session,
+                            onRetryMessages = onRetryMessages,
+                            onSelectAgent = onSelectAgent,
+                            onSelectModel = onSelectModel,
+                            onInputChange = onInputChange,
+                            onAddAttachment = onAddAttachment,
+                            onAttachmentError = onAttachmentError,
+                            onRemoveAttachment = onRemoveAttachment,
+                            onSend = onSend,
+                            onInterrupt = onInterrupt,
+                            onReplyPermission = onReplyPermission,
+                            onToggleSubscription = onToggleSubscription,
+                        )
+                    }
+                }
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                ) {
+                    // В ландшафте высота мала: проект и сессии слева, чат во всю высоту справа.
+                    val landscape = maxHeight < 480.dp && maxWidth > maxHeight
+                    if (landscape) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.4f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(topScroll),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                errorBanners()
+                                ProjectSessionCard(
+                                    state = state,
+                                    onSelectProject = onSelectProject,
+                                    onRetrySessions = onRetrySessions,
+                                    onSelectCreateAgent = onSelectCreateAgent,
+                                    onSelectCreateModel = onSelectCreateModel,
+                                    onCreateSession = onCreateSession,
+                                    onSelectSession = onSelectSession,
+                                )
+                            }
+                            chatArea(Modifier.weight(0.6f).fillMaxHeight())
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            errorBanners()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(0.34f)
+                                    .verticalScroll(topScroll),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                ProjectSessionCard(
+                                    state = state,
+                                    onSelectProject = onSelectProject,
+                                    onRetrySessions = onRetrySessions,
+                                    onSelectCreateAgent = onSelectCreateAgent,
+                                    onSelectCreateModel = onSelectCreateModel,
+                                    onCreateSession = onCreateSession,
+                                    onSelectSession = onSelectSession,
+                                )
+                            }
+                            chatArea(Modifier.fillMaxWidth().weight(0.66f))
+                        }
+                    }
                 }
             }
         }
@@ -481,7 +529,7 @@ private fun ChatCard(
     val watchLabel = stringResource(R.string.opencode_watch_switch)
     val visible = visibleOcMessages(state.messages)
     val awaitingAssistant = session.busy && visible.lastOrNull()?.role != "assistant"
-    val chatStatus = ocChatStatus(session.busy, state.streamError, state.messages)
+    val chatStatus = ocChatStatus(session.busy, state.streamError, state.messages, state.replyReady)
     val unknownTool = stringResource(R.string.opencode_permission_unknown_tool)
     val statusLabel = if (state.permissions.isNotEmpty()) {
         stringResource(
@@ -501,14 +549,44 @@ private fun ChatCard(
     }
     // Автопрокрутка держит хвост ленты, пока пользователь сам не отлистал вверх.
     var followTail by remember(session.id) { mutableStateOf(true) }
-    LaunchedEffect(messagesScroll.isScrollInProgress) {
-        if (!messagesScroll.isScrollInProgress) {
-            followTail = messagesScroll.maxValue - messagesScroll.value <= 96
+    var autoScrolling by remember(session.id) { mutableStateOf(false) }
+    LaunchedEffect(session.id) {
+        var previousValue = messagesScroll.value
+        snapshotFlow { messagesScroll.value to messagesScroll.maxValue }.collect { (value, max) ->
+            if (!autoScrolling) {
+                // Прокрутка вверх — ручная: рост maxValue значение не уменьшает, поэтому не выключает хвост.
+                if (value < previousValue - 1) {
+                    followTail = max - value <= 96
+                } else if (max - value <= 96) {
+                    followTail = true
+                }
+            }
+            previousValue = value
         }
     }
-    LaunchedEffect(session.id, visible.size, state.permissions.size, visible.lastOrNull()?.text, session.busy) {
+    LaunchedEffect(
+        session.id,
+        visible.size,
+        state.permissions.size,
+        visible.lastOrNull()?.text,
+        session.busy,
+        messagesScroll.maxValue,
+    ) {
         if (followTail && messagesScroll.maxValue > 0) {
-            messagesScroll.scrollTo(messagesScroll.maxValue)
+            autoScrolling = true
+            try {
+                // Ждём раскладку нового содержимого, иначе scrollTo уходит к старому maxValue.
+                withFrameNanos { }
+                messagesScroll.scrollTo(messagesScroll.maxValue)
+            } finally {
+                autoScrolling = false
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withContext(Dispatchers.IO) { cleanupOcCameraCache(context) }
+            delay(5 * 60 * 1000L)
         }
     }
 
@@ -558,17 +636,31 @@ private fun ChatCard(
         shape = MaterialTheme.shapes.medium,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Box(modifier = Modifier.padding(16.dp).fillMaxSize()) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            // В ландшафте карточка низкая: сжимаем отступы и даём композеру прокрутку, чтобы кнопки не обрезались.
+            val compact = maxHeight < 420.dp
+            val cardPadding = if (compact) 10.dp else 16.dp
+            val gap = if (compact) 6.dp else 10.dp
+            val composerScroll = rememberScrollState()
+            val composerModifier = if (compact) {
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = (maxHeight - 72.dp).coerceAtLeast(140.dp))
+                    .verticalScroll(composerScroll)
+            } else {
+                Modifier.fillMaxWidth()
+            }
+            Box(modifier = Modifier.padding(cardPadding).fillMaxSize()) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                ) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(messagesScroll),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(gap),
                 ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -687,6 +779,10 @@ private fun ChatCard(
             }
                 }
 
+            Column(
+                modifier = composerModifier,
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
             if (session.busy || state.interrupting) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -742,8 +838,8 @@ private fun ChatCard(
                 label = { Text(stringResource(R.string.opencode_input_label)) },
                 placeholder = { Text(stringResource(R.string.opencode_input_hint)) },
                 modifier = Modifier.fillMaxWidth(),
-                minLines = 2,
-                maxLines = 5,
+                minLines = if (compact) 1 else 2,
+                maxLines = if (compact) 3 else 5,
             )
             state.attachments.forEach { attachment ->
                 Row(
@@ -852,6 +948,8 @@ private fun ChatCard(
                         ),
                     )
                 }
+            }
+            }
             }
             }
         }

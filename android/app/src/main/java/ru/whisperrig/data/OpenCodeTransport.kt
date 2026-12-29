@@ -12,6 +12,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -41,11 +42,13 @@ internal class SseLineReader(private val channel: ByteReadChannel, private val m
     private var eof = false
 
     suspend fun nextLine(): String? {
-        val line = StringBuilder()
-        var size = 0
+        // Копим байты: UTF-8-символ может разорваться между чтениями и декодируется только строка целиком.
+        val line = ByteArrayOutputStream()
         while (true) {
             if (offset >= available) {
-                if (eof) return if (line.isEmpty()) null else line.toString()
+                if (eof) {
+                    return if (line.size() == 0) null else line.toByteArray().toString(Charsets.UTF_8)
+                }
                 val read = channel.readAvailable(buffer, 0, buffer.size)
                 if (read == -1) {
                     eof = true
@@ -56,10 +59,10 @@ internal class SseLineReader(private val channel: ByteReadChannel, private val m
                 available = read
             }
             val byte = buffer[offset++].toInt() and 0xFF
-            if (byte == '\n'.code) return line.toString()
+            if (byte == '\n'.code) return line.toByteArray().toString(Charsets.UTF_8)
             if (byte != '\r'.code) {
-                if (++size > maxLineBytes) throw IOException("SSE line too long")
-                line.append(byte.toChar())
+                if (line.size() + 1 > maxLineBytes) throw IOException("SSE line too long")
+                line.write(byte)
             }
         }
     }

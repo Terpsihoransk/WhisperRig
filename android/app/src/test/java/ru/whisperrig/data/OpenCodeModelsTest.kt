@@ -262,8 +262,17 @@ class OpenCodeModelsTest {
             ocChatStatus(busy = false, streamError = null, messages = listOf(user)),
         )
         assertEquals(
-            OcChatStatus.Done,
+            OcChatStatus.Idle,
             ocChatStatus(busy = false, streamError = null, messages = listOf(user, assistant)),
+        )
+        assertEquals(
+            OcChatStatus.Done,
+            ocChatStatus(
+                busy = false,
+                streamError = null,
+                messages = listOf(user, assistant),
+                replyReady = true,
+            ),
         )
         assertEquals(
             OcChatStatus.Interrupted,
@@ -293,6 +302,7 @@ class OpenCodeModelsTest {
                 busy = false,
                 streamError = null,
                 messages = listOf(assistant, OcMessageDto(role = "idle", outcome = "succeeded")),
+                replyReady = true,
             ),
         )
     }

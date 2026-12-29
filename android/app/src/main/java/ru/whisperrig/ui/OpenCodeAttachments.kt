@@ -10,8 +10,13 @@ import ru.whisperrig.data.OcAttachmentDraft
 import ru.whisperrig.data.OcAttachmentError
 import ru.whisperrig.data.ocMimeFor
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
+
+private const val CAMERA_CACHE_DIR = "opencode"
+private const val CAMERA_CACHE_PREFIX = "photo-"
+private const val CAMERA_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000L
 
 sealed interface OcAttachmentReadResult {
     data class Success(val draft: OcAttachmentDraft) : OcAttachmentReadResult
@@ -55,6 +60,26 @@ fun readOcAttachment(
                     ),
                 )
             }
+        }
+    }
+}
+
+/** Убирает старые снимки `photo-*.jpg` из `cache/opencode`, оставшиеся после гибели процесса. */
+fun cleanupOcCameraCache(
+    context: Context,
+    nowMillis: Long = System.currentTimeMillis(),
+    maxAgeMillis: Long = CAMERA_CACHE_MAX_AGE_MS,
+) {
+    cleanupOcCameraDir(File(context.cacheDir, CAMERA_CACHE_DIR), nowMillis, maxAgeMillis)
+}
+
+internal fun cleanupOcCameraDir(dir: File, nowMillis: Long, maxAgeMillis: Long) {
+    val files = dir.listFiles() ?: return
+    files.forEach { file ->
+        if (!file.isFile) return@forEach
+        if (!file.name.startsWith(CAMERA_CACHE_PREFIX) || !file.name.endsWith(".jpg")) return@forEach
+        if (nowMillis - file.lastModified() > maxAgeMillis) {
+            file.delete()
         }
     }
 }
