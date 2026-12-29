@@ -10,6 +10,7 @@ import {
   formatTime,
   formatUptime,
   serviceStateText,
+  serviceStopReason,
   usageAccounts,
 } from './dashboard'
 import type { DashboardData, OpenCodeGoAccount, UsageMeter } from './dashboard'
@@ -626,6 +627,7 @@ export function ServerPage({
   }
 
   const serviceStates = new Map(dashboard?.services.items.map((item) => [item.unit, item]) ?? [])
+  const activeJobs = dashboard?.sections.dispatcher.active_jobs ?? []
   const serviceRows: Array<{
     unit: string
     label: string
@@ -857,6 +859,7 @@ export function ServerPage({
               {serviceRows.map((row) => {
                 const status = serviceStates.get(row.unit)
                 const badge = serviceBadge(status)
+                const waitReason = serviceStopReason(row.unit, status, activeJobs)
                 const checked = status?.state === 'active'
                 return (
                   <li className="svc-row" key={row.unit}>
@@ -866,6 +869,7 @@ export function ServerPage({
                         <span className="svc-desc">
                           {row.label}
                           {status?.error ? ` · ${status.error}` : ''}
+                          {waitReason ? ` · ${waitReason}` : ''}
                         </span>
                       </span>
                     </span>

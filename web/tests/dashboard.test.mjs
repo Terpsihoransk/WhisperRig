@@ -23,6 +23,7 @@ import {
   shiftState,
   serverTileStatus,
   serviceStateText,
+  serviceStopReason,
   slotCaption,
   usageAccounts,
 } from '../src/dashboard.ts'
@@ -357,6 +358,35 @@ test('серверная сущность содержит uptime, CPU, памя
   assert.match(server.meta, /память 8,6 ГиБ из 15,5 ГиБ/)
   assert.match(server.meta, /диск 19,2%/)
   assert.match(server.meta, /CPU 63 °C, GPU 41 °C, NVMe 38 °C/)
+})
+
+test('остановка диспетчера объясняет, какой job она ждёт', () => {
+  assert.equal(serviceStopReason('youtrack-dispatcher', { state: 'active' }, []), null)
+  assert.equal(
+    serviceStopReason('youtrack-dispatcher', { state: 'deactivating', remaining_processes: 2 }, []),
+    null,
+  )
+  assert.equal(
+    serviceStopReason('youtrack-dispatcher', { state: 'deactivating' }, [
+      { issue: 'WR-59', role: 'docs', agent: 'kate-docs' },
+    ]),
+    'плавная остановка: ждёт завершения WR-59 · docs · (kate-docs)',
+  )
+  assert.equal(
+    serviceStopReason('youtrack-dispatcher', { state: 'deactivating' }, [
+      { issue: 'WR-59', role: 'docs', agent: 'kate-docs' },
+      { issue: 'WR-66', role: 'tester', agent: 'kate-tester' },
+    ]),
+    'плавная остановка: ждёт завершения WR-59 · docs · (kate-docs) и ещё 1',
+  )
+  assert.equal(
+    serviceStopReason('youtrack-dispatcher', { state: 'deactivating' }, []),
+    'плавная остановка: ждёт завершения активных задач',
+  )
+  assert.equal(
+    serviceStopReason('jarvis-voice', { state: 'deactivating' }, []),
+    'дожидается завершения процессов службы',
+  )
 })
 
 test('время и снимок форматируются в UTC+7', () => {

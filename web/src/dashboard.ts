@@ -597,6 +597,34 @@ export function jobTimeValue(job: DispatcherJob | null, key: string): number | n
   return typeof value === 'number' ? value : null
 }
 
+// Причина ожидания для службы в состоянии deactivating: для диспетчера показываем
+// активный job (плавная остановка ждёт его завершения), для остальных — общую подпись.
+export function serviceStopReason(
+  unit: string,
+  status: { state?: string | null; remaining_processes?: number | null } | undefined,
+  activeJobs: readonly DispatcherJob[],
+): string | null {
+  if (!status || status.state !== 'deactivating') {
+    return null
+  }
+  if (status.remaining_processes && status.remaining_processes > 0) {
+    return null
+  }
+  if (unit !== 'youtrack-dispatcher') {
+    return 'дожидается завершения процессов службы'
+  }
+  if (activeJobs.length === 0) {
+    return 'плавная остановка: ждёт завершения активных задач'
+  }
+  const first = activeJobs[0]
+  const issue = jobText(first, 'issue')
+  const role = jobText(first, 'role')
+  const agent = jobText(first, 'agent')
+  const parts = [issue, role, agent ? `(${agent})` : null].filter(Boolean)
+  const more = activeJobs.length > 1 ? ` и ещё ${activeJobs.length - 1}` : ''
+  return `плавная остановка: ждёт завершения ${parts.length > 0 ? parts.join(' · ') : 'активной задачи'}${more}`
+}
+
 function joinRu(items: string[]): string {
   if (items.length <= 1) {
     return items[0] ?? ''
