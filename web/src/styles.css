@@ -2409,3 +2409,37 @@ button.small-button.btn {
     flex: 1 1 100%;
   }
 }
+
+/* Кнопка-ссылка, общая для «Следов мышления», дашборда и диспетчера (WR-99). */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--accent-hover);
+}
+
+.link-button:active {
+  color: var(--accent-hover);
+  text-decoration-thickness: 2px;
+}
+
+.link-button:disabled {
+  color: var(--ink-3);
+  text-decoration: none;
+  cursor: not-allowed;
+}
+
+.link-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: var(--r-xs);
+}
+
