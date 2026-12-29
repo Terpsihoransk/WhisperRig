@@ -42,6 +42,19 @@ login_lockout_seconds = 900
 # service_file = "/home/user/.config/opencode-stepan/service.json"
 # port = 49375
 
+# Аккаунты OpenCode Go для статистики лимитов (5 часов / неделя / месяц).
+# Если список не задан, читается только ~/.local/share/opencode/auth.json.
+# auth_file — auth.json OpenCode или JSON из `opencode auth export`;
+# файлы с ключами держите с правами 600 и не коммитьте в git.
+# [[opencode.usage_accounts]]
+# id = "server-account"
+# label = "server-account"
+# auth_file = "/home/user/.local/share/opencode/auth.json"
+# [[opencode.usage_accounts]]
+# id = "laptop-account"
+# label = "laptop-account"
+# auth_file = "/home/user/.config/whisperrig/opencode-go-gigabit.json"
+
 # Тестовый ПК: SSH-алиас (из ~/.ssh/config) и таймаут снимка в секундах.
 # [pc]
 # ssh_host = "pc"

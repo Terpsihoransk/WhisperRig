@@ -60,6 +60,8 @@
     <string name="status_error">Ошибка</string>
     <string name="status_unknown">Нет данных</string>
     <string name="dashboard_backups_title">Бэкапы БД</string>
+    <string name="dashboard_usage_title">Лимиты OpenCode Go</string>
+    <string name="dashboard_usage_reset">Сброс через %1$s</string>
     <string name="dashboard_problems_title">Проблемы</string>
     <string name="dashboard_problems_empty_title">Проблем нет</string>
     <string name="dashboard_problems_empty_text">Службы, контейнеры, бэкап и подписка без замечаний.</string>

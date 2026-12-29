@@ -47,9 +47,16 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   Prometheus, Grafana, PostgreSQL, YouTrack, Docker-контейнеры), Docker-контейнеры, бэкапы
   PostgreSQL, YouTrack, WhisperRig и Magic Context (`backups.postgresql`, `.youtrack`,
   `.whisperrig`, `.magic_context`; поле
-  `backup` — совместимый алиас PostgreSQL) и лимит подписки OpenCode Go (только чтение),
+  `backup` — совместимый алиас PostgreSQL) и лимиты подписки OpenCode Go (только чтение),
   плитки разделов и список проблем
-  (включая упавший последний job диспетчера). Недоступный источник отдаёт `error` и `null`
+  (включая упавший последний job диспетчера). Блок `opencode_go` содержит совместимые поля
+  первого аккаунта (`error`, `plan`, `meters`, `note`, `checked_at`) и список `accounts`:
+  у каждого аккаунта `id`, `label`, `error`, `plan`, `note`, `checked_at` и `meters` по
+  окнам `fiveHour`/`week`/`month` с `label`, `used_percent`, `remaining_percent`,
+  `exhausted`, `used_usd`, `limit_usd`, `resets_at`, `starts_at`. Аккаунты задаются в
+  `[[opencode.usage_accounts]]` (`id`, `label`, `auth_file` — auth.json OpenCode или JSON
+  из `opencode auth export`); без списка читается только `~/.local/share/opencode/auth.json`.
+  Проблемы и уведомления формируются по каждому аккаунту и окну отдельно. Недоступный источник отдаёт `error` и `null`
   вместо выдуманных значений. У элементов `services.items` (и `sections.opencode.instances`)
   при `state: "deactivating"` есть `remaining_processes`: число оставшихся в cgroup процессов,
   если `MainPID` уже завершён; в этом случае UI показывает «основной процесс остановлен,

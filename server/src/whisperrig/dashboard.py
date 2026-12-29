@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .inspector import SystemInspector, now_iso
+from .inspector import SystemInspector, now_iso, usage_accounts
 
 SERVICE_STATES_RU = {
     "active": "активен",
@@ -390,18 +390,25 @@ class DashboardService:
             elif backup.get("status") == "error":
                 add("backup", "error", f"Бэкап {label}: последний дамп {backup.get('detail')} (устарел)")
 
-        if usage.get("error"):
-            add("opencode_go", "warning", f"Подписка OpenCode Go: {usage['error']}")
-        for meter in usage.get("meters", []):
-            label = meter["label"]
-            if meter["exhausted"]:
-                add("opencode_go", "error", f"Лимит подписки OpenCode Go ({label}) исчерпан")
-            elif meter["used_percent"] >= 90:
-                add(
-                    "opencode_go",
-                    "warning",
-                    f"Лимит подписки OpenCode Go ({label}): использовано {meter['used_percent']}%",
-                )
+        accounts = usage_accounts(usage)
+        multi_accounts = len(accounts) > 1
+        for account in accounts:
+            account_label = str(account.get("label") or account.get("id") or "")
+            if account.get("error"):
+                suffix = f" ({account_label})" if multi_accounts and account_label else ""
+                add("opencode_go", "warning", f"Подписка OpenCode Go{suffix}: {account['error']}")
+            for meter in account.get("meters", []):
+                label = str(meter.get("label") or meter.get("key") or "")
+                if multi_accounts and account_label:
+                    label = f"{account_label}, {label}" if label else account_label
+                if meter.get("exhausted"):
+                    add("opencode_go", "error", f"Лимит подписки OpenCode Go ({label}) исчерпан")
+                elif int(meter.get("used_percent") or 0) >= 90:
+                    add(
+                        "opencode_go",
+                        "warning",
+                        f"Лимит подписки OpenCode Go ({label}): использовано {meter['used_percent']}%",
+                    )
 
         if dispatcher_state.get("error"):
             add("dispatcher", "error", f"Диспетчер: {dispatcher_state['error']}")

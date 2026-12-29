@@ -6,11 +6,13 @@ import {
   formatBytes,
   formatNumber,
   formatPercent,
+  formatResetIn,
   formatTime,
   formatUptime,
   serviceStateText,
+  usageAccounts,
 } from './dashboard'
-import type { DashboardData } from './dashboard'
+import type { DashboardData, OpenCodeGoAccount, UsageMeter } from './dashboard'
 import type {
   ActionResult,
   AuditItem,
@@ -175,6 +177,39 @@ function statusWord(tone: GaugeTone): string {
     default:
       return 'Нет данных'
   }
+}
+
+function usageAccountBadge(account: OpenCodeGoAccount): { tone: GaugeTone; label: string } {
+  if (account.error) {
+    return { tone: 'error', label: 'Ошибка' }
+  }
+  if (account.meters.some((meter) => meter.exhausted)) {
+    return { tone: 'error', label: 'Исчерпан' }
+  }
+  if (account.meters.length === 0) {
+    return { tone: 'off', label: 'Нет данных' }
+  }
+  if (account.meters.some((meter) => meter.used_percent >= 90)) {
+    return { tone: 'warn', label: 'Внимание' }
+  }
+  return { tone: 'ok', label: 'Норма' }
+}
+
+function usageMeterTone(meter: UsageMeter): GaugeTone {
+  if (meter.exhausted || meter.used_percent >= 100) {
+    return 'error'
+  }
+  if (meter.used_percent >= 90) {
+    return 'warn'
+  }
+  return 'ok'
+}
+
+function usageAmountText(meter: UsageMeter): string {
+  if (typeof meter.used_usd !== 'number' || typeof meter.limit_usd !== 'number') {
+    return ''
+  }
+  return `$${meter.used_usd.toFixed(2)} из $${meter.limit_usd.toFixed(2)}`
 }
 
 function metricTone(value: number | null, warn: number, error: number): GaugeTone {
@@ -859,41 +894,69 @@ export function ServerPage({
                     </li>
                   )
                 })}
-                <li className="data-row">
-                  <span className="data-row__main">
-                    <span>Подписка OpenCode Go</span>
-                    <span
-                      className={`badge badge--${
-                        dashboard.opencode_go.error
-                          ? 'error'
-                          : dashboard.opencode_go.meters.some((meter) => meter.exhausted)
-                            ? 'error'
-                            : dashboard.opencode_go.meters.some(
-                                  (meter) => meter.used_percent >= 90,
-                                )
-                              ? 'warn'
-                              : dashboard.opencode_go.meters.length === 0
-                                ? 'off'
-                                : 'ok'
-                      }`}
-                    >
-                      {dashboard.opencode_go.error
-                        ? 'Ошибка'
-                        : dashboard.opencode_go.meters.some((meter) => meter.exhausted)
-                          ? 'Исчерпан'
-                          : dashboard.opencode_go.meters.length === 0
-                            ? 'Нет данных'
-                            : 'Норма'}
-                    </span>
-                  </span>
-                  <span className="data-row__end">
-                    {dashboard.opencode_go.error
-                      ? dashboard.opencode_go.error
-                      : dashboard.opencode_go.meters.length > 0
-                        ? `${Math.max(...dashboard.opencode_go.meters.map((meter) => meter.used_percent))}%`
-                        : (dashboard.opencode_go.note ?? '—')}
-                  </span>
-                </li>
+                {usageAccounts(dashboard.opencode_go).map((account, index) => {
+                  const badge = usageAccountBadge(account)
+                  const name = account.label || account.plan || 'OpenCode Go'
+                  return (
+                    <li className="data-row data-row--usage" key={account.id ?? `${name}-${index}`}>
+                      <div className="usage-account">
+                        <div className="usage-account__head">
+                          <span className="data-row__main">
+                            <span>{name}</span>
+                            {account.plan && account.plan !== name && (
+                              <span className="data-row__meta">{account.plan}</span>
+                            )}
+                          </span>
+                          <span className={`badge badge--${badge.tone}`}>{badge.label}</span>
+                        </div>
+                        {account.error ? (
+                          <p className="tile-error" role="alert">
+                            {account.error}
+                          </p>
+                        ) : account.meters.length > 0 ? (
+                          <div className="usage-meters">
+                            {account.meters.map((meter) => {
+                              const tone = usageMeterTone(meter)
+                              const amount = usageAmountText(meter)
+                              return (
+                                <div className="usage-meter" key={meter.key}>
+                                  <div className="usage-meter__head">
+                                    <span>{meter.label}</span>
+                                    <span className="usage-meter__value">
+                                      {meter.used_percent}%{amount ? ` · ${amount}` : ''}
+                                    </span>
+                                  </div>
+                                  <div
+                                    className="usage-meter__track"
+                                    role="progressbar"
+                                    aria-label={`${name}: ${meter.label}`}
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    aria-valuenow={meter.used_percent}
+                                  >
+                                    <span
+                                      className={`usage-meter__fill usage-meter__fill--${tone}`}
+                                      style={{
+                                        width: `${Math.min(100, Math.max(0, meter.used_percent))}%`,
+                                      }}
+                                    />
+                                  </div>
+                                  {meter.resets_at && (
+                                    <span className="usage-meter__reset">
+                                      Сброс через {formatResetIn(meter.resets_at)}
+                                    </span>
+                                  )}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        ) : (
+                          <span className="muted">{account.note ?? '—'}</span>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
               </ul>
             ) : (
               <p className="muted">Нет данных снимка.</p>

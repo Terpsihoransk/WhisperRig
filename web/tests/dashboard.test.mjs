@@ -8,6 +8,7 @@ import {
   dashboardAttention,
   entitySummaries,
   formatOutcome,
+  formatResetIn,
   formatSnapshotTime,
   formatTime,
   latestNotifications,
@@ -17,8 +18,10 @@ import {
   problemTileStatus,
   roleContext,
   shiftState,
+  serverTileStatus,
   serviceStateText,
   slotCaption,
+  usageAccounts,
 } from '../src/dashboard.ts'
 
 function makeData(overrides = {}) {
@@ -391,4 +394,63 @@ test('остановка службы с оставшимися процесса
   )
   assert.equal(serviceStateText('deactivating', 0), 'останавливается')
   assert.equal(serviceStateText('active', 3), 'активен')
+})
+
+test('несколько аккаунтов OpenCode Go и формат сброса', () => {
+  const data = makeData()
+  data.opencode_go = {
+    error: null,
+    plan: 'OpenCode Go Teams',
+    meters: [
+      { key: 'fiveHour', label: 'За пять часов', used_percent: 10, remaining_percent: 90, exhausted: false },
+    ],
+    note: null,
+    checked_at: '2026-12-29T10:00:00+00:00',
+    accounts: [
+      {
+        id: 'server-account',
+        label: 'server-account',
+        error: null,
+        plan: 'OpenCode Go Teams',
+        meters: [
+          { key: 'fiveHour', label: 'За пять часов', used_percent: 10, remaining_percent: 90, exhausted: false },
+          { key: 'week', label: 'За неделю', used_percent: 20, remaining_percent: 80, exhausted: false },
+          { key: 'month', label: 'За месяц', used_percent: 30, remaining_percent: 70, exhausted: false },
+        ],
+        note: null,
+        checked_at: '2026-12-29T10:00:00+00:00',
+      },
+      {
+        id: 'laptop-account',
+        label: 'laptop-account',
+        error: null,
+        plan: 'OpenCode Go Plus',
+        meters: [
+          { key: 'month', label: 'За месяц', used_percent: 100, remaining_percent: 0, exhausted: true },
+        ],
+        note: null,
+        checked_at: '2026-12-29T10:00:00+00:00',
+      },
+    ],
+  }
+  assert.deepEqual(
+    usageAccounts(data.opencode_go).map((account) => account.label),
+    ['server-account', 'laptop-account'],
+  )
+  assert.equal(serverTileStatus(data), 'error')
+  data.opencode_go.accounts[1].meters[0] = {
+    key: 'month',
+    label: 'За месяц',
+    used_percent: 40,
+    remaining_percent: 60,
+    exhausted: false,
+  }
+  data.opencode_go.accounts[1].error = 'HTTP 401'
+  assert.equal(serverTileStatus(data), 'warning')
+  const legacy = makeData().opencode_go
+  assert.equal(usageAccounts(legacy).length, 1)
+  assert.equal(formatResetIn('2026-12-29T10:30:00Z', Date.parse('2026-12-29T10:00:00Z')), '30 мин')
+  assert.equal(formatResetIn('2026-12-29T12:15:00Z', Date.parse('2026-12-29T10:00:00Z')), '2 ч 15 мин')
+  assert.equal(formatResetIn('2027-01-04T00:00:00Z', Date.parse('2026-12-29T10:00:00Z')), '5 дн 14 ч')
+  assert.equal(formatResetIn('2026-12-29T09:00:00Z', Date.parse('2026-12-29T10:00:00Z')), 'скоро')
 })

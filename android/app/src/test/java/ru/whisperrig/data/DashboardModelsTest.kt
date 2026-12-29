@@ -171,6 +171,65 @@ class DashboardModelsTest {
     }
 
     @Test
+    fun `parses OpenCode Go accounts and meter fields`() {
+        val payload = """
+            {
+              "generated_at": "2026-12-29T10:00:00+00:00",
+              "opencode_go": {
+                "error": null,
+                "plan": "OpenCode Go Teams",
+                "meters": [],
+                "note": null,
+                "checked_at": "2026-12-29T10:00:00+00:00",
+                "accounts": [
+                  {
+                    "id": "server-account",
+                    "label": "server-account",
+                    "error": null,
+                    "plan": "OpenCode Go Teams",
+                    "meters": [
+                      {
+                        "key": "month",
+                        "label": "За месяц",
+                        "used_percent": 41.0,
+                        "remaining_percent": 59.0,
+                        "exhausted": false,
+                        "used_usd": 4.92,
+                        "limit_usd": 12.0,
+                        "resets_at": "2027-01-29T03:41:48.000Z"
+                      }
+                    ],
+                    "note": null,
+                    "checked_at": "2026-12-29T10:00:00+00:00"
+                  },
+                  {
+                    "id": "laptop-account",
+                    "label": "laptop-account",
+                    "error": null,
+                    "plan": "OpenCode Go Plus",
+                    "meters": [],
+                    "note": null,
+                    "checked_at": "2026-12-29T10:00:00+00:00"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val data = WhisperRigJson.decodeFromString(DashboardData.serializer(), payload)
+        val accounts = data.opencodeGo!!.accountsForDisplay()
+        assertEquals(2, accounts.size)
+        assertEquals("server-account", accounts[0].label)
+        assertEquals("laptop-account", accounts[1].label)
+        val meter = accounts[0].meters.single()
+        assertEquals(4.92, meter.usedUsd!!, 0.001)
+        assertEquals(12.0, meter.limitUsd!!, 0.001)
+        assertEquals("2027-01-29T03:41:48.000Z", meter.resetsAt)
+        val legacy = OpenCodeGoDto(plan = "OpenCode Go Plus")
+        assertEquals(1, legacy.accountsForDisplay().size)
+        assertEquals("OpenCode Go Plus", legacy.accountsForDisplay().single().plan)
+    }
+
+    @Test
     fun `tolerates missing optional sections`() {
         val data = WhisperRigJson.decodeFromString(
             DashboardData.serializer(),

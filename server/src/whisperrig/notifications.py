@@ -15,6 +15,7 @@ from typing import Any
 
 from .control import ALLOWED_UNITS
 from .db import Database
+from .inspector import usage_accounts
 
 logger = logging.getLogger(__name__)
 
@@ -657,13 +658,20 @@ class NotificationService:
                 backup = {"ok": True, "detail": "все бэкапы свежие"}
         usage: dict[str, Any] = {}
         raw_usage = snapshot.get("opencode_go")
-        if isinstance(raw_usage, dict) and isinstance(raw_usage.get("meters"), list):
-            for meter in raw_usage["meters"]:
+        accounts = usage_accounts(raw_usage) if isinstance(raw_usage, dict) else []
+        multiple_accounts = len(accounts) > 1
+        for index, account in enumerate(accounts):
+            account_label = account.get("label") or account.get("id")
+            account_id = account.get("id") or account_label or index + 1
+            meters = account.get("meters")
+            if not isinstance(meters, list):
+                continue
+            for meter in meters:
                 if not isinstance(meter, dict):
                     continue
-                key = meter.get("key") or meter.get("label")
+                meter_key = meter.get("key") or meter.get("label")
                 used = meter.get("used_percent")
-                if not key or isinstance(used, bool) or not isinstance(used, (int, float)):
+                if not meter_key or isinstance(used, bool) or not isinstance(used, (int, float)):
                     continue
                 if meter.get("exhausted") or used >= 100:
                     level = 2
@@ -671,11 +679,15 @@ class NotificationService:
                     level = 1
                 else:
                     level = 0
-                usage[str(key)] = {
+                key = f"{account_id}:{meter_key}" if multiple_accounts else str(meter_key)
+                item: dict[str, Any] = {
                     "level": level,
-                    "label": str(meter.get("label") or key),
+                    "label": str(meter.get("label") or meter_key),
                     "used_percent": used,
                 }
+                if multiple_accounts and account_label:
+                    item["account"] = str(account_label)
+                usage[str(key)] = item
         jarvis: dict[str, Any] | None = None
         jarvis_section = sections.get("jarvis") if isinstance(sections, dict) else None
         if isinstance(jarvis_section, dict):
@@ -1018,40 +1030,67 @@ class NotificationService:
                     old["level"] = cur["level"]
                     old["label"] = cur["label"]
                     old["used_percent"] = cur["used_percent"]
+                    account = cur.get("account")
+                    if isinstance(account, str) and account:
+                        old["account"] = account
                     exhausted = cur["level"] >= 2
-                    add_spec(
-                        category="subscription",
-                        title=(
+                    if isinstance(account, str) and account:
+                        title = (
+                            f"Лимит подписки OpenCode Go ({account}) исчерпан"
+                            if exhausted
+                            else f"Порог лимита подписки OpenCode Go ({account})"
+                        )
+                    else:
+                        title = (
                             "Лимит подписки OpenCode Go исчерпан"
                             if exhausted
                             else "Порог лимита подписки OpenCode Go"
-                        ),
+                        )
+                    alert_data: dict[str, Any] = {
+                        "section": "server",
+                        "meter": key,
+                        "used_percent": cur["used_percent"],
+                    }
+                    if isinstance(account, str) and account:
+                        alert_data["account"] = account
+                    add_spec(
+                        category="subscription",
+                        title=title,
                         body=f"{cur['label']}: использовано {cur['used_percent']}%",
                         dedup_key=self._transition_key(f"subscription:{key}:{cur['level']}"),
                         kind="alert",
-                        data={
-                            "section": "server",
-                            "meter": key,
-                            "used_percent": cur["used_percent"],
-                        },
+                        data=alert_data,
                     )
                 elif cur["level"] < old["level"]:
                     previous = old["level"]
                     old["level"] = cur["level"]
                     old["label"] = cur["label"]
                     old["used_percent"] = cur["used_percent"]
+                    account = cur.get("account")
+                    if isinstance(account, str) and account:
+                        old["account"] = account
                     if previous > 0 and cur["level"] == 0:
+                        title = (
+                            f"Лимит подписки OpenCode Go снизился ({account})"
+                            if isinstance(account, str) and account
+                            else "Лимит подписки OpenCode Go снизился"
+                        )
+                        recovery_data: dict[str, Any] = {"section": "server", "meter": key}
+                        if isinstance(account, str) and account:
+                            recovery_data["account"] = account
                         add_spec(
                             category="subscription",
-                            title="Лимит подписки OpenCode Go снизился",
+                            title=title,
                             body=f"{cur['label']}: использовано {cur['used_percent']}%",
                             dedup_key=self._transition_key(f"subscription:{key}:recovery"),
                             kind="recovery",
-                            data={"section": "server", "meter": key},
+                            data=recovery_data,
                         )
                 else:
                     old["label"] = cur["label"]
                     old["used_percent"] = cur["used_percent"]
+                    if cur.get("account"):
+                        old["account"] = cur["account"]
 
             if current["jarvis"] is not None:
                 if state["jarvis"] is None:

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from conftest import FAST_HASHER
 from whisperrig import app as app_module
 from whisperrig.app import create_app
-from whisperrig.config import OpenCodeInstance, settings_from_path
+from whisperrig.config import OpenCodeInstance, OpenCodeUsageAccount, settings_from_path
 from whisperrig.opencode import RELAY_EVENT_TYPES, OpenCodeError
 
 
@@ -811,3 +811,37 @@ def test_invalid_opencode_config_rejected(tmp_path: Path):
     config_path.chmod(0o600)
     with pytest.raises(ValueError):
         settings_from_path(config_path)
+
+
+def test_config_reads_opencode_usage_accounts(tmp_path: Path):
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        "[[opencode.usage_accounts]]\n"
+        'id = "server-account"\n'
+        'label = "server-account"\n'
+        'auth_file = "/tmp/server-auth.json"\n'
+        "[[opencode.usage_accounts]]\n"
+        'id = "laptop-account"\n'
+        'label = "laptop-account"\n'
+        'auth_file = "/tmp/gigabit-auth.json"\n',
+        encoding="utf-8",
+    )
+    config_path.chmod(0o600)
+    settings = settings_from_path(config_path)
+    assert settings.opencode_usage_accounts == (
+        OpenCodeUsageAccount("server-account", "server-account", Path("/tmp/server-auth.json")),
+        OpenCodeUsageAccount("laptop-account", "laptop-account", Path("/tmp/gigabit-auth.json")),
+    )
+    assert settings_from_path(tmp_path / "missing.toml").opencode_usage_accounts == ()
+
+    for broken in (
+        '[opencode]\nusage_accounts = "bad"\n',
+        '[[opencode.usage_accounts]]\nid = "a"\n',
+        '[[opencode.usage_accounts]]\nid = "a"\nauth_file = "/tmp/a"\n'
+        '[[opencode.usage_accounts]]\nid = "a"\nauth_file = "/tmp/b"\n',
+        '[[opencode.usage_accounts]]\nid = "a"\nlabel = " "\nauth_file = "/tmp/a"\n',
+    ):
+        config_path.write_text(broken, encoding="utf-8")
+        config_path.chmod(0o600)
+        with pytest.raises(ValueError):
+            settings_from_path(config_path)

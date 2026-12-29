@@ -25,6 +25,13 @@ class OpenCodeInstance:
     port: int
 
 
+@dataclass(frozen=True)
+class OpenCodeUsageAccount:
+    id: str
+    label: str
+    auth_file: Path
+
+
 DEFAULT_OPENCODE_INSTANCES = {
     "kate": OpenCodeInstance(Path("~/.config/opencode/service.json"), 49374),
     "stepan": OpenCodeInstance(Path("~/.config/opencode-stepan/service.json"), 49375),
@@ -65,6 +72,7 @@ class Settings:
             for name, cfg in DEFAULT_OPENCODE_INSTANCES.items()
         }
     )
+    opencode_usage_accounts: tuple[OpenCodeUsageAccount, ...] = ()
 
 
 def _as_int(value: object, name: str, minimum: int, maximum: int | None = None) -> int:
@@ -147,6 +155,34 @@ def settings_from_path(path: Path | None = None) -> Settings:
             else:
                 port = _as_int(value.get("port"), f"opencode.instances.{name}.port", 1, 65535)
             opencode_instances[key] = OpenCodeInstance(service_file, port)
+
+    opencode_usage_accounts: list[OpenCodeUsageAccount] = []
+    usage_accounts_raw = opencode_raw.get("usage_accounts")
+    if usage_accounts_raw is not None:
+        if not isinstance(usage_accounts_raw, list):
+            raise ValueError("Секция opencode.usage_accounts должна быть массивом таблиц")
+        seen_accounts: set[str] = set()
+        for index, value in enumerate(usage_accounts_raw):
+            if not isinstance(value, dict):
+                raise ValueError(f"Элемент opencode.usage_accounts[{index}] должен быть таблицей")
+            raw_id = value.get("id")
+            if not isinstance(raw_id, str) or not raw_id.strip():
+                raise ValueError(f"Параметр opencode.usage_accounts[{index}].id должен быть непустой строкой")
+            account_id = raw_id.strip()
+            if account_id in seen_accounts:
+                raise ValueError(f"Повторяющийся id в opencode.usage_accounts: {account_id}")
+            seen_accounts.add(account_id)
+            raw_label = value.get("label", account_id)
+            if not isinstance(raw_label, str) or not raw_label.strip():
+                raise ValueError(
+                    f"Параметр opencode.usage_accounts[{index}].label должен быть непустой строкой"
+                )
+            if value.get("auth_file") is None:
+                raise ValueError(f"Параметр opencode.usage_accounts[{index}].auth_file обязателен")
+            auth_file = _path(value.get("auth_file"), Path(), f"opencode.usage_accounts[{index}].auth_file")
+            opencode_usage_accounts.append(
+                OpenCodeUsageAccount(id=account_id, label=raw_label.strip(), auth_file=auth_file)
+            )
 
     pc_raw = raw.get("pc", {})
     if not isinstance(pc_raw, dict):
@@ -234,6 +270,7 @@ def settings_from_path(path: Path | None = None) -> Settings:
         youtrack_url=youtrack_url.strip().rstrip("/"),
         youtrack_tokens=youtrack_tokens,
         opencode_instances=opencode_instances,
+        opencode_usage_accounts=tuple(opencode_usage_accounts),
     )
 
 

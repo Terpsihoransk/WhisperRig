@@ -511,3 +511,57 @@ def test_snapshot_cache_timestamp_set_after_slow_collection():
     assert service.snapshot() is first
     assert inspector.metrics_calls == 1
     assert "только для чтения" in (DashboardService.snapshot.__doc__ or "")
+
+
+def test_dashboard_problems_include_all_opencode_go_accounts():
+    data = _healthy_data()
+    data["opencode_go"] = {
+        "error": None,
+        "plan": "OpenCode Go Teams",
+        "meters": [],
+        "note": None,
+        "checked_at": "2026-12-29T10:00:00+00:00",
+        "accounts": [
+            {
+                "id": "server-account",
+                "label": "server-account",
+                "error": None,
+                "plan": "OpenCode Go Teams",
+                "meters": [
+                    {
+                        "key": "month",
+                        "label": "За месяц",
+                        "used_percent": 92,
+                        "remaining_percent": 8,
+                        "exhausted": False,
+                    }
+                ],
+                "note": None,
+                "checked_at": "2026-12-29T10:00:00+00:00",
+            },
+            {
+                "id": "laptop-account",
+                "label": "laptop-account",
+                "error": None,
+                "plan": "OpenCode Go Plus",
+                "meters": [
+                    {
+                        "key": "month",
+                        "label": "За месяц",
+                        "used_percent": 100,
+                        "remaining_percent": 0,
+                        "exhausted": True,
+                    }
+                ],
+                "note": None,
+                "checked_at": "2026-12-29T10:00:00+00:00",
+            },
+        ],
+    }
+    result = DashboardService(FakeInspector(**data)).snapshot()
+    problems = [(item["severity"], item["text"]) for item in result["problems"]["items"]]
+    assert (
+        "warning",
+        "Лимит подписки OpenCode Go (server-account, За месяц): использовано 92%",
+    ) in problems
+    assert ("error", "Лимит подписки OpenCode Go (laptop-account, За месяц) исчерпан") in problems

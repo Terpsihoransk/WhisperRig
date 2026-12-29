@@ -148,6 +148,18 @@ data class OpenCodeGoDto(
     val meters: List<UsageMeterDto> = emptyList(),
     val note: String? = null,
     @SerialName("checked_at") val checkedAt: String? = null,
+    val accounts: List<OpenCodeGoAccountDto> = emptyList(),
+)
+
+@Serializable
+data class OpenCodeGoAccountDto(
+    val id: String? = null,
+    val label: String? = null,
+    val error: String? = null,
+    val plan: String? = null,
+    val meters: List<UsageMeterDto> = emptyList(),
+    val note: String? = null,
+    @SerialName("checked_at") val checkedAt: String? = null,
 )
 
 @Serializable
@@ -157,6 +169,10 @@ data class UsageMeterDto(
     @SerialName("used_percent") val usedPercent: Double? = null,
     @SerialName("remaining_percent") val remainingPercent: Double? = null,
     val exhausted: Boolean = false,
+    @SerialName("used_usd") val usedUsd: Double? = null,
+    @SerialName("limit_usd") val limitUsd: Double? = null,
+    @SerialName("resets_at") val resetsAt: String? = null,
+    @SerialName("starts_at") val startsAt: String? = null,
 )
 
 @Serializable

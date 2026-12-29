@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from whisperrig.config import OpenCodeUsageAccount
 from whisperrig.inspector import CommandResult, InspectorSources, SystemInspector, http_health_check
 
 
@@ -566,9 +567,21 @@ def _usage_payload() -> dict[str, Any]:
         "product": "go-plus",
         "access": {
             "meters": {
-                "fiveHour": {"usedMicroCents": "1290476433", "limitMicroCents": "4800000000"},
-                "week": {"usedMicroCents": "5493177187", "limitMicroCents": "12000000000"},
-                "month": {"usedMicroCents": "16874908002", "limitMicroCents": "24000000000"},
+                "fiveHour": {
+                    "usedMicroCents": "1290476433",
+                    "limitMicroCents": "4800000000",
+                    "resetsAt": "2026-12-27T08:45:03.000Z",
+                },
+                "week": {
+                    "usedMicroCents": "5493177187",
+                    "limitMicroCents": "12000000000",
+                    "resetsAt": "2027-01-04T00:00:00.000Z",
+                },
+                "month": {
+                    "usedMicroCents": "16874908002",
+                    "limitMicroCents": "24000000000",
+                    "resetsAt": "2027-01-29T03:41:48.000Z",
+                },
             }
         },
     }
@@ -609,7 +622,12 @@ def test_opencode_go_usage_parses_caches_and_hides_key(tmp_path):
     assert meters["fiveHour"]["remaining_percent"] == 73
     assert meters["week"]["used_percent"] == 46
     assert meters["month"]["used_percent"] == 70
+    assert meters["fiveHour"]["used_usd"] == 12.9
+    assert meters["fiveHour"]["limit_usd"] == 48.0
+    assert meters["fiveHour"]["resets_at"] == "2026-12-27T08:45:03.000Z"
     assert all(item["exhausted"] is False for item in first["meters"])
+    assert len(first["accounts"]) == 1
+    assert first["accounts"][0]["id"] == "default"
     assert secret not in json.dumps(first, ensure_ascii=False)
 
     second = inspector.opencode_go()
@@ -723,6 +741,102 @@ def test_opencode_go_missing_auth_and_key(tmp_path):
     ).opencode_go()
     assert no_key["error"] == "Ключ opencode-go не найден в auth.json"
     assert no_key["meters"] == []
+
+
+def test_opencode_go_multiple_accounts_and_export_format(tmp_path):
+    server_auth = tmp_path / "server-auth.json"
+    laptop_auth = tmp_path / "gigabit-auth.json"
+    server_key = "sk-server-secret"
+    laptop_key = "sk-laptop-secret"
+    server_auth.write_text(json.dumps({"opencode-go": {"key": server_key}}), encoding="utf-8")
+    laptop_auth.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "cred_1",
+                    "integrationID": "opencode-go",
+                    "label": "OpenCode Go",
+                    "active": True,
+                    "value": {"type": "key", "key": laptop_key},
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_fetch(url: str, headers: dict[str, str], timeout: float) -> dict[str, Any]:
+        if headers["Authorization"] == f"Bearer {server_key}":
+            return _usage_payload()
+        assert headers["Authorization"] == f"Bearer {laptop_key}"
+        return {
+            "product": "go-teams",
+            "access": {
+                "meters": {
+                    "fiveHour": {"usedMicroCents": "492284685", "limitMicroCents": "1200000000"},
+                    "week": {"usedMicroCents": "492284685", "limitMicroCents": "3000000000"},
+                    "month": {"usedMicroCents": "492284685", "limitMicroCents": "6000000000"},
+                }
+            },
+        }
+
+    inspector = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            opencode_usage_accounts=(
+                OpenCodeUsageAccount("server-account", "server-account", server_auth),
+                OpenCodeUsageAccount("laptop-account", "laptop-account", laptop_auth),
+            ),
+            fetch_json=fake_fetch,
+            monotonic=lambda: 100.0,
+            usage_refresh_background=False,
+        )
+    )
+    result = inspector.opencode_go()
+    assert result["error"] is None
+    assert result["plan"] == "OpenCode Go Plus"
+    accounts = result["accounts"]
+    assert [item["id"] for item in accounts] == ["server-account", "laptop-account"]
+    assert [item["label"] for item in accounts] == ["server-account", "laptop-account"]
+    assert accounts[0]["plan"] == "OpenCode Go Plus"
+    assert accounts[1]["plan"] == "OpenCode Go Teams"
+    assert [meter["key"] for meter in accounts[1]["meters"]] == ["fiveHour", "week", "month"]
+    assert accounts[1]["meters"][0]["used_percent"] == 41
+    assert accounts[1]["meters"][0]["limit_usd"] == 12.0
+    serialized = json.dumps(result, ensure_ascii=False)
+    assert server_key not in serialized
+    assert laptop_key not in serialized
+
+
+def test_opencode_go_multiple_accounts_keep_errors_isolated(tmp_path):
+    working_auth = tmp_path / "working-auth.json"
+    working_auth.write_text(json.dumps({"opencode-go": {"key": "sk-working"}}), encoding="utf-8")
+
+    def fake_fetch(url: str, headers: dict[str, str], timeout: float) -> dict[str, Any]:
+        if headers["Authorization"] == "Bearer sk-working":
+            return _usage_payload()
+        raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, None)
+
+    inspector = SystemInspector(
+        InspectorSources(
+            proc_root=tmp_path,
+            sys_root=tmp_path,
+            opencode_usage_accounts=(
+                OpenCodeUsageAccount("bad", "Плохой ключ", tmp_path / "missing.json"),
+                OpenCodeUsageAccount("good", "Рабочий ключ", working_auth),
+            ),
+            fetch_json=fake_fetch,
+            monotonic=lambda: 100.0,
+            usage_refresh_background=False,
+        )
+    )
+    result = inspector.opencode_go()
+    accounts = result["accounts"]
+    assert accounts[0]["error"] == "Не удалось прочитать auth.json OpenCode"
+    assert accounts[0]["meters"] == []
+    assert accounts[1]["error"] is None
+    assert len(accounts[1]["meters"]) == 3
+    assert "sk-working" not in json.dumps(result, ensure_ascii=False)
 
 
 def test_dispatcher_status_read_and_missing(tmp_path):
