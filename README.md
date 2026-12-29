@@ -103,7 +103,10 @@ bash ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
 APK: `android/app/build/outputs/apk/debug/app-debug.apk`. Адрес сервера можно переопределить
-при сборке: `-Pwhisperrig.serverUrl=http://127.0.0.1:8787`.
+при сборке: `-Pwhisperrig.serverUrl=http://127.0.0.1:8787`. Debug-сборка разрешает
+`http://` для локального стенда, release — только `https://`: адрес с `http://`
+отклоняется на экране входа до сетевого запроса
+(`usesCleartextTraffic=false` в основном манифесте, `true` только в `src/debug`).
 
 ### Проверки
 
