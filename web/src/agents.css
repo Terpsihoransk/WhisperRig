@@ -1685,3 +1685,12 @@
     min-height: 40px;
   }
 }
+
+@media (max-width: 640px) {
+  .ag-refresh,
+  .ag-table .ag-chip,
+  .ag-table .ag-table__agent {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
