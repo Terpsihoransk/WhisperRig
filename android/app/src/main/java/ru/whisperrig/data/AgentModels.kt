@@ -241,16 +241,3 @@ fun shortAgentName(name: String, environment: String): String {
     return if (name.startsWith(prefix) && name.length > prefix.length) name.drop(prefix.length) else name
 }
 
-fun formatMillisDateTime(millis: Long?): String {
-    if (millis == null) return "—"
-    return try {
-        AGENT_DATE_TIME_FORMAT.format(java.time.Instant.ofEpochMilli(millis))
-    } catch (_: Exception) {
-        "—"
-    }
-}
-
-private val AGENT_DATE_TIME_FORMAT: java.time.format.DateTimeFormatter =
-    java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm")
-        .withZone(SERVER_ZONE)
-        .withLocale(java.util.Locale.forLanguageTag("ru-RU"))

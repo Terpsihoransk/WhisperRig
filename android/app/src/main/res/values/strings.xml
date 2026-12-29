@@ -436,6 +436,9 @@
     <string name="youtrack_notice_comment_added">Комментарий добавлен</string>
     <string name="youtrack_notice_issue_created">Задача создана: %1$s</string>
     <string name="youtrack_no_status">Без статуса</string>
+    <string name="youtrack_selector_open">Открыть список</string>
+    <string name="youtrack_selector_state_open">список открыт</string>
+    <string name="youtrack_selector_state_closed">список закрыт</string>
     <string name="youtrack_no_assignee">Не назначен</string>
 
     <string name="nav_opencode">OpenCode</string>

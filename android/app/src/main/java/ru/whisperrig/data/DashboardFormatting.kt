@@ -83,6 +83,15 @@ fun formatMillisTime(millis: Long?): String {
     return TIME_FORMAT.format(Instant.ofEpochMilli(millis))
 }
 
+fun formatMillisDateTime(millis: Long?): String {
+    if (millis == null) return "—"
+    return try {
+        DATE_TIME_FORMAT.format(Instant.ofEpochMilli(millis))
+    } catch (_: Exception) {
+        "—"
+    }
+}
+
 /** Дата и время события: сегодня — только время, в остальных случаях — дата с временем. */
 fun formatMillisDateTimeOrTime(millis: Long?, nowMillis: Long = System.currentTimeMillis()): String {
     if (millis == null) return "—"
