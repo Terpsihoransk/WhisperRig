@@ -667,6 +667,11 @@
   list-style: none;
 }
 
+.oc-attach--reading {
+  border-style: dashed;
+  color: var(--oc-ink-3);
+}
+
 .oc-attach__remove {
   display: inline-flex;
   align-items: center;
