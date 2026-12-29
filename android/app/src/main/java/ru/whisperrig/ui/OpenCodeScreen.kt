@@ -176,18 +176,20 @@ fun OpenCodeScreen(
                         .padding(16.dp),
                 ) {
                     SectionCard {
-                        ErrorBanner(state.error)
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = onRefresh,
-                            enabled = !state.refreshing,
-                            shape = MaterialTheme.shapes.large,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text(stringResource(R.string.common_retry)) }
+                        Column {
+                            ErrorBanner(state.error)
+                            Spacer(Modifier.height(12.dp))
+                            Button(
+                                onClick = onRefresh,
+                                enabled = !state.refreshing,
+                                shape = MaterialTheme.shapes.large,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) { Text(stringResource(R.string.common_retry)) }
+                        }
                     }
                 }
             }

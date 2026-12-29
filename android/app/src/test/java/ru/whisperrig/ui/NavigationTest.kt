@@ -35,14 +35,21 @@ class NavigationTest {
     }
 
     @Test
-    fun `rail keeps all sections available on wide screens`() {
+    fun `rail keeps all sections available on wide screens in required order`() {
         assertEquals(
-            setOf(
-                Routes.DASHBOARD, Routes.YOUTRACK, Routes.OPENCODE, Routes.SERVER,
-                Routes.DOCKER, Routes.DISPATCHER, Routes.AGENTS, Routes.JARVIS,
-                Routes.NOTIFICATIONS, Routes.SETTINGS,
+            listOf(
+                Routes.DASHBOARD to R.string.nav_dashboard,
+                Routes.YOUTRACK to R.string.nav_youtrack,
+                Routes.OPENCODE to R.string.nav_opencode,
+                Routes.SERVER to R.string.nav_server,
+                Routes.DOCKER to R.string.nav_docker,
+                Routes.DISPATCHER to R.string.nav_dispatcher,
+                Routes.AGENTS to R.string.nav_agents,
+                Routes.JARVIS to R.string.nav_jarvis,
+                Routes.NOTIFICATIONS to R.string.nav_notifications,
+                Routes.SETTINGS to R.string.nav_settings,
             ),
-            railItems.map { it.route }.toSet(),
+            railItems.map { it.route to it.labelRes },
         )
     }
 

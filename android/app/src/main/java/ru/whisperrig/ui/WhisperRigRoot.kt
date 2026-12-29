@@ -7,11 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
@@ -78,16 +77,16 @@ internal data class NavItem(val route: String, val labelRes: Int, val icon: Imag
 
 internal val bottomItems = listOf(
     NavItem(Routes.DASHBOARD, R.string.nav_dashboard, Icons.Filled.Home),
-    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.AutoMirrored.Filled.List),
-    NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.AutoMirrored.Filled.Send),
+    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, YouTrackIcon),
+    NavItem(Routes.OPENCODE, R.string.nav_opencode, OpenCodeIcon),
     NavItem(Routes.SERVER, R.string.nav_server, Icons.Filled.Build),
     NavItem(Routes.MORE, R.string.nav_more, Icons.Filled.MoreVert),
 )
 
 internal val railItems = listOf(
     NavItem(Routes.DASHBOARD, R.string.nav_dashboard, Icons.Filled.Home),
-    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.AutoMirrored.Filled.List),
-    NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.AutoMirrored.Filled.Send),
+    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, YouTrackIcon),
+    NavItem(Routes.OPENCODE, R.string.nav_opencode, OpenCodeIcon),
     NavItem(Routes.SERVER, R.string.nav_server, Icons.Filled.Build),
     NavItem(Routes.DOCKER, R.string.nav_docker, Icons.Filled.Menu),
     NavItem(Routes.DISPATCHER, R.string.nav_dispatcher, Icons.AutoMirrored.Filled.List),
@@ -268,8 +267,9 @@ private fun AppBottomBar(currentRoute: String, onNavigate: (String) -> Unit) {
 
 @Composable
 private fun AppNavigationRail(currentRoute: String, onNavigate: (String) -> Unit) {
+    // Ширина шире стандартных 80 dp, чтобы длинные подписи вроде «Уведомления» не упирались в края.
     NavigationRail(
-        modifier = Modifier.width(88.dp),
+        modifier = Modifier.width(96.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         railItems.forEach { item ->
