@@ -1,3 +1,4 @@
+/* Designer · shape: app screen · genre: atmospheric · theme: custom "Нейроконтур смены" · states: hover, focus, active, disabled, loading, empty, error, expanded · contrast: pass · v2.0.0 */
 /* Страница проекта «Следы мышления»: гербарий запусков на общих токенах системы. */
 
 .project-page {
@@ -19,6 +20,17 @@
 
 .link-button:hover {
   color: var(--accent-hover);
+}
+
+.link-button:active {
+  color: var(--accent-hover);
+  text-decoration-thickness: 2px;
+}
+
+.link-button:disabled {
+  color: var(--ink-3);
+  text-decoration: none;
+  cursor: not-allowed;
 }
 
 .link-button:focus-visible {
@@ -80,11 +92,21 @@
   border-radius: var(--r-md);
   background: transparent;
   color: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .bloom-open:hover .bloom-svg {
   filter: brightness(1.06);
+}
+
+.bloom-open:active {
+  transform: translateY(1px);
+}
+
+.bloom-open:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .bloom-open:focus-visible {
@@ -192,6 +214,7 @@
 
 .project-empty h2 {
   font-size: var(--text-22);
+  text-wrap: balance;
 }
 
 .bloom-svg {
@@ -285,9 +308,19 @@
 }
 
 .project-run-dialog {
+  display: flex;
+  flex-direction: column;
   width: min(640px, 100%);
   max-height: 90vh;
+  max-height: 90dvh;
+  overflow: hidden;
+}
+
+.project-run-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .project-run-facts {
@@ -311,6 +344,18 @@
 
 .project-run-actions {
   justify-content: flex-start;
+  flex: none;
+}
+
+.project-run-actions .btn,
+.project-more .btn {
+  white-space: nowrap;
+}
+
+.project-more {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-12);
 }
 
 .project-run-link {
@@ -333,6 +378,16 @@
 .project-run-link:hover .run-row__id,
 .project-run-link:hover .data-row__end {
   color: var(--accent);
+}
+
+.project-run-link:active .run-row__id,
+.project-run-link:active .data-row__end {
+  color: var(--accent-hover);
+}
+
+.project-run-link:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .project-run-link:focus-visible {
@@ -360,7 +415,7 @@
   color: var(--ink);
   font-size: var(--text-12);
   line-height: 1.45;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  box-shadow: var(--shadow-float);
   pointer-events: none;
 }
 
@@ -394,8 +449,18 @@
     text-align: left;
   }
 
+  .project-run-dialog {
+    padding: var(--space-16);
+  }
+
+  .project-run-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-8) var(--space-12);
+  }
+
   .project-run-actions {
     justify-content: stretch;
+    margin-top: var(--space-12);
   }
 
   .project-run-actions .btn {

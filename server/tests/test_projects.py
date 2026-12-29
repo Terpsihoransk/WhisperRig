@@ -436,6 +436,23 @@ def test_project_warnings_for_unreadable_and_truncated_logs(settings, tmp_path, 
             target.chmod(0o644)
         assert any("не удалось прочитать полностью" in warning for warning in body["warnings"])
 
+        # Недоступный лог чужого проекта не попадает в предупреждения WhisperRig.
+        jarvis_log = next(item for item in paths["runs"].iterdir() if "JA-1" in item.name)
+        jarvis_log.chmod(0)
+        try:
+            whisper = client.get("/api/v1/projects/WhisperRig?days=1&fresh=true", headers=headers).json()
+            jarvis = client.get("/api/v1/projects/Jarvis?days=1&fresh=true", headers=headers).json()
+        finally:
+            jarvis_log.chmod(0o644)
+        assert not any("JA-1" in warning for warning in whisper["warnings"])
+        assert any(
+            "JA-1" in warning and "не удалось прочитать полностью" in warning
+            for warning in jarvis["warnings"]
+        )
+
+        # Лимит файлов считается по логам проекта: у Jarvis один лог, обрезки нет.
         monkeypatch.setattr(projects_module, "MAX_LOG_FILES", 2)
         truncated = client.get("/api/v1/projects/WhisperRig?days=1&fresh=true", headers=headers).json()
         assert any("показаны последние 2" in warning for warning in truncated["warnings"])
+        jarvis_limited = client.get("/api/v1/projects/Jarvis?days=1&fresh=true", headers=headers).json()
+        assert not any("показаны последние" in warning for warning in jarvis_limited["warnings"])

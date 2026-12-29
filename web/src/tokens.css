@@ -224,6 +224,8 @@
   --dur-med: 240ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
+  --shadow-float: 0 8px 20px rgb(0 0 0 / 0.35);
+
   --z-base: 1;
   --z-raised: 10;
   --z-sticky: 200;
