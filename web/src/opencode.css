@@ -53,6 +53,9 @@
   margin: 0;
 }
 
+/* Специфичность сброса (0,1,0) сохраняет модификаторы кнопок; целевые значения
+   элементов по дизайн-пакету: .oc-btn 14px/500, .oc-btn--ghost --oc-ink-2,
+   .oc-session-link 13px, .oc-watch 14px (WR-63). */
 .oc-root :where(button, select, textarea) {
   font: inherit;
   color: inherit;
