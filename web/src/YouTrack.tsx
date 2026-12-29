@@ -16,8 +16,29 @@ import {
   searchIssues,
   updateIssue,
 } from './youtrack'
+import { pickInitialBoardId } from './youtrackBoard'
 import type { YtBoard, YtColumn, YtIssue, YtIssueUpdate, YtTag, YtUser } from './youtrack'
 import './youtrack.css'
+
+function boardStorageKey(login: string): string {
+  return `whisperrig.youtrack.board.${login}`
+}
+
+function loadStoredBoard(login: string): string | null {
+  try {
+    return window.localStorage.getItem(boardStorageKey(login))
+  } catch {
+    return null
+  }
+}
+
+function storeBoard(login: string, boardId: string): void {
+  try {
+    window.localStorage.setItem(boardStorageKey(login), boardId)
+  } catch {
+    // localStorage может быть недоступен в приватном режиме.
+  }
+}
 
 type Mode = 'board' | 'my' | 'search'
 
@@ -324,7 +345,23 @@ export function YouTrackPage({
       const [boardsData, meData] = await Promise.all([fetchBoards(), fetchYtMe()])
       setBoards(boardsData)
       setYtMe(meData)
-      setBoardId((current) => current || boardsData[0]?.id || '')
+      const stored = loadStoredBoard(meData.login)
+      let initial = pickInitialBoardId(boardsData, stored, meData.login)
+      if (!stored && boardsData[0] && initial === boardsData[0].id) {
+        // Первый вход: ищем первую непустую доску среди первых пяти, чтобы не открывать пустую.
+        for (const candidate of boardsData.slice(0, 5)) {
+          try {
+            const data = await fetchBoardIssues(candidate.id)
+            if (data.issues.length > 0) {
+              initial = candidate.id
+              break
+            }
+          } catch {
+            break
+          }
+        }
+      }
+      setBoardId((current) => current || initial)
       setError('')
     } catch (err) {
       fail(err, 'Не удалось загрузить доски YouTrack', setError)
@@ -338,6 +375,12 @@ export function YouTrackPage({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadInitial()
   }, [loadInitial])
+
+  useEffect(() => {
+    if (ytMe?.login && boardId) {
+      storeBoard(ytMe.login, boardId)
+    }
+  }, [ytMe?.login, boardId])
 
   useEffect(() => {
     if (mode !== 'board' || !boardId) {
@@ -1048,6 +1091,23 @@ export function YouTrackPage({
             </div>
             {!currentBoard ? (
               <p className="yt-muted">{loading ? 'Загрузка…' : 'Доски недоступны.'}</p>
+            ) : loading && issues.length === 0 ? (
+              <p className="yt-muted">Загрузка задач…</p>
+            ) : issues.length === 0 ? (
+              <div className="yt-empty">
+                <p className="yt-empty__title">На доске «{currentBoard.name}» пока нет задач</p>
+                <p className="yt-muted">
+                  Создайте задачу в проекте доски — она появится в первой колонке и синхронизируется с YouTrack.
+                </p>
+                <button
+                  type="button"
+                  className="yt-btn yt-btn--primary"
+                  onClick={openCreate}
+                  disabled={boards.length === 0}
+                >
+                  Создать задачу
+                </button>
+              </div>
             ) : (
               <div
                 className="yt-board-wrap"
@@ -1089,9 +1149,7 @@ export function YouTrackPage({
                           <h3 className="yt-kcol__title">{column.name}</h3>
                           <span className="yt-kcol__count">{columnIssues.length}</span>
                         </div>
-                        {columnIssues.length === 0 ? (
-                          <p className="yt-kcol__count">Пусто</p>
-                        ) : (
+                        {columnIssues.length === 0 ? null : (
                           <>
                             {visibleIssues.map((issue) => (
                               <button

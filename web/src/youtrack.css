@@ -320,28 +320,30 @@
 
 .yt-board-wrap {
   min-width: 0;
-  overflow-x: auto;
+  max-height: calc(100vh - 280px);
+  overflow: auto;
   padding-bottom: 8px;
 }
 
 .yt-board {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(232px, 1fr);
+  grid-auto-columns: minmax(220px, 1fr);
   align-items: start;
-  gap: 12px;
+  gap: 8px;
   min-width: 1180px;
 }
 
 .yt-kcol {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  padding: 12px;
-  border-top: 1px solid var(--yt-line-strong);
-  border-radius: 0 0 8px 8px;
-  background: var(--yt-bg-2);
+  padding: 6px 8px 8px;
+  border: 0;
+  border-top: 1px solid var(--yt-line);
+  border-radius: 0;
+  background: transparent;
 }
 
 .yt-kcol--drop {
@@ -354,10 +356,15 @@
 }
 
 .yt-kcol__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+  padding: 4px 0 6px;
+  background: var(--yt-bg);
 }
 
 .yt-kcol__title {
@@ -377,9 +384,9 @@
 
 .yt-kcard {
   display: grid;
-  gap: 4px;
-  padding: 12px;
-  border: 1px solid var(--yt-line);
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--yt-line-soft);
   border-radius: 4px;
   background: var(--yt-panel);
   color: var(--yt-ink);
@@ -387,6 +394,23 @@
   font-size: 13px;
   text-align: left;
   cursor: grab;
+}
+
+.yt-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 20px 16px;
+  border: 1px solid var(--yt-line);
+  border-radius: 8px;
+  background: var(--yt-panel);
+}
+
+.yt-empty__title {
+  margin: 0;
+  font-family: var(--yt-font-display);
+  font-size: 18px;
+  font-weight: 500;
 }
 
 .yt-kcard:hover {
@@ -410,9 +434,13 @@
 }
 
 .yt-kcard__title {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   font-size: 13px;
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.3;
   color: var(--yt-ink);
 }
 
@@ -842,21 +870,23 @@
 @media (min-width: 1800px) {
   .yt-board-wrap {
     overflow-x: visible;
+    overflow-y: auto;
+    max-height: calc(100vh - 280px);
     padding-bottom: 0;
   }
 
   .yt-board {
     min-width: 0;
     grid-auto-columns: minmax(0, 1fr);
-    gap: 8px;
+    gap: 6px;
   }
 
   .yt-kcol {
-    padding: 10px 8px;
+    padding: 4px 6px 6px;
   }
 
   .yt-kcard {
-    padding: 10px;
+    padding: 7px 8px;
   }
 }
 
@@ -901,6 +931,17 @@
 
   .yt-list-row__meta {
     justify-content: flex-start;
+  }
+
+  .yt-field--board {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  .yt-board-wrap {
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: visible;
   }
 }
 
