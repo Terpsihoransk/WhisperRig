@@ -132,6 +132,23 @@ function kindLabel(kind: JarvisReminder['kind']): string {
   return kind === 'timer' ? 'Таймер' : 'Напоминание'
 }
 
+function formatAgeShort(seconds?: number | null): string {
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) {
+    return '—'
+  }
+  const value = Math.max(0, Math.round(seconds))
+  if (value < 60) {
+    return `${value} с назад`
+  }
+  if (value < 3600) {
+    return `${Math.floor(value / 60)} мин назад`
+  }
+  if (value < 86400) {
+    return `${Math.floor(value / 3600)} ч назад`
+  }
+  return `${Math.floor(value / 86400)} дн назад`
+}
+
 function formatSocialTime(seconds?: number | null): string {
   if (!seconds) {
     return '—'
@@ -482,6 +499,9 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
 
   const service = status?.service
   const available = Boolean(status?.available)
+  const worker = jarvis?.worker ?? null
+  const workerRunning = Boolean(worker?.running)
+  const workerStalled = workerRunning && (worker?.last_tick_age_sec ?? 0) > 15
   const jarvis = status?.jarvis ?? null
   const serviceActive = service?.active === true
   const serviceKnown = typeof service?.active === 'boolean'
@@ -1000,6 +1020,74 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           </button>
         ) : null}
       </div>
+
+      <section className="jr-panel" aria-labelledby="jr-worker-title">
+        <div className="jr-panel-head">
+          <h2 className="jr-title" id="jr-worker-title">
+            Единый воркер
+          </h2>
+          <span className="jr-panel-meta">посты, комментарии, напоминания, мониторинг</span>
+        </div>
+        {worker ? (
+          <ul className="jr-data-list">
+            <li className="jr-row">
+              <span className="jr-row-main">
+                <span
+                  className={`jr-lamp ${workerRunning && !workerStalled ? 'jr-lamp--ok' : 'jr-lamp--off'}`}
+                />
+                <span className="jr-row-text">
+                  <strong>
+                    {workerRunning
+                      ? workerStalled
+                        ? 'Воркер не отвечает'
+                        : 'Воркер работает'
+                      : 'Воркер остановлен'}
+                  </strong>
+                  <span className="jr-row-meta">
+                    тик {formatAgeShort(worker.last_tick_age_sec)}
+                    {worker.started_at ? ` · запущен ${formatAuditTime(worker.started_at)}` : ''}
+                  </span>
+                </span>
+              </span>
+              <span className="jr-row-end">
+                <span className={`jr-badge ${workerRunning && !workerStalled ? 'jr-badge--ok' : 'jr-badge--off'}`}>
+                  {workerStalled ? 'завис?' : workerRunning ? 'активен' : 'остановлен'}
+                </span>
+              </span>
+            </li>
+            <li className="jr-row">
+              <span className="jr-row-main">
+                <span className="jr-row-text">
+                  <strong>Сейчас</strong>
+                  <span className="jr-row-meta">
+                    {worker.current_task
+                      ? `${worker.current_task} · ${worker.current_task_duration_sec ?? 0} с`
+                      : 'ожидает задач'}
+                  </span>
+                </span>
+              </span>
+              <span className="jr-row-end">
+                <span className="jr-row-meta">очередь {worker.queue_depth ?? 0}</span>
+              </span>
+            </li>
+            <li className="jr-row">
+              <span className="jr-row-main">
+                <span className="jr-row-text">
+                  <strong>Выполнено задач</strong>
+                  <span className="jr-row-meta">{worker.tasks_done ?? 0}</span>
+                </span>
+              </span>
+              {worker.last_error && (
+                <span className="jr-row-end">
+                  <span className="jr-row-meta">ошибка: {worker.last_error}</span>
+                </span>
+              )}
+            </li>
+          </ul>
+        ) : (
+          <p className="jr-meta">Управляющий API не вернул состояние воркера.</p>
+        )}
+      </section>
 
       <div className="jr-grid-2">
         <section className="jr-panel" aria-labelledby="jr-alarm-title">

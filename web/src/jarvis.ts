@@ -38,6 +38,19 @@ export type JarvisSettings = {
   weather_city_in?: string | null
 }
 
+export type JarvisWorker = {
+  running: boolean
+  started_at?: string | null
+  current_task?: string | null
+  current_task_started_at?: string | null
+  current_task_duration_sec?: number | null
+  last_tick_at?: string | null
+  last_tick_age_sec?: number | null
+  queue_depth?: number
+  tasks_done?: number
+  last_error?: string | null
+}
+
 export type JarvisStatusPayload = {
   service: {
     name?: string
@@ -51,6 +64,7 @@ export type JarvisStatusPayload = {
   alarm: JarvisAlarm
   reminders: { count: number; items: JarvisReminder[] }
   settings: JarvisSettings
+  worker?: JarvisWorker | null
 }
 
 export type JarvisStatusResponse = {
