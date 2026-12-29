@@ -462,7 +462,7 @@ def test_ws_rejects_invalid_last_event_id(settings):
     app = _make_app(ws_settings)
     with TestClient(app) as client:
         token, _device_id = _android_login(client)
-        for raw in ("abc", "²", "9" * 30):
+        for raw in ("abc", "²", "9" * 30, "9223372036854775808"):
             with (
                 client.websocket_connect(
                     f"/api/v1/ws?last_event_id={raw}",
@@ -472,6 +472,37 @@ def test_ws_rejects_invalid_last_event_id(settings):
             ):
                 ws.receive_json()
             assert exc_info.value.code == 4400
+
+
+def test_ws_latest_connection_receives_event_instead_of_old(settings):
+    ws_settings = replace(
+        settings,
+        notifications_interval_seconds=0,
+        dashboard_interval_seconds=10.0,
+        ws_heartbeat_seconds=10.0,
+        ws_client_timeout_seconds=5.0,
+    )
+    app = _make_app(ws_settings)
+    with TestClient(app) as client:
+        token, _device_id = _android_login(client)
+        headers = _bearer(token)
+        with (
+            client.websocket_connect("/api/v1/ws", headers=headers) as ws1,
+            client.websocket_connect("/api/v1/ws", headers=headers) as ws2,
+        ):
+            assert ws1.receive_json()["type"] == "dashboard"
+            assert ws2.receive_json()["type"] == "dashboard"
+            created = app.state.notifications.publish(
+                category="service",
+                title="Сервис недоступен",
+                body="сервис упал",
+                dedup_key="service:ws-latest:1",
+                user_id=1,
+            )[0]
+            message = _receive_type(ws2, "notification")
+            assert message["id"] == created["event_id"]
+            seen = _ping_barrier(ws1)
+            assert all(item["type"] != "notification" for item in seen)
 
 
 def test_ws_two_connections_same_device_no_duplicate_delivery(settings):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -11,7 +12,12 @@ from argon2 import PasswordHasher
 from notif_helpers import clone_snapshot, healthy_snapshot, service_item
 from whisperrig.auth import AuthService
 from whisperrig.db import MIGRATIONS, Database
-from whisperrig.notifications import NotificationError, NotificationService
+from whisperrig.notifications import (
+    DeviceConnection,
+    DeviceHub,
+    NotificationError,
+    NotificationService,
+)
 
 FAST_HASHER = PasswordHasher(time_cost=1, memory_cost=8192, parallelism=1)
 TZ = timezone(timedelta(hours=7))
@@ -792,3 +798,54 @@ def test_jarvis_service_failure_not_duplicated_in_jarvis_category(tmp_path):
     state_error["sections"]["jarvis"]["error"] = "Нет файла settings.json"
     created = h.service.evaluate_snapshot(state_error)
     assert [(item["category"], item["kind"]) for item in created] == [("jarvis", "alert")]
+
+
+def test_jarvis_section_error_then_service_down_no_false_recovery(tmp_path):
+    h = Harness(tmp_path)
+    snapshot = healthy_snapshot()
+    h.service.evaluate_snapshot(snapshot)
+
+    section_error = clone_snapshot(snapshot)
+    section_error["sections"]["jarvis"]["status"] = "error"
+    section_error["sections"]["jarvis"]["error"] = "Нет файла settings.json"
+    created = h.service.evaluate_snapshot(section_error)
+    assert [(item["category"], item["kind"]) for item in created] == [("jarvis", "alert")]
+
+    # Падение jarvis-voice: событие только в service, состояние jarvis не меняется.
+    service_down = clone_snapshot(section_error)
+    unit = service_item(service_down, "jarvis-voice")
+    unit["active"] = False
+    unit["state"] = "failed"
+    unit["error"] = "failed"
+    created = h.service.evaluate_snapshot(service_down)
+    assert [(item["category"], item["kind"]) for item in created] == [("service", "alert")]
+
+    # Подъём сервиса при той же ошибке раздела: только recovery сервиса без «Джарвис восстановлен».
+    created = h.service.evaluate_snapshot(clone_snapshot(section_error))
+    assert [(item["category"], item["kind"]) for item in created] == [("service", "recovery")]
+
+    created = h.service.evaluate_snapshot(clone_snapshot(snapshot))
+    assert [(item["category"], item["kind"]) for item in created] == [("jarvis", "recovery")]
+
+
+def test_device_hub_latest_connection_and_lock_cleanup():
+    hub = DeviceHub()
+    loop = asyncio.new_event_loop()
+    try:
+        first = DeviceConnection(1, loop)
+        second = DeviceConnection(1, loop)
+        hub.register(first)
+        assert hub.is_current(first)
+        lock = hub.delivery_lock(1)
+        hub.register(second)
+        assert hub.is_current(second)
+        assert not hub.is_current(first)
+        assert hub.delivery_lock(1) is lock
+        hub.unregister(second)
+        assert hub.is_current(first)
+        assert hub.delivery_lock(1) is lock
+        hub.unregister(first)
+        assert not hub.is_current(first)
+        assert hub.delivery_lock(1) is not lock
+    finally:
+        loop.close()
