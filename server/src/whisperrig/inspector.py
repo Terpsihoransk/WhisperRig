@@ -37,6 +37,7 @@ USER_SERVICES = (
     ("opencode-server-stepan", "Экземпляр OpenCode (stepan)"),
     ("opentunnel-default", "OpenTunnel"),
     ("yandex-disk", "Яндекс Диск"),
+    ("aurora-tunnel", "Aurora tunnel"),
     ("whisperrig", "WhisperRig"),
 )
 HTTP_CHECKS = (

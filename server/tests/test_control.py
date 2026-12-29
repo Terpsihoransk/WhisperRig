@@ -29,6 +29,7 @@ def test_allowed_units_exclude_whisperrig():
         "opencode-server-stepan",
         "opentunnel-default",
         "yandex-disk",
+        "aurora-tunnel",
     ]
     assert "whisperrig" not in ALLOWED_UNITS
 
@@ -86,6 +87,7 @@ def test_whisperrig_restart_only_uses_no_block():
         "opencode-server-stepan",
         "opentunnel-default",
         "yandex-disk",
+        "aurora-tunnel",
     ]
     assert RESTART_ONLY_UNITS == {"whisperrig": "WhisperRig"}
     runner = Recorder([CommandResult(0, "", "")])

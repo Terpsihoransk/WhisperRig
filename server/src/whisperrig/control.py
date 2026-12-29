@@ -21,6 +21,7 @@ ALLOWED_UNITS: dict[str, str] = {
     "opencode-server-stepan": "Экземпляр OpenCode (stepan)",
     "opentunnel-default": "OpenTunnel",
     "yandex-disk": "Яндекс Диск",
+    "aurora-tunnel": "Aurora tunnel",
 }
 # Панель не может сама себя остановить или запустить, но перезапуск разрешён:
 # systemctl --no-block ставит задачу в systemd и возвращается до остановки процесса панели.

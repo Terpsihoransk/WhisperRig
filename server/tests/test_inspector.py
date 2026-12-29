@@ -149,7 +149,7 @@ def test_services_parse_states_and_failure(tmp_path):
         assert timeout > 0
         return CommandResult(
             0,
-            "active\ninactive\nfailed\nactivating\nactive\nactive\nactive\n",
+            "active\ninactive\nfailed\nactivating\nactive\nactive\nactive\nactive\n",
             "",
         )
 
@@ -164,6 +164,7 @@ def test_services_parse_states_and_failure(tmp_path):
     assert items["opencode-server-stepan"]["state"] == "activating"
     assert items["opentunnel-default"]["active"] is True
     assert items["yandex-disk"]["active"] is True
+    assert items["aurora-tunnel"]["active"] is True
     assert items["whisperrig"]["active"] is True
 
     def failing_run(args: Any, timeout: float = 2.0) -> CommandResult:
@@ -182,7 +183,7 @@ def test_services_deactivating_reports_remaining_processes(tmp_path):
         if args[:3] == ["systemctl", "--user", "is-active"]:
             return CommandResult(
                 0,
-                "deactivating\ndeactivating\nactive\nactive\nactive\nactive\nactive\n",
+                "deactivating\ndeactivating\nactive\nactive\nactive\nactive\nactive\nactive\n",
                 "",
             )
         if args[:3] == ["systemctl", "--user", "show"]:
@@ -207,7 +208,7 @@ def test_services_yandex_disk_daemon_down(tmp_path):
     def fake_run(args: Any, timeout: float = 2.0) -> CommandResult:
         if args[:2] == ["pgrep", "-f"]:
             return CommandResult(1, "", "")
-        return CommandResult(0, "active\nactive\nactive\nactive\nactive\nactive\nactive\n", "")
+        return CommandResult(0, "active\nactive\nactive\nactive\nactive\nactive\nactive\nactive\n", "")
 
     inspector = SystemInspector(InspectorSources(proc_root=tmp_path, sys_root=tmp_path, run_command=fake_run))
     result = inspector.services()
@@ -220,7 +221,7 @@ def test_services_yandex_disk_process_check_error(tmp_path):
     def fake_run(args: Any, timeout: float = 2.0) -> CommandResult:
         if args[:2] == ["pgrep", "-f"]:
             raise TimeoutError("pgrep висит")
-        return CommandResult(0, "active\nactive\nactive\nactive\nactive\nactive\nactive\n", "")
+        return CommandResult(0, "active\nactive\nactive\nactive\nactive\nactive\nactive\nactive\n", "")
 
     inspector = SystemInspector(InspectorSources(proc_root=tmp_path, sys_root=tmp_path, run_command=fake_run))
     result = inspector.services()
