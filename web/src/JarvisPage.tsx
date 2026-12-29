@@ -502,7 +502,8 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const jarvis = status?.jarvis ?? null
   const worker = jarvis?.worker ?? null
   const workerRunning = Boolean(worker?.running)
-  const workerStalled = workerRunning && (worker?.last_tick_age_sec ?? 0) > 15
+  const workerStalled =
+    workerRunning && !worker?.current_task && (worker?.last_tick_age_sec ?? 0) > 15
   const serviceActive = service?.active === true
   const serviceKnown = typeof service?.active === 'boolean'
   const reminders = jarvis?.reminders.items ?? []
