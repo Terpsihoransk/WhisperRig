@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -268,16 +269,23 @@ private fun AppBottomBar(currentRoute: String, onNavigate: (String) -> Unit) {
 @Composable
 private fun AppNavigationRail(currentRoute: String, onNavigate: (String) -> Unit) {
     // Ширина шире стандартных 80 dp, чтобы длинные подписи вроде «Уведомления» не упирались в края.
+    // При крупном шрифте подписи рельса скрываются, как в нижнем меню: название остаётся в contentDescription.
+    val largeFont = isLargeFont()
     NavigationRail(
         modifier = Modifier.width(96.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         railItems.forEach { item ->
+            val label = stringResource(item.labelRes)
             NavigationRailItem(
                 selected = item.route == currentRoute,
                 onClick = { onNavigate(item.route) },
-                icon = { Icon(item.icon, contentDescription = null) },
-                label = { Text(stringResource(item.labelRes)) },
+                icon = { Icon(item.icon, contentDescription = if (largeFont) label else null) },
+                label = if (largeFont) {
+                    null
+                } else {
+                    { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                },
                 alwaysShowLabel = true,
             )
         }
