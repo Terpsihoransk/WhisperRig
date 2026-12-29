@@ -117,6 +117,90 @@ function formatDue(seconds: number): string {
   })
 }
 
+function formatDueTime(seconds: number): string {
+  const date = new Date(seconds * 1000)
+  if (Number.isNaN(date.getTime())) {
+    return '—'
+  }
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+}
+
+function formatDueDate(seconds: number): string {
+  const date = new Date(seconds * 1000)
+  if (Number.isNaN(date.getTime())) {
+    return ''
+  }
+  return date.toLocaleDateString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  })
+}
+
+function formatMicClock(seconds: number): string {
+  return `${pad2(Math.floor(seconds / 60))}:${pad2(seconds % 60)}`
+}
+
+type MicMeter = { stop: () => void }
+
+// Уровень микрофона для индикатора: analyser Web Audio обновляет ширину полосы без ререндеров.
+function startMicMeter(stream: MediaStream, fill: HTMLElement | null): MicMeter {
+  const reset = () => {
+    if (fill) {
+      fill.style.width = '0%'
+    }
+  }
+  const AudioCtor = window.AudioContext
+  if (typeof AudioCtor !== 'function') {
+    return { stop: reset }
+  }
+  let context: AudioContext
+  try {
+    context = new AudioCtor()
+  } catch {
+    return { stop: reset }
+  }
+  let raf = 0
+  try {
+    void context.resume().catch(() => {})
+    const analyser = context.createAnalyser()
+    analyser.fftSize = 256
+    analyser.smoothingTimeConstant = 0.7
+    context.createMediaStreamSource(stream).connect(analyser)
+    const data = new Uint8Array(analyser.fftSize)
+    let last = 0
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick)
+      if (now - last < 80) {
+        return
+      }
+      last = now
+      analyser.getByteTimeDomainData(data)
+      let peak = 0
+      for (let index = 0; index < data.length; index += 1) {
+        const value = Math.abs(data[index] - 128) / 128
+        if (value > peak) {
+          peak = value
+        }
+      }
+      if (fill) {
+        fill.style.width = `${Math.round(Math.min(1, peak * 2.2) * 100)}%`
+      }
+    }
+    raf = requestAnimationFrame(tick)
+  } catch {
+    void context.close().catch(() => {})
+    return { stop: reset }
+  }
+  return {
+    stop: () => {
+      cancelAnimationFrame(raf)
+      void context.close().catch(() => {})
+      reset()
+    },
+  }
+}
+
 function formatAuditTime(value?: string): string {
   if (!value) {
     return '—'
@@ -406,10 +490,14 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [voicePlayError, setVoicePlayError] = useState('')
   const [voiceResult, setVoiceResult] = useState<JarvisVoiceResponse | null>(null)
   const [voiceAudioUrl, setVoiceAudioUrl] = useState('')
+  const [recordElapsed, setRecordElapsed] = useState(0)
   const [serviceDialog, setServiceDialog] = useState<ServiceDialog | null>(null)
   const [pending, setPending] = useState<Confirmation | null>(null)
   const voiceRecorderRef = useRef<VoiceRecorder | null>(null)
   const micButtonRef = useRef<HTMLButtonElement | null>(null)
+  const micLevelFillRef = useRef<HTMLSpanElement | null>(null)
+  const micMeterRef = useRef<MicMeter | null>(null)
+  const recordStartedAtRef = useRef(0)
   const prevVoiceStateRef = useRef<VoiceState>('idle')
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const audioUrlRef = useRef('')
@@ -478,8 +566,16 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   }, [loadStatus])
 
   useEffect(() => {
+    let disposed = false
     const recorder = createVoiceRecorder({
-      requestStream: () => navigator.mediaDevices.getUserMedia({ audio: true }),
+      requestStream: async () => {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        if (!disposed) {
+          micMeterRef.current?.stop()
+          micMeterRef.current = startMicMeter(stream, micLevelFillRef.current)
+        }
+        return stream
+      },
       createRecorder: (stream) => {
         const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
         const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported(type))
@@ -490,6 +586,9 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
     voiceRecorderRef.current = recorder
     recorder.attach()
     return () => {
+      disposed = true
+      micMeterRef.current?.stop()
+      micMeterRef.current = null
       recorder.dispose()
       voiceRecorderRef.current = null
       audioRef.current?.pause()
@@ -510,6 +609,17 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
     }
   }, [voiceState])
 
+  useEffect(() => {
+    if (voiceState !== 'recording') {
+      return
+    }
+    const timer = window.setInterval(() => {
+      const elapsed = Math.floor((Date.now() - recordStartedAtRef.current) / 1000)
+      setRecordElapsed(Math.max(0, Math.min(MAX_VOICE_SECONDS, elapsed)))
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [voiceState])
+
   const service = status?.service
   const available = Boolean(status?.available)
   const jarvis = status?.jarvis ?? null
@@ -520,6 +630,36 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const serviceActive = service?.active === true
   const serviceKnown = typeof service?.active === 'boolean'
   const reminders = jarvis?.reminders.items ?? []
+  const sortedReminders = [...reminders].sort((a, b) => a.due - b.due)
+  const voiceFailed = Boolean(voiceError)
+  const voiceBadgeLabel =
+    voiceState === 'recording'
+      ? 'Запись'
+      : voiceState === 'starting'
+        ? 'Запрос доступа'
+        : voiceState === 'processing'
+          ? 'Распознаём'
+          : voiceFailed
+            ? 'Ошибка'
+            : voiceResult
+              ? 'Готово'
+              : 'Ожидание записи'
+  const voiceBadgeClass =
+    voiceState === 'recording'
+      ? 'jr-badge--ok'
+      : voiceFailed
+        ? 'jr-badge--error'
+        : voiceState === 'starting' || voiceState === 'processing'
+          ? 'jr-badge--muted'
+          : 'jr-badge--off'
+  const micStageState =
+    voiceState === 'recording' || voiceState === 'starting' || voiceState === 'processing'
+      ? voiceState
+      : voiceFailed
+        ? 'error'
+        : voiceResult
+          ? 'done'
+          : 'idle'
 
   function startVoiceRecording() {
     if (!available || voiceState !== 'idle') {
@@ -535,6 +675,8 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       onPhaseChange: (phase) => {
         if (phase === 'recording') {
           // Новая запись: прошлый ответ и его озвучка больше не нужны.
+          recordStartedAtRef.current = Date.now()
+          setRecordElapsed(0)
           setVoiceResult(null)
           if (audioUrlRef.current) {
             URL.revokeObjectURL(audioUrlRef.current)
@@ -542,6 +684,10 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           }
           audioRef.current?.pause()
           setVoiceAudioUrl('')
+        }
+        if (phase === 'idle') {
+          micMeterRef.current?.stop()
+          micMeterRef.current = null
         }
         setVoiceState(phase)
       },
@@ -993,47 +1139,65 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
         </p>
       )}
 
-      <div className="jr-cluster">
-        <span
-          className={`jr-badge ${serviceActive ? 'jr-badge--ok' : 'jr-badge--off'}`}
-        >
-          {serviceActive ? 'Активна' : serviceKnown ? 'Остановлена' : 'Нет данных'}
-        </span>
-        <span className="jr-meta">
-          {SERVICE_UNIT}
-          {service?.state ? ` · ${service.state}` : ''}
-          {!available && serviceActive ? ' · правки недоступны' : ''}
-        </span>
-        {serviceActive ? (
-          <>
-            <button
-              type="button"
-              className="jr-btn jr-btn--ghost"
-              onClick={(event) => openServiceDialog('service.restart', 'Перезапустить', event.currentTarget)}
-              disabled={busy}
-            >
-              Перезапустить службу
-            </button>
-            <button
-              type="button"
-              className="jr-btn jr-btn--ghost"
-              onClick={(event) => openServiceDialog('service.stop', 'Остановить', event.currentTarget)}
-              disabled={busy}
-            >
-              Остановить
-            </button>
-          </>
-        ) : serviceKnown ? (
-          <button
-            type="button"
-            className="jr-btn jr-btn--primary"
-            onClick={(event) => openServiceDialog('service.start', 'Запустить', event.currentTarget)}
-            disabled={busy}
-          >
-            Запустить службу
-          </button>
-        ) : null}
-      </div>
+      <details className="jr-service" open={serviceKnown && !serviceActive}>
+        <summary className="jr-service__summary">
+          <span
+            className={`jr-lamp ${serviceActive ? 'jr-lamp--ok' : 'jr-lamp--off'}`}
+            aria-hidden="true"
+          />
+          <span className="jr-service__name">Служба {SERVICE_UNIT}</span>
+          <span className="jr-service__state">
+            {serviceActive ? 'Активна' : serviceKnown ? 'Остановлена' : 'Нет данных'}
+            {service?.state ? ` · ${service.state}` : ''}
+            {!available && serviceActive ? ' · правки недоступны' : ''}
+          </span>
+          <span className="jr-service__toggle" aria-hidden="true">
+            Управление
+          </span>
+        </summary>
+        <div className="jr-service__body">
+          {serviceActive ? (
+            <div className="jr-service__actions">
+              <button
+                type="button"
+                className="jr-btn jr-btn--ghost"
+                onClick={(event) =>
+                  openServiceDialog('service.restart', 'Перезапустить', event.currentTarget)
+                }
+                disabled={busy}
+              >
+                Перезапустить службу
+              </button>
+              <button
+                type="button"
+                className="jr-btn jr-btn--ghost"
+                onClick={(event) =>
+                  openServiceDialog('service.stop', 'Остановить', event.currentTarget)
+                }
+                disabled={busy}
+              >
+                Остановить
+              </button>
+            </div>
+          ) : serviceKnown ? (
+            <div className="jr-service__actions">
+              <button
+                type="button"
+                className="jr-btn jr-btn--primary"
+                onClick={(event) =>
+                  openServiceDialog('service.start', 'Запустить', event.currentTarget)
+                }
+                disabled={busy}
+              >
+                Запустить службу
+              </button>
+            </div>
+          ) : null}
+          <p className="jr-hint">
+            Действия проходят подтверждение с TTL и записываются в журнал действий.
+          </p>
+        </div>
+      </details>
 
       <section className="jr-panel" aria-labelledby="jr-worker-title">
         <div className="jr-panel-head">
@@ -1125,35 +1289,26 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
             </div>
           ) : (
             <>
-              <ul className="jr-data-list">
-                <li className="jr-row">
-                  <span className="jr-row-main">
-                    <span className={`jr-lamp ${jarvis.alarm.enabled ? 'jr-lamp--ok' : 'jr-lamp--off'}`} />
-                    <span className="jr-row-text">
-                      <strong>Будильник {jarvis.alarm.time}</strong>
-                      <span className="jr-row-meta">
-                        рабочие дни по производственному календарю; последнее срабатывание{' '}
-                        {jarvis.alarm.last_fired_date ?? '—'}
-                      </span>
+              <ol className="jr-timeline" aria-label="Будильник, напоминания и таймеры">
+                <li className="jr-tl-item jr-tl-item--alarm">
+                  <span className="jr-tl-time jr-tl-time--alarm">
+                    <strong>{jarvis.alarm.time}</strong>
+                    <span>будни</span>
+                  </span>
+                  <div className="jr-tl-main">
+                    <strong>
+                      <span
+                        className={`jr-lamp ${jarvis.alarm.enabled ? 'jr-lamp--ok' : 'jr-lamp--off'}`}
+                        aria-hidden="true"
+                      />
+                      Будильник
+                    </strong>
+                    <span className="jr-row-meta">
+                      рабочие дни по производственному календарю; последнее срабатывание{' '}
+                      {jarvis.alarm.last_fired_date ?? '—'}
                     </span>
-                  </span>
-                  <span className="jr-row-end">
-                    <Switch
-                      checked={jarvis.alarm.enabled}
-                      onChange={toggleAlarm}
-                      label="Будильник"
-                      disabled={!available || busy}
-                    />
-                  </span>
-                </li>
-                <li className="jr-row">
-                  <span className="jr-row-main">
-                    <span className="jr-row-text">
-                      <strong>Тест будильника</strong>
-                      <span className="jr-row-meta">запускает сценарий из четырёх циклов</span>
-                    </span>
-                  </span>
-                  <span className="jr-row-end">
+                  </div>
+                  <div className="jr-tl-actions">
                     <button
                       type="button"
                       className="jr-btn jr-btn--ghost"
@@ -1162,103 +1317,87 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                     >
                       Тест будильника
                     </button>
-                  </span>
-                </li>
-                <li className="jr-row">
-                  <span className="jr-row-main">
-                    <span className="jr-row-text">
-                      <strong>Ходить в OpenCode</strong>
-                      <span className="jr-row-meta">
-                        вопросы сверх локальных команд уходят в OpenCode
-                      </span>
-                    </span>
-                  </span>
-                  <span className="jr-row-end">
                     <Switch
-                      checked={jarvis.settings.opencode_enabled}
-                      onChange={toggleOpenCode}
-                      label="Ходить в OpenCode"
+                      checked={jarvis.alarm.enabled}
+                      onChange={toggleAlarm}
+                      label="Будильник"
                       disabled={!available || busy}
                     />
-                  </span>
+                  </div>
                 </li>
-              </ul>
+                {sortedReminders.map((item) => (
+                  <li key={item.id} className="jr-tl-item">
+                    <span className="jr-tl-time">
+                      <strong>{formatDueTime(item.due)}</strong>
+                      <span>{formatDueDate(item.due)}</span>
+                    </span>
+                    <div className="jr-tl-main">
+                      <strong>{item.text || kindLabel(item.kind)}</strong>
+                      <span className="jr-row-meta">
+                        {kindLabel(item.kind)}
+                        {item.person ? ` · ${item.person}` : ''}
+                        {item.repeat_sec
+                          ? ` · повтор каждые ${Math.round(item.repeat_sec / 60)} мин`
+                          : ''}
+                      </span>
+                    </div>
+                    <div className="jr-tl-actions">
+                      <button
+                        type="button"
+                        className="jr-btn jr-btn--ghost"
+                        onClick={(event) => openEditReminder(item, event.currentTarget)}
+                        disabled={!available || busy}
+                      >
+                        Изменить
+                      </button>
+                      <button
+                        type="button"
+                        className="jr-btn jr-btn--ghost"
+                        onClick={(event) => {
+                          modalTriggerRef.current = event.currentTarget
+                          setDeleteTarget(item)
+                        }}
+                        disabled={!available || busy}
+                      >
+                        Удалить
+                      </button>
+                    </div>
+                  </li>
+                ))}
+                {sortedReminders.length === 0 && (
+                  <li className="jr-tl-empty">
+                    Напоминаний и таймеров нет. Создайте напоминание: оно сохранится в состоянии
+                    Джарвиса и переживёт перезапуск службы.
+                  </li>
+                )}
+              </ol>
 
-              <div className="jr-section-head">
-                <h3 className="jr-title">Напоминания и таймеры</h3>
-                <span className="jr-panel-meta">{reminders.length} записей</span>
+              <div className="jr-option-row">
+                <span className="jr-row-text">
+                  <strong>Ходить в OpenCode</strong>
+                  <span className="jr-row-meta">
+                    вопросы сверх локальных команд уходят в OpenCode
+                  </span>
+                </span>
+                <Switch
+                  checked={jarvis.settings.opencode_enabled}
+                  onChange={toggleOpenCode}
+                  label="Ходить в OpenCode"
+                  disabled={!available || busy}
+                />
               </div>
 
-              {reminders.length === 0 ? (
-                <div className="jr-state jr-state--compact">
-                  <p className="jr-state-title">Напоминаний и таймеров нет</p>
-                  <p className="jr-state-text">
-                    Создайте напоминание: оно сохранится в состоянии Джарвиса и переживёт
-                    перезапуск службы.
-                  </p>
-                  <div className="jr-state-actions">
-                    <button
-                      type="button"
-                      className="jr-btn jr-btn--primary"
-                      onClick={(event) => openCreateReminder(event.currentTarget)}
-                      disabled={!available || busy}
-                    >
-                      Создать напоминание
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <ul className="jr-reminder-list">
-                    {reminders.map((item) => (
-                      <li key={item.id} className="jr-reminder">
-                        <div className="jr-reminder-main">
-                          <span className="jr-badge jr-badge--muted">{kindLabel(item.kind)}</span>
-                          <strong>{item.text || kindLabel(item.kind)}</strong>
-                          <span className="jr-row-meta">
-                            {formatDue(item.due)}
-                            {item.person ? ` · ${item.person}` : ''}
-                            {item.repeat_sec
-                              ? ` · повтор каждые ${Math.round(item.repeat_sec / 60)} мин`
-                              : ''}
-                          </span>
-                        </div>
-                        <div className="jr-reminder-actions">
-                          <button
-                            type="button"
-                            className="jr-btn jr-btn--ghost"
-                            onClick={(event) => openEditReminder(item, event.currentTarget)}
-                            disabled={!available || busy}
-                          >
-                            Изменить
-                          </button>
-                          <button
-                            type="button"
-                            className="jr-btn jr-btn--ghost"
-                            onClick={(event) => {
-                            modalTriggerRef.current = event.currentTarget
-                            setDeleteTarget(item)
-                          }}
-                            disabled={!available || busy}
-                          >
-                            Удалить
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="jr-state-actions">
-                    <button
-                      type="button"
-                      className="jr-btn jr-btn--primary"
-                      onClick={(event) => openCreateReminder(event.currentTarget)}
-                      disabled={!available || busy}
-                    >
-                      Создать напоминание
-                    </button>
-                  </div>
-                </>
-              )}
+              <div className="jr-timeline-foot">
+                <span className="jr-meta">Напоминаний и таймеров: {reminders.length}</span>
+                <button
+                  type="button"
+                  className="jr-btn jr-btn--primary"
+                  onClick={(event) => openCreateReminder(event.currentTarget)}
+                  disabled={!available || busy}
+                >
+                  Создать напоминание
+                </button>
+              </div>
             </>
           )}
         </section>
@@ -1273,43 +1412,51 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                 WAV PCM 16 бит, до {MAX_VOICE_SECONDS} с
               </span>
             </div>
-            <div className="jr-voice-box">
-              <button
-                ref={micButtonRef}
-                type="button"
-                className={`jr-mic-btn${voiceState === 'recording' ? ' jr-mic-btn--recording' : ''}`}
-                aria-label={
-                  voiceState === 'recording'
-                    ? 'Остановить запись'
-                    : 'Записать голосовую команду'
-                }
-                aria-pressed={voiceState === 'recording'}
-                onClick={() => {
-                  if (voiceState === 'recording') {
-                    stopVoiceRecording()
-                  } else if (voiceState === 'idle') {
-                    startVoiceRecording()
+            <div className="jr-mic-stage" data-state={micStageState}>
+              <div className="jr-mic-orbit">
+                <button
+                  ref={micButtonRef}
+                  type="button"
+                  className="jr-mic-btn"
+                  aria-label={
+                    voiceState === 'recording'
+                      ? 'Остановить запись'
+                      : 'Записать голосовую команду'
                   }
-                }}
-                disabled={
-                  voiceState === 'starting' ||
-                  voiceState === 'processing' ||
-                  (!available && voiceState === 'idle')
-                }
-              >
-                <svg
-                  width="34"
-                  height="34"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  aria-hidden="true"
+                  aria-pressed={voiceState === 'recording'}
+                  onClick={() => {
+                    if (voiceState === 'recording') {
+                      stopVoiceRecording()
+                    } else if (voiceState === 'idle') {
+                      startVoiceRecording()
+                    }
+                  }}
+                  disabled={
+                    voiceState === 'starting' ||
+                    voiceState === 'processing' ||
+                    (!available && voiceState === 'idle')
+                  }
                 >
-                  <rect x="9" y="3" width="6" height="11" rx="3" />
-                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7" />
-                </svg>
-              </button>
+                  {voiceState === 'recording' ? (
+                    <svg width="32" height="32" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+                    </svg>
+                  ) : (
+                    <svg
+                      width="36"
+                      height="36"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      aria-hidden="true"
+                    >
+                      <rect x="9" y="3" width="6" height="11" rx="3" />
+                      <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7" />
+                    </svg>
+                  )}
+                </button>
+              </div>
               <p className="jr-state-title">
                 {voiceState === 'recording'
                   ? 'Идёт запись…'
@@ -1317,8 +1464,23 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                     ? 'Запрашиваем доступ к микрофону…'
                     : voiceState === 'processing'
                       ? 'Обрабатываем запись…'
-                      : 'Скажите команду'}
+                      : voiceFailed
+                        ? 'Ошибка'
+                        : 'Скажите команду'}
               </p>
+              <div className="jr-mic-meter" aria-hidden="true">
+                <span ref={micLevelFillRef} className="jr-mic-meter__fill" />
+              </div>
+              <p className="jr-mic-timer" aria-hidden="true">
+                {voiceState === 'recording'
+                  ? `${formatMicClock(recordElapsed)} / ${formatMicClock(MAX_VOICE_SECONDS)}`
+                  : voiceState === 'starting'
+                    ? `${formatMicClock(0)} / ${formatMicClock(MAX_VOICE_SECONDS)}`
+                    : `до ${formatMicClock(MAX_VOICE_SECONDS)}`}
+              </p>
+              <span className={`jr-badge ${voiceBadgeClass}`} role="status">
+                {voiceBadgeLabel}
+              </span>
               <p className="jr-state-text">
                 {!available
                   ? 'Служба Джарвиса остановлена или управляющий API недоступен: голосовая команда недоступна до запуска.'
@@ -1329,26 +1491,6 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                       : `Нажмите микрофон и произнесите фразу. Запись остановится сама через ${MAX_VOICE_SECONDS} с; нажмите ещё раз, чтобы закончить раньше.`}
               </p>
               <div className="jr-voice-controls">
-                <span
-                  className={`jr-badge ${
-                    voiceState === 'recording'
-                      ? 'jr-badge--ok'
-                      : voiceState === 'starting' || voiceState === 'processing'
-                        ? 'jr-badge--muted'
-                        : 'jr-badge--off'
-                  }`}
-                  role="status"
-                >
-                  {voiceState === 'recording'
-                    ? 'Запись'
-                    : voiceState === 'starting'
-                      ? 'Запрос доступа'
-                      : voiceState === 'processing'
-                        ? 'Распознаём'
-                        : voiceResult
-                          ? 'Готово'
-                          : 'Ожидание записи'}
-                </span>
                 {voiceState === 'starting' && (
                   <button type="button" className="jr-btn" onClick={stopVoiceRecording}>
                     Отмена
