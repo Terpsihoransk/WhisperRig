@@ -468,7 +468,7 @@ export function formatOutcome(outcome: string | null | undefined): string {
   if (!text) {
     return '—'
   }
-  return OUTCOME_WORDS[text.toLowerCase()] ?? text
+  return OUTCOME_WORDS[text.toLowerCase()] ?? 'неизвестный исход'
 }
 
 export function outcomeTone(outcome: string | null | undefined): StatusTone {

@@ -201,6 +201,13 @@
   flex: none;
 }
 
+.topbar__clock {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  white-space: nowrap;
+}
+
 .topbar__time {
   font-family: var(--font-mono);
   font-size: var(--text-13);

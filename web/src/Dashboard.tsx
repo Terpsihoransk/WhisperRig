@@ -224,8 +224,10 @@ export function Dashboard({
               {liveText}
             </span>
             <span>{clock.date}</span>
-            <span className="topbar__time">{clock.time}</span>
-            <span>UTC+7</span>
+            <span className="topbar__clock">
+              <span className="topbar__time">{clock.time}</span>
+              <span>UTC+7</span>
+            </span>
             <ThemeToggle theme={theme} onChange={onThemeChange} />
             <button
               type="button"
