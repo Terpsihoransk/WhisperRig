@@ -226,6 +226,8 @@ sealed interface OcAttachmentError {
 
 enum class OcIdleStatus { Interrupted, Error, Failed }
 
+enum class OcChatStatus { Idle, Busy, Done, Interrupted, Error }
+
 private val OC_TIME_FORMAT: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneOffset.ofHours(7))
 private val OC_TIMESTAMP_FORMAT: DateTimeFormatter =
@@ -290,4 +292,19 @@ fun ocIdleStatus(message: OcMessageDto): OcIdleStatus = when {
     message.outcome == "interrupted" -> OcIdleStatus.Interrupted
     !message.error.isNullOrBlank() -> OcIdleStatus.Error
     else -> OcIdleStatus.Failed
+}
+
+/** Состояние чата для бейджа и объявления TalkBack: что сейчас происходит в сессии. */
+fun ocChatStatus(busy: Boolean, streamError: String?, messages: List<OcMessageDto>): OcChatStatus {
+    if (busy) return OcChatStatus.Busy
+    if (streamError != null) return OcChatStatus.Error
+    val last = visibleOcMessages(messages).lastOrNull() ?: return OcChatStatus.Idle
+    return when (last.role) {
+        "idle" -> when (ocIdleStatus(last)) {
+            OcIdleStatus.Interrupted -> OcChatStatus.Interrupted
+            OcIdleStatus.Error, OcIdleStatus.Failed -> OcChatStatus.Error
+        }
+        "assistant" -> OcChatStatus.Done
+        else -> OcChatStatus.Idle
+    }
 }

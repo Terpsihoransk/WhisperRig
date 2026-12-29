@@ -489,7 +489,11 @@
     <string name="opencode_attach_camera">Снять фото</string>
     <string name="opencode_attachment_meta">%1$s, %2$s</string>
     <string name="opencode_remove_attachment">Убрать %1$s</string>
+    <string name="opencode_input_label">Сообщение в сессию</string>
     <string name="opencode_input_hint">Написать в сессию</string>
+    <string name="opencode_status_done">Ответ готов</string>
+    <string name="opencode_status_error">Ошибка ответа</string>
+    <string name="opencode_permission_announce">Запрос разрешения: %1$s</string>
     <string name="opencode_send">Отправить</string>
     <string name="opencode_sending">Отправляем…</string>
     <string name="opencode_agent_label">Агент</string>

@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +63,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +79,7 @@ import ru.whisperrig.data.OC_MAX_ATTACHMENTS
 import ru.whisperrig.data.OcAgentDto
 import ru.whisperrig.data.OcAttachmentDraft
 import ru.whisperrig.data.OcAttachmentError
+import ru.whisperrig.data.OcChatStatus
 import ru.whisperrig.data.OcMessageDto
 import ru.whisperrig.data.OcModelDto
 import ru.whisperrig.data.OcModelRefDto
@@ -86,6 +90,7 @@ import ru.whisperrig.data.OcIdleStatus
 import ru.whisperrig.data.formatOcAttachmentSize
 import ru.whisperrig.data.formatOcClock
 import ru.whisperrig.data.formatOcTimestamp
+import ru.whisperrig.data.ocChatStatus
 import ru.whisperrig.data.ocIdleStatus
 import ru.whisperrig.data.visibleOcMessages
 import ru.whisperrig.ui.theme.MonoTextStyle
@@ -201,6 +206,12 @@ fun OpenCodeScreen(
             ) {
                 if (state.error != null) {
                     ErrorBanner(state.error)
+                }
+                state.actionError?.let {
+                    ErrorBanner(
+                        error = it,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
                 Column(
                     modifier = Modifier
@@ -470,19 +481,44 @@ private fun ChatCard(
     val watchLabel = stringResource(R.string.opencode_watch_switch)
     val visible = visibleOcMessages(state.messages)
     val awaitingAssistant = session.busy && visible.lastOrNull()?.role != "assistant"
+    val chatStatus = ocChatStatus(session.busy, state.streamError, state.messages)
+    val unknownTool = stringResource(R.string.opencode_permission_unknown_tool)
+    val statusLabel = if (state.permissions.isNotEmpty()) {
+        stringResource(
+            R.string.opencode_permission_announce,
+            state.permissions.joinToString(", ") { it.action.ifBlank { unknownTool } },
+        )
+    } else {
+        stringResource(
+            when (chatStatus) {
+                OcChatStatus.Busy -> R.string.opencode_badge_busy
+                OcChatStatus.Done -> R.string.opencode_status_done
+                OcChatStatus.Interrupted -> R.string.opencode_message_interrupted
+                OcChatStatus.Error -> R.string.opencode_status_error
+                OcChatStatus.Idle -> R.string.opencode_badge_free
+            },
+        )
+    }
+    // Автопрокрутка держит хвост ленты, пока пользователь сам не отлистал вверх.
+    var followTail by remember(session.id) { mutableStateOf(true) }
+    LaunchedEffect(messagesScroll.isScrollInProgress) {
+        if (!messagesScroll.isScrollInProgress) {
+            followTail = messagesScroll.maxValue - messagesScroll.value <= 96
+        }
+    }
     LaunchedEffect(session.id, visible.size, state.permissions.size, visible.lastOrNull()?.text, session.busy) {
-        if (messagesScroll.maxValue > 0) {
+        if (followTail && messagesScroll.maxValue > 0) {
             messagesScroll.scrollTo(messagesScroll.maxValue)
         }
     }
 
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
-    var cameraFile by remember { mutableStateOf<File?>(null) }
+    var cameraUriRaw by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraFilePath by rememberSaveable { mutableStateOf<String?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(TakePictureWithGrant()) { success ->
-        val uri = cameraUri
-        val file = cameraFile
-        cameraUri = null
-        cameraFile = null
+        val uri = cameraUriRaw?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val file = cameraFilePath?.let(::File)
+        cameraUriRaw = null
+        cameraFilePath = null
         if (success && uri != null) {
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
@@ -554,11 +590,15 @@ private fun ChatCard(
                 StreamConnectionBadge(state.connection)
                 Spacer(Modifier.weight(1f))
                 OcBadge(
-                    text = stringResource(
-                        if (session.busy) R.string.opencode_badge_busy
-                        else R.string.opencode_badge_free,
-                    ),
-                    accent = session.busy,
+                    text = statusLabel,
+                    accent = session.busy || state.permissions.isNotEmpty(),
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        liveRegion = if (state.permissions.isNotEmpty()) {
+                            LiveRegionMode.Assertive
+                        } else {
+                            LiveRegionMode.Polite
+                        }
+                    },
                 )
             }
             Row(
@@ -581,25 +621,15 @@ private fun ChatCard(
                     modifier = Modifier.semantics { contentDescription = watchLabel },
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                OutlinedButton(
-                    onClick = onInterrupt,
-                    enabled = session.busy && !state.interrupting,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        stringResource(
-                            if (state.interrupting) R.string.opencode_interrupting
-                            else R.string.opencode_interrupt,
-                        ),
-                    )
-                }
+            state.streamError?.let {
+                NoticeBanner(
+                    text = it,
+                    ok = false,
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                )
             }
-            state.actionError?.let { ErrorBanner(it) }
-            state.streamError?.let { NoticeBanner(text = it, ok = false) }
             state.attachmentError?.let { NoticeBanner(text = attachmentErrorText(it), ok = false) }
 
             if (state.messagesError != null) {
@@ -657,6 +687,26 @@ private fun ChatCard(
             }
                 }
 
+            if (session.busy || state.interrupting) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    OutlinedButton(
+                        onClick = onInterrupt,
+                        enabled = !state.interrupting,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (state.interrupting) R.string.opencode_interrupting
+                                else R.string.opencode_interrupt,
+                            ),
+                        )
+                    }
+                }
+            }
+
             val agentOptions = state.agents.map { it.id to it.name.ifBlank { it.id } }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -689,6 +739,7 @@ private fun ChatCard(
                 value = state.input,
                 onValueChange = onInputChange,
                 enabled = !state.sending,
+                label = { Text(stringResource(R.string.opencode_input_label)) },
                 placeholder = { Text(stringResource(R.string.opencode_input_hint)) },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2,
@@ -764,12 +815,12 @@ private fun ChatCard(
                             onAttachmentError(OcAttachmentError.Unreadable(file.name))
                         } else {
                             try {
-                                cameraFile = file
-                                cameraUri = uri
+                                cameraFilePath = file.absolutePath
+                                cameraUriRaw = uri.toString()
                                 cameraLauncher.launch(uri)
                             } catch (e: Exception) {
-                                cameraFile = null
-                                cameraUri = null
+                                cameraFilePath = null
+                                cameraUriRaw = null
                                 file.delete()
                                 onAttachmentError(OcAttachmentError.Unreadable(file.name))
                             }
@@ -1127,7 +1178,7 @@ private fun StreamConnectionBadge(connection: ConnectionState) {
 }
 
 @Composable
-private fun OcBadge(text: String, accent: Boolean) {
+private fun OcBadge(text: String, accent: Boolean, modifier: Modifier = Modifier) {
     Surface(
         color = if (accent) {
             MaterialTheme.colorScheme.primaryContainer
@@ -1140,6 +1191,7 @@ private fun OcBadge(text: String, accent: Boolean) {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
         shape = RoundedCornerShape(4.dp),
+        modifier = modifier,
     ) {
         Text(
             text = text,
