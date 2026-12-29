@@ -856,8 +856,8 @@ label {
   background: var(--panel-2);
 }
 
-:where(button:not(.btn):not(.rail-link):not(.bottom-nav__link):disabled),
-button.btn:disabled {
+/* .btn:disabled задан в components.css: там модификаторы primary/danger поднимают opacity до 0.8. */
+:where(button:not(.btn):not(.rail-link):not(.bottom-nav__link):disabled) {
   opacity: 0.55;
   cursor: not-allowed;
 }
