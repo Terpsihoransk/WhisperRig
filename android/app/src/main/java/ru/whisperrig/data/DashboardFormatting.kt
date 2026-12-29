@@ -202,7 +202,7 @@ fun DashboardData.serverSummary(): String {
         if (cpuTemperature?.celsius != null) {
             add("процессор ${formatTemperature(cpuTemperature)}")
         }
-        add("uptime ${formatUptime(metrics.uptimeSeconds)}")
+        add("время работы ${formatUptime(metrics.uptimeSeconds)}")
     }
     return parts.joinToString(", ")
 }

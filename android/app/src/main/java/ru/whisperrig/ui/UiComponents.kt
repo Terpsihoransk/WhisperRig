@@ -22,13 +22,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.whisperrig.R
 import ru.whisperrig.data.TileStatus
 import ru.whisperrig.ui.theme.WhisperTheme
+
+/** С этого масштаба шрифта однострочные заголовки и нижняя навигация переходят на адаптивную раскладку. */
+internal const val LARGE_FONT_SCALE = 1.3f
+
+@Composable
+internal fun isLargeFont(): Boolean = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
 
 @Composable
 fun WhisperCard(
@@ -96,25 +105,35 @@ fun StatusBadge(status: TileStatus, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun StatusLamp(status: TileStatus, modifier: Modifier = Modifier) {
+fun StatusLamp(status: TileStatus, modifier: Modifier = Modifier, decorative: Boolean = false) {
     val label = statusLabel(status)
     Box(
         modifier = modifier
             .size(10.dp)
             .clip(CircleShape)
             .background(statusContentColor(status))
-            .semantics { contentDescription = label },
+            .then(
+                if (decorative) {
+                    Modifier.clearAndSetSemantics {}
+                } else {
+                    Modifier.semantics { contentDescription = label }
+                },
+            ),
     )
 }
 
 @Composable
-fun ConnectionBadge(connection: ConnectionState) {
+fun ConnectionBadge(connection: ConnectionState, modifier: Modifier = Modifier) {
     val (labelRes, color) = when (connection) {
         ConnectionState.Online -> R.string.connection_online to WhisperTheme.statusColors.ok
         ConnectionState.Connecting -> R.string.connection_connecting to WhisperTheme.statusColors.off
         ConnectionState.Reconnecting -> R.string.connection_reconnecting to WhisperTheme.statusColors.warn
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Box(
             modifier = Modifier
                 .size(8.dp)
@@ -125,6 +144,8 @@ fun ConnectionBadge(connection: ConnectionState) {
             text = stringResource(labelRes),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -8,9 +8,11 @@
     <string name="login_remember">Запомнить это устройство</string>
     <string name="login_submit">Войти</string>
     <string name="login_submitting">Входим…</string>
-    <string name="login_hint">После пяти неудачных попыток вход блокируется на 15 минут. Токен устройства хранится в Android Keystore.</string>
+    <string name="login_hint">После пяти неудачных попыток вход блокируется на 15 минут. Токен устройства хранится в зашифрованном виде.</string>
     <string name="login_error_server_url_required">Укажите адрес сервера</string>
     <string name="login_error_server_url_invalid">Некорректный адрес сервера. Нужен http:// или https://</string>
+    <string name="login_error_server_url_invalid_https">Некорректный адрес сервера. Нужен https://</string>
+    <string name="login_error_server_url_insecure">В этой сборке подключение по http:// отключено — укажите адрес с https://</string>
     <string name="login_error_credentials_required">Введите логин и пароль</string>
     <string name="login_error_network">Не удалось подключиться к серверу. Проверьте адрес и соединение.</string>
     <string name="login_error_unknown">Не удалось выполнить вход</string>
@@ -43,12 +45,10 @@
     <string name="dashboard_metric_disk">Диск</string>
     <string name="dashboard_metric_temperature">Температуры</string>
     <string name="dashboard_metric_temperature_value">CPU %1$s · GPU %2$s · NVMe %3$s</string>
-    <string name="dashboard_metric_uptime">Uptime</string>
+    <string name="dashboard_metric_uptime">Время работы</string>
     <string name="dashboard_metric_load">Нагрузка</string>
     <string name="dashboard_metric_of">%1$s из %2$s</string>
     <string name="dashboard_metric_not_available">—</string>
-    <string name="dashboard_metrics_errors">Ошибки метрик: %1$s</string>
-    <string name="dashboard_sections_title">Разделы</string>
     <string name="section_server">Сервер</string>
     <string name="section_docker">Docker</string>
     <string name="section_dispatcher">Диспетчер</string>
@@ -65,12 +65,12 @@
     <string name="dashboard_problems_title">Проблемы</string>
     <string name="dashboard_problems_empty_title">Проблем нет</string>
     <string name="dashboard_problems_empty_text">Службы, контейнеры, бэкап и подписка без замечаний.</string>
-    <string name="dashboard_problems_count">%1$d</string>
     <string name="dashboard_problem_warning">Внимание</string>
     <string name="dashboard_problem_error">Ошибка</string>
     <string name="dashboard_section_empty">Нет данных раздела</string>
 
     <string name="dashboard_reconnecting_badge">Переподключение</string>
+    <string name="dashboard_active_jobs_more">и ещё %1$d</string>
     <string name="dashboard_source_errors">Ошибки: %1$s</string>
 
     <plurals name="dashboard_active_jobs">
@@ -181,7 +181,7 @@
     <string name="server_metrics_memory">Память</string>
     <string name="server_metrics_disk">Диск %1$s</string>
     <string name="server_metrics_cpu_temp">Процессор</string>
-    <string name="server_metrics_caption">Нагрузка %1$s · GPU %2$s · NVMe %3$s · Uptime %4$s</string>
+    <string name="server_metrics_caption">Нагрузка %1$s · GPU %2$s · NVMe %3$s · Время работы %4$s</string>
     <string name="server_metrics_not_available">—</string>
     <string name="server_metrics_errors">Ошибки: %1$s</string>
     <string name="server_services_title">Сервисы и действия</string>

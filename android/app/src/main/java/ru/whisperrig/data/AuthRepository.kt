@@ -20,13 +20,25 @@ interface AuthRepository {
     suspend fun clearSession()
 }
 
-fun normalizeServerUrl(input: String): String {
+/** Release-манифест запрещает cleartext, поэтому http:// отклоняется до сетевого запроса. */
+class InsecureServerUrlException : IllegalArgumentException("В этой сборке адрес сервера должен начинаться с https://")
+
+fun normalizeServerUrl(input: String, allowCleartextHttp: Boolean = BuildConfig.DEBUG): String {
     val trimmed = input.trim()
     require(trimmed.isNotEmpty()) { "Укажите адрес сервера" }
     val withScheme = when {
         trimmed.startsWith("https://", ignoreCase = true) -> trimmed
-        trimmed.startsWith("http://", ignoreCase = true) -> trimmed
-        trimmed.contains("://") -> throw IllegalArgumentException("Адрес сервера должен начинаться с http:// или https://")
+        trimmed.startsWith("http://", ignoreCase = true) -> {
+            if (!allowCleartextHttp) throw InsecureServerUrlException()
+            trimmed
+        }
+        trimmed.contains("://") -> throw IllegalArgumentException(
+            if (allowCleartextHttp) {
+                "Адрес сервера должен начинаться с http:// или https://"
+            } else {
+                "Адрес сервера должен начинаться с https://"
+            },
+        )
         else -> "https://$trimmed"
     }
     val schemeEnd = withScheme.indexOf("://") + 3

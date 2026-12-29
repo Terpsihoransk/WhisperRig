@@ -189,6 +189,8 @@ fun WhisperRigRoot(container: AppContainer) {
         val wide = maxWidth >= 840.dp
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            // ScaffoldDefaults.contentWindowInsets включают statusBars и displayCutout,
+            // поэтому верхняя панель не уходит под статус-бар и в ландшафте.
             contentWindowInsets = if (showNav) {
                 ScaffoldDefaults.contentWindowInsets
             } else {
@@ -233,13 +235,22 @@ fun WhisperRigRoot(container: AppContainer) {
 @Composable
 private fun AppBottomBar(currentRoute: String, onNavigate: (String) -> Unit) {
     val activeRoute = bottomBarActiveRoute(currentRoute)
+    // При крупном шрифте подписи пяти пунктов не помещаются по ширине и обрезаются снизу,
+    // поэтому остаются иконки, а название пункта уходит в contentDescription для TalkBack.
+    val largeFont = isLargeFont()
     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         bottomItems.forEach { item ->
+            val label = stringResource(item.labelRes)
             NavigationBarItem(
                 selected = item.route == activeRoute,
                 onClick = { onNavigate(item.route) },
-                icon = { Icon(item.icon, contentDescription = null) },
-                label = { Text(stringResource(item.labelRes)) },
+                icon = {
+                    Icon(
+                        item.icon,
+                        contentDescription = if (largeFont) label else null,
+                    )
+                },
+                label = if (largeFont) null else { { Text(label) } },
                 alwaysShowLabel = true,
             )
         }
