@@ -142,7 +142,7 @@
 .me-name {
   font-size: var(--text-14);
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .me-role {
@@ -172,7 +172,7 @@
 
 .crumb {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .topbar__end {
@@ -534,47 +534,6 @@
 }
 
 /* --- дашборд и плитки (сохранённые данные дашборда) --- */
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: var(--space-16);
-  align-items: start;
-}
-
-.tile {
-  display: grid;
-  gap: var(--space-12);
-  min-width: 0;
-}
-
-.tile-wide {
-  grid-column: 1 / -1;
-}
-
-.tile-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
-}
-
-.tile h2 {
-  margin: 0;
-  font-size: var(--text-18);
-}
-
-.tile h3 {
-  margin: var(--space-4) 0 0;
-  font-family: var(--font-body);
-  font-size: var(--text-12);
-  font-weight: 500;
-  color: var(--ink-3);
-  letter-spacing: 0;
-  text-transform: none;
-  line-height: 1.2;
-}
-
 .tile-error {
   margin: 0;
   padding: var(--space-8) var(--space-12);
@@ -618,7 +577,7 @@
   font-size: var(--text-13);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .status-list,
@@ -750,7 +709,7 @@
   color: var(--ink);
   font-size: var(--text-14);
   font-weight: 500;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .device-meta {
@@ -1024,7 +983,7 @@ button.small-button.btn {
   font-size: var(--text-12);
   line-height: 1.55;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* --- модальные диалоги старых разделов --- */
@@ -1344,7 +1303,7 @@ button.small-button.btn {
   font-size: var(--text-12);
   color: var(--ink-3);
   text-align: center;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .metric-strip {
@@ -1369,13 +1328,13 @@ button.small-button.btn {
   font-weight: 500;
   line-height: 1.2;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .metric-cell__label {
   font-size: var(--text-12);
   color: var(--ink-3);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .svc-list {
@@ -1416,14 +1375,14 @@ button.small-button.btn {
 .svc-name {
   font-size: var(--text-14);
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .svc-desc {
   display: block;
   font-size: var(--text-12);
   color: var(--ink-3);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .svc-row__controls {
@@ -1740,7 +1699,7 @@ button.small-button.btn {
   font-weight: 500;
   line-height: 1.15;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .orbit-detail__text {
@@ -1770,7 +1729,7 @@ button.small-button.btn {
 .orbit-field dd {
   margin: 0;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .orbit-detail .btn {
@@ -1832,14 +1791,14 @@ button.small-button.btn {
   line-height: 1.2;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .entity-link__meta {
   font-size: var(--text-12);
   line-height: 1.4;
   color: var(--ink-3);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .entity-link .badge {
@@ -1914,7 +1873,7 @@ button.small-button.btn {
 
 .attention-text {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .run-row {
@@ -1986,7 +1945,7 @@ button.small-button.btn {
   color: var(--ink);
   text-align: right;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 @media (max-width: 1100px) {
@@ -2214,7 +2173,7 @@ button.small-button.btn {
   font-size: var(--text-12);
   line-height: 1.45;
   color: var(--warn);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 @media (max-width: 700px) {
@@ -2370,7 +2329,7 @@ button.small-button.btn {
 .settings-row dd {
   margin: 0;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .settings-toggle-list {
@@ -2405,7 +2364,7 @@ button.small-button.btn {
 .settings-toggle-row__label {
   font-size: var(--text-14);
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .settings-toggle-row .switch {
