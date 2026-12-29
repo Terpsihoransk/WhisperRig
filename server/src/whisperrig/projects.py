@@ -301,21 +301,37 @@ class ProjectService:
                         prefixes[prefix] = name
         return issues, prefixes
 
-    def _scan_run_files(self, warnings: list[str]) -> tuple[list[tuple[Path, dict[str, Any]]], str | None]:
+    @staticmethod
+    def _matches_project(issue: str, canonical: str, prefixes: dict[str, str]) -> bool:
+        prefix = issue.split("-", 1)[0].lower()
+        owner = prefixes.get(prefix)
+        if owner is not None:
+            return owner == canonical
+        return prefix == canonical.lower()
+
+    def _scan_run_files(
+        self,
+        canonical: str,
+        prefixes: dict[str, str],
+    ) -> tuple[list[tuple[Path, dict[str, Any]]], str | None, list[str]]:
         runs_dir = self.sources.runs_dir
         if not runs_dir.is_dir():
-            return [], "Каталог логов запусков не найден"
+            return [], "Каталог логов запусков не найден", []
         try:
             entries = list(runs_dir.iterdir())
         except OSError as exc:
             logger.warning("Каталог логов запусков: %s", type(exc).__name__)
-            return [], f"Не удалось прочитать каталог логов: {type(exc).__name__}"
+            return [], f"Не удалось прочитать каталог логов: {type(exc).__name__}", []
+        warnings: list[str] = []
         files: list[tuple[float, str, Path, dict[str, Any]]] = []
         for path in entries:
             if not is_valid_log_name(path.name):
                 continue
             meta = LOG_META_RE.fullmatch(path.name)
             if meta is None:
+                continue
+            # Предупреждения и лимит файлов — только по логам текущего проекта.
+            if not self._matches_project(meta.group(1), canonical, prefixes):
                 continue
             try:
                 if not path.is_file():
@@ -341,9 +357,10 @@ class ProjectService:
         files.sort(key=lambda item: (item[0], item[1]), reverse=True)
         if len(files) > MAX_LOG_FILES:
             warnings.append(
-                f"Логов запусков больше {MAX_LOG_FILES}: показаны последние {MAX_LOG_FILES} из {len(files)}"
+                f"Логов запусков проекта {canonical} больше {MAX_LOG_FILES}: "
+                f"показаны последние {MAX_LOG_FILES} из {len(files)}"
             )
-        return [(path, meta) for _mtime, _name, path, meta in files[:MAX_LOG_FILES]], None
+        return [(path, meta) for _mtime, _name, path, meta in files[:MAX_LOG_FILES]], None, warnings
 
     def _parse_file(self, path: Path, meta: dict[str, Any]) -> dict[str, Any]:
         key = (str(path), meta["size"], meta["mtime_ns"])
@@ -497,30 +514,21 @@ class ProjectService:
         if canonical is None:
             raise ProjectError(404, "project_not_found", "Проект не найден")
         issues, prefixes = self._issue_index(raw_status, raw_state, canonical)
-        files, scan_error = self._scan_run_files(warnings)
+        files, scan_error, scan_warnings = self._scan_run_files(canonical, prefixes)
+        warnings.extend(scan_warnings)
         if scan_error:
             warnings.append(scan_error)
         pairs = self._active_pairs(raw_status)
         last_job = self._last_job(raw_status)
         project_runs: list[dict[str, Any]] = []
         latest_by_pair: dict[tuple[str, str], tuple[int, str]] = {}
-        candidates: list[tuple[Path, dict[str, Any]]] = []
         for path, meta in files:
-            issue = meta["issue"]
-            prefix = issue.split("-", 1)[0].lower()
-            owner = prefixes.get(prefix)
-            if owner is not None:
-                if owner != canonical:
-                    continue
-            elif prefix != canonical.lower():
-                continue
-            candidates.append((path, meta))
             started_guess = _filename_start_ms(path.name) or 0
-            pair = (issue, meta["role"])
+            pair = (meta["issue"], meta["role"])
             previous = latest_by_pair.get(pair)
             if previous is None or started_guess > previous[0]:
                 latest_by_pair[pair] = (started_guess, path.name)
-        for path, meta in candidates:
+        for path, meta in files:
             parsed = self._parse_file(path, meta)
             if parsed["read_error"]:
                 warnings.append(parsed["read_error"])
