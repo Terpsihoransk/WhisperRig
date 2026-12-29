@@ -19,6 +19,9 @@ import './project.css'
 
 const FLOWER_LIMIT = 6
 const POLL_INTERVAL_MS = 5000
+const COLLAPSED_ROWS = 25
+const TOOLTIP_GAP = 12
+const TOOLTIP_MAX_WIDTH = 264
 const PERIOD_OPTIONS = [
   { days: 1, label: 'Сутки' },
   { days: 7, label: '7 дней' },
@@ -52,6 +55,9 @@ type TipState = {
   stepIndex: number
   x: number
   y: number
+  anchor: Element | null
+  offsetX: number
+  offsetY: number
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -166,7 +172,7 @@ function BloomSvg({
   run: ProjectRun
   maxOut: number
   maxThought: number
-  onTip: (runId: string, stepIndex: number, x: number, y: number) => void
+  onTip: (runId: string, stepIndex: number, anchor: Element, x: number, y: number) => void
   onTipEnd: (runId: string, stepIndex: number) => void
 }) {
   const { geometry, radius } = useMemo(
@@ -216,10 +222,23 @@ function BloomSvg({
         <g
           key={item.index}
           className="bloom-step"
+          tabIndex={0}
+          aria-label={`Шаг ${item.index + 1} из ${run.steps_total}`}
           onPointerEnter={(event: ReactPointerEvent<SVGGElement>) =>
-            onTip(run.log_name, item.index, event.clientX, event.clientY)
+            onTip(run.log_name, item.index, event.currentTarget, event.clientX, event.clientY)
           }
           onPointerLeave={() => onTipEnd(run.log_name, item.index)}
+          onFocus={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect()
+            onTip(
+              run.log_name,
+              item.index,
+              event.currentTarget,
+              rect.left + rect.width / 2,
+              rect.top,
+            )
+          }}
+          onBlur={() => onTipEnd(run.log_name, item.index)}
         >
           <path className={`petal ${item.toolClass}`} d={item.petalPath} />
           {item.filament && (
@@ -270,7 +289,7 @@ function BloomCard({
   maxOut: number
   maxThought: number
   onOpen: (run: ProjectRun) => void
-  onTip: (runId: string, stepIndex: number, x: number, y: number) => void
+  onTip: (runId: string, stepIndex: number, anchor: Element, x: number, y: number) => void
   onTipEnd: (runId: string, stepIndex: number) => void
 }) {
   const outcome = outcomeInfo(run.outcome, run.active)
@@ -374,6 +393,19 @@ function BloomCard({
         )}
       </figcaption>
     </figure>
+  )
+}
+
+function ShowMore({ remaining, onMore }: { remaining: number; onMore: () => void }) {
+  if (remaining <= 0) {
+    return null
+  }
+  return (
+    <div className="project-more">
+      <button type="button" className="btn" onClick={onMore}>
+        Показать ещё {Math.min(COLLAPSED_ROWS, remaining)} из {remaining}
+      </button>
+    </div>
   )
 }
 
@@ -492,62 +524,64 @@ function RunDialog({
             </svg>
           </button>
         </div>
-        {run.summary && <p className="dialog__text">{run.summary}</p>}
-        <div className="dialog__context project-run-facts">
-          <div>
-            <span className="project-fact__label">Проект</span>
-            <span>{project}</span>
-          </div>
-          <div>
-            <span className="project-fact__label">Роль</span>
-            <span>
-              {run.role}: {roleTitle(run.role)}
-            </span>
-          </div>
-          <div>
-            <span className="project-fact__label">Агент</span>
-            <span>{run.agent ?? '—'}</span>
-          </div>
-          <div>
-            <span className="project-fact__label">Пользователь</span>
-            <span>{run.user ?? '—'}</span>
-          </div>
-          <div>
-            <span className="project-fact__label">Старт</span>
-            <span>{formatClock(run.started_at)}</span>
-          </div>
-          <div>
-            <span className="project-fact__label">Длительность</span>
-            <span>
-              {run.active
-                ? `идёт${run.elapsed_ms !== null ? `, ${formatDuration(run.elapsed_ms)}` : ''}`
-                : formatDuration(run.duration_ms)}
-            </span>
-          </div>
-          <div>
-            <span className="project-fact__label">Исход</span>
-            <span className={`badge badge--${outcome.tone}`}>{outcome.text}</span>
-          </div>
-          <div>
-            <span className="project-fact__label">Лог</span>
-            <span className="mono">{run.log_name}</span>
-          </div>
-          <div>
-            <span className="project-fact__label">Сессия OpenCode</span>
-            <span className="mono">{run.session_id ?? 'не указана'}</span>
-          </div>
-          <div>
-            <span className="project-fact__label">Шаги</span>
-            <span>
-              {run.steps_total}, вызовов инструментов {run.tools_total}
-            </span>
-          </div>
-          <div>
-            <span className="project-fact__label">Токены</span>
-            <span>
-              ответ {formatCount(run.output_tokens)}, размышления{' '}
-              {formatCount(run.reasoning_tokens)}, всего {formatCount(run.total_tokens)}
-            </span>
+        <div className="project-run-body">
+          {run.summary && <p className="dialog__text">{run.summary}</p>}
+          <div className="dialog__context project-run-facts">
+            <div>
+              <span className="project-fact__label">Проект</span>
+              <span>{project}</span>
+            </div>
+            <div>
+              <span className="project-fact__label">Роль</span>
+              <span>
+                {run.role}: {roleTitle(run.role)}
+              </span>
+            </div>
+            <div>
+              <span className="project-fact__label">Агент</span>
+              <span>{run.agent ?? '—'}</span>
+            </div>
+            <div>
+              <span className="project-fact__label">Пользователь</span>
+              <span>{run.user ?? '—'}</span>
+            </div>
+            <div>
+              <span className="project-fact__label">Старт</span>
+              <span>{formatClock(run.started_at)}</span>
+            </div>
+            <div>
+              <span className="project-fact__label">Длительность</span>
+              <span>
+                {run.active
+                  ? `идёт${run.elapsed_ms !== null ? `, ${formatDuration(run.elapsed_ms)}` : ''}`
+                  : formatDuration(run.duration_ms)}
+              </span>
+            </div>
+            <div>
+              <span className="project-fact__label">Исход</span>
+              <span className={`badge badge--${outcome.tone}`}>{outcome.text}</span>
+            </div>
+            <div>
+              <span className="project-fact__label">Лог</span>
+              <span className="mono">{run.log_name}</span>
+            </div>
+            <div>
+              <span className="project-fact__label">Сессия OpenCode</span>
+              <span className="mono">{run.session_id ?? 'не указана'}</span>
+            </div>
+            <div>
+              <span className="project-fact__label">Шаги</span>
+              <span>
+                {run.steps_total}, вызовов инструментов {run.tools_total}
+              </span>
+            </div>
+            <div>
+              <span className="project-fact__label">Токены</span>
+              <span>
+                ответ {formatCount(run.output_tokens)}, размышления{' '}
+                {formatCount(run.reasoning_tokens)}, всего {formatCount(run.total_tokens)}
+              </span>
+            </div>
           </div>
         </div>
         <div className="dialog__actions project-run-actions">
@@ -602,8 +636,14 @@ export function ProjectPage({
   const [error, setError] = useState('')
   const [selectedLog, setSelectedLog] = useState<string | null>(null)
   const [tip, setTip] = useState<TipState | null>(null)
+  const [tableLimit, setTableLimit] = useState(COLLAPSED_ROWS)
+  const [stepsLimit, setStepsLimit] = useState(COLLAPSED_ROWS)
+  const [listLimit, setListLimit] = useState(COLLAPSED_ROWS)
+  const [tipHeight, setTipHeight] = useState(0)
+  const tipRef = useRef<HTMLDivElement | null>(null)
   const requestRef = useRef(0)
   const hasActiveRef = useRef(false)
+  const tipVisible = tip !== null
 
   const load = useCallback(
     async (manual: boolean) => {
@@ -667,17 +707,63 @@ export function ProjectPage({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  useEffect(() => {
+    if (!tipVisible) {
+      return
+    }
+    function reposition() {
+      setTip((current) => {
+        const anchor = current?.anchor
+        if (!current || !anchor || !anchor.isConnected) {
+          return current
+        }
+        const rect = anchor.getBoundingClientRect()
+        return { ...current, x: rect.left + current.offsetX, y: rect.top + current.offsetY }
+      })
+    }
+    window.addEventListener('scroll', reposition, true)
+    window.addEventListener('resize', reposition)
+    return () => {
+      window.removeEventListener('scroll', reposition, true)
+      window.removeEventListener('resize', reposition)
+    }
+  }, [tipVisible])
+
+  useEffect(() => {
+    const node = tipRef.current
+    if (!node) {
+      return
+    }
+    const observer = new ResizeObserver(() => {
+      setTipHeight(node.offsetHeight)
+    })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [tipVisible])
+
   function handlePeriodChange(value: number) {
     setDays(value)
     setData(null)
     setError('')
     setSelectedLog(null)
     setTip(null)
+    setTableLimit(COLLAPSED_ROWS)
+    setStepsLimit(COLLAPSED_ROWS)
+    setListLimit(COLLAPSED_ROWS)
     setLoading(true)
   }
 
-  function showTip(runId: string, stepIndex: number, x: number, y: number) {
-    setTip({ runId, stepIndex, x, y })
+  function showTip(runId: string, stepIndex: number, anchor: Element, x: number, y: number) {
+    const rect = anchor.getBoundingClientRect()
+    setTip({
+      runId,
+      stepIndex,
+      x,
+      y,
+      anchor,
+      offsetX: x - rect.left,
+      offsetY: y - rect.top,
+    })
   }
 
   function hideTip(runId: string, stepIndex: number) {
@@ -714,6 +800,14 @@ export function ProjectPage({
     [flowerRuns],
   )
 
+  const stepRows = useMemo(
+    () =>
+      flowerRuns.flatMap((run) =>
+        run.steps.map((step, stepIndex) => ({ run, step, stepIndex })),
+      ),
+    [flowerRuns],
+  )
+
   const selectedRun = selectedLog ? (runByName.get(selectedLog) ?? null) : null
   const tipRun = tip ? (runByName.get(tip.runId) ?? null) : null
   const tipStep = tip && tipRun ? (tipRun.steps[tip.stepIndex] ?? null) : null
@@ -722,6 +816,24 @@ export function ProjectPage({
   const periodLabel =
     PERIOD_OPTIONS.find((option) => option.days === days)?.label.toLowerCase() ?? `${days} дн.`
   const viewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth
+  const viewportHeight = typeof window === 'undefined' ? 768 : window.innerHeight
+  const tipBoxHeight = tipHeight || 140
+  let tipLeft = TOOLTIP_GAP
+  let tipTop = TOOLTIP_GAP
+  if (tip) {
+    tipLeft = Math.min(
+      Math.max(TOOLTIP_GAP, tip.x + TOOLTIP_GAP),
+      Math.max(TOOLTIP_GAP, viewportWidth - TOOLTIP_MAX_WIDTH - TOOLTIP_GAP),
+    )
+    if (tip.y - tipBoxHeight - TOOLTIP_GAP >= TOOLTIP_GAP) {
+      tipTop = tip.y - tipBoxHeight - TOOLTIP_GAP
+    } else {
+      tipTop = Math.min(
+        Math.max(TOOLTIP_GAP, tip.y + 16),
+        Math.max(TOOLTIP_GAP, viewportHeight - tipBoxHeight - TOOLTIP_GAP),
+      )
+    }
+  }
 
   return (
     <div className="project-page">
@@ -987,7 +1099,7 @@ export function ProjectPage({
                       </tr>
                     </thead>
                     <tbody>
-                      {runs.map((run) => {
+                      {runs.slice(0, tableLimit).map((run) => {
                         const outcome = outcomeInfo(run.outcome, run.active)
                         return (
                           <tr key={run.log_name}>
@@ -1022,6 +1134,10 @@ export function ProjectPage({
                     </tbody>
                   </table>
                 </div>
+                <ShowMore
+                  remaining={runs.length - tableLimit}
+                  onMore={() => setTableLimit((limit) => limit + COLLAPSED_ROWS)}
+                />
               </section>
 
               <section className="panel" aria-labelledby="project-steps-title">
@@ -1047,39 +1163,35 @@ export function ProjectPage({
                       </tr>
                     </thead>
                     <tbody>
-                      {flowerRuns.flatMap((run) =>
-                        run.steps.map((step, stepIndex) => {
-                          const extraTools = step.tool_count - step.tools.length
-                          const toolsText =
-                            step.tool_count > 0
-                              ? `${step.tools.join(', ') || 'прочее'}${extraTools > 0 ? ` (+${extraTools})` : ''}`
-                              : 'без инструментов'
-                          return (
-                            <tr key={`${run.log_name}-${stepIndex}`}>
-                              <td data-label="Запуск">
-                                {run.issue} · {run.role}
-                              </td>
-                              <td data-label="№ шага" className="num">
-                                {stepIndex + 1}
-                              </td>
-                              <td data-label="Длительность">
-                                {formatDuration(step.duration_ms)}
-                              </td>
-                              <td data-label="Инструменты">{toolsText}</td>
-                              <td data-label="Вызовов" className="num">
-                                {step.tool_count}
-                              </td>
-                              <td data-label="Ответ" className="num">
-                                {formatCount(step.output_tokens)}
-                              </td>
-                              <td data-label="Размышления" className="num">
-                                {formatCount(step.reasoning_tokens)}
-                              </td>
-                            </tr>
-                          )
-                        }),
-                      )}
-                      {flowerRuns.every((run) => run.steps.length === 0) && (
+                      {stepRows.slice(0, stepsLimit).map(({ run, step, stepIndex }) => {
+                        const extraTools = step.tool_count - step.tools.length
+                        const toolsText =
+                          step.tool_count > 0
+                            ? `${step.tools.join(', ') || 'прочее'}${extraTools > 0 ? ` (+${extraTools})` : ''}`
+                            : 'без инструментов'
+                        return (
+                          <tr key={`${run.log_name}-${stepIndex}`}>
+                            <td data-label="Запуск">
+                              {run.issue} · {run.role}
+                            </td>
+                            <td data-label="№ шага" className="num">
+                              {stepIndex + 1}
+                            </td>
+                            <td data-label="Длительность">{formatDuration(step.duration_ms)}</td>
+                            <td data-label="Инструменты">{toolsText}</td>
+                            <td data-label="Вызовов" className="num">
+                              {step.tool_count}
+                            </td>
+                            <td data-label="Ответ" className="num">
+                              {formatCount(step.output_tokens)}
+                            </td>
+                            <td data-label="Размышления" className="num">
+                              {formatCount(step.reasoning_tokens)}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                      {stepRows.length === 0 && (
                         <tr>
                           <td colSpan={7} data-label="Шаги">
                             В цветках пока нет шагов модели.
@@ -1089,6 +1201,10 @@ export function ProjectPage({
                     </tbody>
                   </table>
                 </div>
+                <ShowMore
+                  remaining={stepRows.length - stepsLimit}
+                  onMore={() => setStepsLimit((limit) => limit + COLLAPSED_ROWS)}
+                />
                 {flowerRuns.some((run) => run.truncated) && (
                   <p className="field__hint">
                     У части запусков в таблице показаны первые{' '}
@@ -1112,7 +1228,7 @@ export function ProjectPage({
                   </span>
                 </div>
                 <ul className="data-list">
-                  {runs.map((run) => {
+                  {runs.slice(0, listLimit).map((run) => {
                     const outcome = outcomeInfo(run.outcome, run.active)
                     return (
                       <li key={run.log_name} className="data-row project-run-row">
@@ -1143,6 +1259,10 @@ export function ProjectPage({
                     )
                   })}
                 </ul>
+                <ShowMore
+                  remaining={runs.length - listLimit}
+                  onMore={() => setListLimit((limit) => limit + COLLAPSED_ROWS)}
+                />
               </section>
             </>
           )}
@@ -1162,12 +1282,10 @@ export function ProjectPage({
 
       {tip && tipRun && tipStep && (
         <div
+          ref={tipRef}
           className="project-tooltip"
           role="tooltip"
-          style={{
-            left: Math.min(Math.max(12, tip.x + 12), Math.max(12, viewportWidth - 276)),
-            top: Math.max(12, tip.y - 12),
-          }}
+          style={{ left: tipLeft, top: tipTop }}
         >
           <strong>
             {tipRun.issue} · {tipRun.role} · шаг {tip.stepIndex + 1} из {tipRun.steps_total}
