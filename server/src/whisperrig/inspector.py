@@ -238,7 +238,7 @@ class InspectorSources:
     disk_statvfs: Callable[[str], os.statvfs_result] = os.statvfs
     clock: Callable[[], float] = time.time
     monotonic: Callable[[], float] = time.monotonic
-    usage_cache_ttl: float = 20.0
+    usage_cache_ttl: float = 120.0
     usage_refresh_background: bool = True
 
     def __post_init__(self) -> None:
