@@ -1156,6 +1156,10 @@ button.small-button.btn {
     justify-items: start;
     text-align: left;
     grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    justify-content: start;
+    width: max-content;
+    max-width: 100%;
     align-items: baseline;
     gap: var(--space-12);
   }
