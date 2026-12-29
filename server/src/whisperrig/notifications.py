@@ -144,10 +144,12 @@ class DeviceHub:
             return lock
 
     def unregister(self, connection: DeviceConnection) -> None:
+        next_connection: DeviceConnection | None = None
         with self._lock:
             items = self._connections.get(connection.device_id)
             if not items:
                 return
+            was_current = items[-1] is connection
             try:
                 items.remove(connection)
             except ValueError:
@@ -155,6 +157,12 @@ class DeviceHub:
             if not items:
                 self._connections.pop(connection.device_id, None)
                 self._delivery_locks.pop(connection.device_id, None)
+            elif was_current:
+                # Актуальным снова стало предыдущее подключение — будим его,
+                # чтобы оно сразу забрало pending-события, не дожидаясь публикации.
+                next_connection = items[-1]
+        if next_connection is not None:
+            next_connection.wake()
 
     def wake_device(self, device_id: int) -> None:
         # Будим только актуальное (последнее) подключение устройства: «зомби»-сокет
