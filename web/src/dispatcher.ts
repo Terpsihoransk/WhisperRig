@@ -38,6 +38,13 @@ export type DispatcherProject = {
   name: string
   counts: Record<string, number>
   total: number
+  enabled: boolean
+}
+
+export type DispatcherProjectActivityResponse = {
+  project: string
+  enabled: boolean
+  project_activity: Record<string, boolean>
 }
 
 export type DispatcherLog = {

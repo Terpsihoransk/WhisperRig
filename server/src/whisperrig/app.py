@@ -36,7 +36,7 @@ from .config import Settings, settings_from_path
 from .control import ServiceControl
 from .dashboard import DashboardService
 from .db import Database
-from .dispatcher import DispatcherService
+from .dispatcher import DispatcherActivityError, DispatcherService
 from .docker import DockerControl
 from .inspector import InspectorSources, SystemInspector
 from .jarvis import MAX_AUDIT_LIMIT, JarvisClient, JarvisError
@@ -115,6 +115,11 @@ class ActionRequestBody(BaseModel):
 class ActionConfirmBody(BaseModel):
     confirmation_id: str = Field(min_length=1, max_length=128)
     word: str | None = Field(default=None, max_length=64)
+
+
+class DispatcherProjectActivityBody(BaseModel):
+    project: str = Field(min_length=1, max_length=100)
+    enabled: bool
 
 
 class QuietHoursBody(BaseModel):
@@ -729,6 +734,26 @@ def create_app(
     @app.get("/api/v1/dispatcher/status")
     def dispatcher_status(_ctx: AuthDep, fresh: bool = Query(default=False)) -> dict[str, Any]:
         return app.state.dispatcher.status(fresh=fresh)
+
+    @app.post("/api/v1/dispatcher/projects/activity")
+    def dispatcher_project_activity(
+        payload: DispatcherProjectActivityBody,
+        request: Request,
+        ctx: AuthDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        try:
+            result = app.state.dispatcher.set_project_activity(payload.project, payload.enabled)
+        except DispatcherActivityError as exc:
+            raise ApiError(exc.status_code, exc.code, exc.message) from exc
+        auth.log_audit(
+            "dispatcher_project_activity",
+            user_id=ctx.user["id"],
+            username=ctx.user["username"],
+            remote_addr=_client_ip(request),
+            details={"project": result["project"], "enabled": result["enabled"]},
+        )
+        return result
 
     @app.get("/api/v1/dispatcher/logs")
     def dispatcher_logs(

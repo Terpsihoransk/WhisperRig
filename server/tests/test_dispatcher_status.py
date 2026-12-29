@@ -9,6 +9,7 @@ import pytest
 
 from whisperrig.dispatcher import (
     DEFAULT_STATUS_SCRIPT,
+    DispatcherActivityError,
     DispatcherLogError,
     DispatcherService,
     DispatcherSources,
@@ -156,6 +157,7 @@ def _write_fixture(tmp_path: Path) -> dict[str, Path]:
         "runs": runs_dir,
         "script": script,
         "new_log": new_log,
+        "activity": tmp_path / "project_activity.json",
     }
 
 
@@ -186,6 +188,7 @@ def _service(tmp_path: Path, runner: FakeRunner) -> tuple[DispatcherService, dic
         state_file=paths["state"],
         runs_dir=paths["runs"],
         status_script=paths["script"],
+        activity_file=paths["activity"],
         run_command=runner,
         clock=lambda: 1798305400.0,
     )
@@ -254,7 +257,7 @@ def test_status_combines_files_processes_projects_and_errors(tmp_path):
     assert list(projects) == ["WhisperRig", "Jarvis", "OnlyState"]
     assert projects["WhisperRig"]["counts"] == {"Выполнено": 1, "Бэклог": 2, "Разработка": 1}
     assert projects["WhisperRig"]["total"] == 4
-    assert projects["Jarvis"] == {"name": "Jarvis", "counts": {}, "total": 0}
+    assert projects["Jarvis"] == {"name": "Jarvis", "counts": {}, "total": 0, "enabled": True}
     assert projects["OnlyState"]["total"] == 1
 
     assert [item["name"] for item in data["logs"]] == [
@@ -674,3 +677,59 @@ def test_logs_limit_total_and_unreadable_runs_dir(tmp_path, monkeypatch):
     assert failed["total"] == 0
     warnings = " | ".join(service.status(fresh=True)["warnings"])
     assert "Не удалось прочитать каталог логов: PermissionError" in warnings
+
+
+def test_project_activity_file_sets_enabled_flags(tmp_path):
+    runner = FakeRunner(status_payload=_status_payload())
+    service, paths = _service(tmp_path, runner)
+
+    data = service.status(fresh=True)
+    assert {item["name"]: item["enabled"] for item in data["projects"]} == {
+        "WhisperRig": True,
+        "Jarvis": True,
+        "OnlyState": True,
+    }
+
+    paths["activity"].write_text(
+        json.dumps({"version": 1, "projects": {"WhisperRig": False, "Jarvis": True}}),
+        encoding="utf-8",
+    )
+    data = service.status(fresh=True)
+    assert {item["name"]: item["enabled"] for item in data["projects"]} == {
+        "WhisperRig": False,
+        "Jarvis": True,
+        "OnlyState": True,
+    }
+
+
+def test_set_project_activity_writes_file_and_invalidates_status_cache(tmp_path):
+    runner = FakeRunner(status_payload=_status_payload())
+    service, paths = _service(tmp_path, runner)
+
+    first = service.status()
+    assert all(item["enabled"] for item in first["projects"])
+    paths["activity"].write_text(
+        json.dumps({"version": 1, "projects": {"Jarvis": False}}),
+        encoding="utf-8",
+    )
+
+    result = service.set_project_activity("WhisperRig", False)
+    assert result["project"] == "WhisperRig"
+    assert result["enabled"] is False
+    assert result["project_activity"] == {"Jarvis": False, "WhisperRig": False}
+    assert json.loads(paths["activity"].read_text(encoding="utf-8")) == {
+        "version": 1,
+        "projects": {"Jarvis": False, "WhisperRig": False},
+    }
+
+    after = service.status()
+    assert {item["name"]: item["enabled"] for item in after["projects"]} == {
+        "WhisperRig": False,
+        "Jarvis": False,
+        "OnlyState": True,
+    }
+
+    with pytest.raises(DispatcherActivityError) as exc:
+        service.set_project_activity("Nope", False)
+    assert exc.value.status_code == 404
+    assert exc.value.code == "project_not_found"

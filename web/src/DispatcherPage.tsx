@@ -9,6 +9,7 @@ import type {
   DispatcherLog,
   DispatcherLogResponse,
   DispatcherLogsResponse,
+  DispatcherProjectActivityResponse,
   DispatcherStatus,
 } from './dispatcher'
 import type { ActionResult, Confirmation } from './server'
@@ -219,6 +220,8 @@ export function DispatcherPage({
   const [logData, setLogData] = useState<DispatcherLogResponse | null>(null)
   const [logLoading, setLogLoading] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
+  const [busyProject, setBusyProject] = useState<string | null>(null)
+  const [projectActivityError, setProjectActivityError] = useState('')
 
   const loadStatus = useCallback(async (showSpinner = false, fresh = false) => {
     if (showSpinner) {
@@ -255,6 +258,61 @@ export function DispatcherPage({
       setLogListLoading(false)
     }
   }, [])
+
+  async function toggleProjectActivity(name: string, nextEnabled: boolean) {
+    if (busyProject) {
+      return
+    }
+    const previousEnabled = status?.projects.find((item) => item.name === name)?.enabled ?? !nextEnabled
+    setBusyProject(name)
+    setProjectActivityError('')
+    setStatus((prev) =>
+      prev
+        ? {
+            ...prev,
+            projects: prev.projects.map((item) =>
+              item.name === name ? { ...item, enabled: nextEnabled } : item,
+            ),
+          }
+        : prev,
+    )
+    try {
+      const result = await apiFetch<DispatcherProjectActivityResponse>(
+        '/api/v1/dispatcher/projects/activity',
+        {
+          method: 'POST',
+          body: JSON.stringify({ project: name, enabled: nextEnabled }),
+        },
+      )
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              projects: prev.projects.map((item) =>
+                item.name === name ? { ...item, enabled: result.enabled } : item,
+              ),
+            }
+          : prev,
+      )
+      void loadStatus(false, true)
+    } catch (err) {
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              projects: prev.projects.map((item) =>
+                item.name === name ? { ...item, enabled: previousEnabled } : item,
+              ),
+            }
+          : prev,
+      )
+      setProjectActivityError(
+        `Не удалось переключить проект «${name}»: ${errorMessage(err, 'попробуйте ещё раз')}`,
+      )
+    } finally {
+      setBusyProject(null)
+    }
+  }
 
   useEffect(() => {
     // Начальная загрузка статуса и опрос каждые 5 секунд, пока открыта вкладка.
@@ -687,25 +745,59 @@ export function DispatcherPage({
               </h2>
               <span className="panel__meta">распределение задач из state.json</span>
             </div>
+            {projectActivityError ? (
+              <p className="tile-error" role="alert">
+                {projectActivityError}
+              </p>
+            ) : null}
             {status.projects.length === 0 ? (
               <p className="muted">Проектов в состоянии диспетчера нет.</p>
             ) : (
               <ul className="service-actions-list">
                 {status.projects.map((project) => (
-                  <li key={project.name}>
+                  <li
+                    key={project.name}
+                    className={project.enabled ? undefined : 'dispatcher-project--off'}
+                  >
                     <div className="service-action-head">
-                      {onOpenProject ? (
-                        <button
-                          type="button"
-                          className="link-button"
-                          onClick={() => onOpenProject(project.name)}
-                        >
-                          {project.name}
-                        </button>
-                      ) : (
-                        <span className="status-name">{project.name}</span>
-                      )}
-                      <span className="muted small">задач: {project.total}</span>
+                      <span className="dispatcher-project-title">
+                        {onOpenProject ? (
+                          <button
+                            type="button"
+                            className="link-button"
+                            onClick={() => onOpenProject(project.name)}
+                          >
+                            {project.name}
+                          </button>
+                        ) : (
+                          <span className="status-name">{project.name}</span>
+                        )}
+                        <QuietStatus tone={project.enabled ? 'ok' : 'off'}>
+                          {project.enabled ? 'Активен' : 'Отключён'}
+                        </QuietStatus>
+                      </span>
+                      <span className="dispatcher-project-actions">
+                        <span className="muted small">задач: {project.total}</span>
+                        <span className="dispatcher-project-toggle">
+                          <span className="muted small">Отслеживать</span>
+                          <button
+                            type="button"
+                            className="switch"
+                            role="switch"
+                            aria-checked={project.enabled}
+                            aria-label={`Отслеживать проект ${project.name}: ${
+                              project.enabled ? 'включено' : 'выключено'
+                            }`}
+                            aria-busy={busyProject === project.name}
+                            disabled={busyProject !== null}
+                            onClick={() => void toggleProjectActivity(project.name, !project.enabled)}
+                          >
+                            <span className="switch__track">
+                              <span className="switch__thumb" />
+                            </span>
+                          </button>
+                        </span>
+                      </span>
                     </div>
                     {Object.keys(project.counts).length > 0 && (
                       <div className="cluster">
