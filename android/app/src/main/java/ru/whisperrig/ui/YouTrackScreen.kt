@@ -994,10 +994,7 @@ private fun IssueDetailContent(
                     )
                 }
                 item {
-                    Text(
-                        text = issue.description.ifBlank { "—" },
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                    AgentsMarkdown(text = issue.description.ifBlank { "—" })
                 }
 
                 item {
