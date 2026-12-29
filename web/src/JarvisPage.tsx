@@ -409,6 +409,8 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [serviceDialog, setServiceDialog] = useState<ServiceDialog | null>(null)
   const [pending, setPending] = useState<Confirmation | null>(null)
   const voiceRecorderRef = useRef<VoiceRecorder | null>(null)
+  const micButtonRef = useRef<HTMLButtonElement | null>(null)
+  const prevVoiceStateRef = useRef<VoiceState>('idle')
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const audioUrlRef = useRef('')
   const modalTriggerRef = useRef<HTMLElement | null>(null)
@@ -496,6 +498,17 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       }
     }
   }, [])
+
+  useEffect(() => {
+    const previous = prevVoiceStateRef.current
+    prevVoiceStateRef.current = voiceState
+    const restored =
+      (previous === 'starting' && (voiceState === 'recording' || voiceState === 'idle')) ||
+      (previous === 'processing' && voiceState === 'idle')
+    if (restored && (!document.activeElement || document.activeElement === document.body)) {
+      micButtonRef.current?.focus()
+    }
+  }, [voiceState])
 
   const service = status?.service
   const available = Boolean(status?.available)
@@ -1262,6 +1275,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
             </div>
             <div className="jr-voice-box">
               <button
+                ref={micButtonRef}
                 type="button"
                 className={`jr-mic-btn${voiceState === 'recording' ? ' jr-mic-btn--recording' : ''}`}
                 aria-label={
@@ -1308,7 +1322,11 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
               <p className="jr-state-text">
                 {!available
                   ? 'Служба Джарвиса остановлена или управляющий API недоступен: голосовая команда недоступна до запуска.'
-                  : `Нажмите микрофон и произнесите фразу. Запись остановится сама через ${MAX_VOICE_SECONDS} с; нажмите ещё раз, чтобы закончить раньше.`}
+                  : voiceState === 'starting'
+                    ? 'Разрешите доступ к микрофону в браузере. Если запрос не появился, нажмите «Отмена».'
+                    : voiceState === 'recording'
+                      ? `Идёт запись: она остановится сама через ${MAX_VOICE_SECONDS} с; нажмите микрофон, чтобы закончить раньше.`
+                      : `Нажмите микрофон и произнесите фразу. Запись остановится сама через ${MAX_VOICE_SECONDS} с; нажмите ещё раз, чтобы закончить раньше.`}
               </p>
               <div className="jr-voice-controls">
                 <span
@@ -1331,6 +1349,11 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                           ? 'Готово'
                           : 'Ожидание записи'}
                 </span>
+                {voiceState === 'starting' && (
+                  <button type="button" className="jr-btn" onClick={stopVoiceRecording}>
+                    Отмена
+                  </button>
+                )}
                 <span className="jr-voice-toggle">
                   <Switch
                     checked={synthesize}
