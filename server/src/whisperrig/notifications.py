@@ -49,6 +49,12 @@ DEFAULT_QUIET_END = 8 * 60
 SUBSCRIPTION_THRESHOLD = 90
 AGENT_SUCCESS_OUTCOMES = {"success", "ok", "succeeded"}
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+EPHEMERAL_CONTAINER_RE = re.compile(r"^(?:testcontainers[-_]|ryuk(?:$|[-_]))", re.IGNORECASE)
+
+
+def is_ephemeral_container_name(name: str) -> bool:
+    """Кратковременные контейнеры тестов (Testcontainers/Ryuk) не попадают в наблюдение."""
+    return bool(EPHEMERAL_CONTAINER_RE.match(name.strip()))
 
 
 class NotificationError(Exception):
@@ -602,6 +608,8 @@ class NotificationService:
                     if not isinstance(item, dict) or not item.get("name"):
                         continue
                     name = str(item["name"])
+                    if is_ephemeral_container_name(name):
+                        continue
                     state = str(item.get("state") or "unknown")
                     health = item.get("health")
                     ok = state == "running" and health != "unhealthy"
@@ -715,7 +723,9 @@ class NotificationService:
             services = {unit: dict(data) for unit, data in current["services"].items()}
         docker = None
         if current["docker"] is not None:
-            docker = {name: dict(data) for name, data in current["docker"].items()}
+            docker = {
+                name: {**dict(data), "confirmed": True, "seen": 2} for name, data in current["docker"].items()
+            }
         dispatcher = None
         if current["dispatcher"] is not None:
             dispatcher = {
@@ -820,13 +830,29 @@ class NotificationService:
                 else:
                     prev_docker = state["docker"]
                     cur_docker = dict(current["docker"])
-                    for name in prev_docker:
-                        if name not in cur_docker:
-                            cur_docker[name] = {"ok": False, "detail": "контейнер не найден"}
+                    for name in list(prev_docker):
+                        if name in cur_docker:
+                            continue
+                        old = prev_docker[name]
+                        if not old.get("confirmed", True):
+                            # Контейнер видели меньше двух снимков — пропал без алерта.
+                            prev_docker.pop(name, None)
+                            continue
+                        cur_docker[name] = {"ok": False, "detail": "контейнер не найден"}
                     for name, cur in cur_docker.items():
                         old = prev_docker.get(name)
                         if old is None:
-                            prev_docker[name] = dict(cur)
+                            # Новый контейнер: алерт возможен только после подтверждения
+                            # двумя последовательными рабочими снимками.
+                            prev_docker[name] = {**cur, "confirmed": False, "seen": 1}
+                            continue
+                        if not old.get("confirmed", True):
+                            was_ok = bool(old.get("ok"))
+                            old["seen"] = int(old.get("seen") or 1) + 1
+                            old["detail"] = cur["detail"]
+                            old["ok"] = bool(cur["ok"])
+                            if old["seen"] >= 2 and was_ok and cur["ok"]:
+                                old["confirmed"] = True
                             continue
                         if old["ok"] and not cur["ok"]:
                             old["ok"] = False

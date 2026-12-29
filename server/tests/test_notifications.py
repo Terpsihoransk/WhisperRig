@@ -435,6 +435,70 @@ def test_evaluate_snapshot_service_container_transitions_and_recovery(tmp_path):
     assert {item["kind"] for item in docker_up} == {"recovery"}
 
 
+def test_evaluate_snapshot_ignores_transient_and_testcontainers(tmp_path):
+    h = Harness(tmp_path)
+    snapshot = healthy_snapshot()
+    snapshot["docker"]["containers"].append(
+        {
+            "name": "testcontainers-ryuk-b151c01a027f",
+            "state": "running",
+            "status": "Up 1 second",
+            "health": None,
+        }
+    )
+    assert h.service.evaluate_snapshot(clone_snapshot(snapshot)) == []
+
+    transient = clone_snapshot(snapshot)
+    transient["docker"]["containers"].append(
+        {"name": "stoic_banach", "state": "running", "status": "Up 1 second", "health": None}
+    )
+    assert h.service.evaluate_snapshot(transient) == []
+
+    # Кратковременный контейнер исчез в следующем снимке — алерта и ложного recovery нет.
+    gone = clone_snapshot(snapshot)
+    assert h.service.evaluate_snapshot(gone) == []
+    assert h.service.evaluate_snapshot(gone) == []
+
+    # Ryuk/Testcontainers не попадает в наблюдение даже при остановке.
+    stopped_ryuk = clone_snapshot(snapshot)
+    stopped_ryuk["docker"]["containers"].append(
+        {
+            "name": "testcontainers-ryuk-b151c01a027f",
+            "state": "exited",
+            "status": "Exited (1)",
+            "health": None,
+        }
+    )
+    assert h.service.evaluate_snapshot(stopped_ryuk) == []
+    assert h.service.evaluate_snapshot(clone_snapshot(snapshot)) == []
+
+
+def test_evaluate_snapshot_long_lived_container_alerts_after_two_snapshots(tmp_path):
+    h = Harness(tmp_path)
+    snapshot = healthy_snapshot()
+    assert h.service.evaluate_snapshot(clone_snapshot(snapshot)) == []
+
+    with_new = clone_snapshot(snapshot)
+    with_new["docker"]["containers"].append(
+        {"name": "grafana", "state": "running", "status": "Up 1 second", "health": "healthy"}
+    )
+    # Появился впервые — ещё не подтверждён; второй рабочий снимок подтверждает контейнер.
+    assert h.service.evaluate_snapshot(with_new) == []
+    assert h.service.evaluate_snapshot(clone_snapshot(with_new)) == []
+
+    down = clone_snapshot(with_new)
+    container = down["docker"]["containers"][-1]
+    container["state"] = "exited"
+    container["status"] = "Exited (1)"
+    container["health"] = None
+    created = h.service.evaluate_snapshot(down)
+    assert [item["title"] for item in created] == ["Контейнер остановлен"]
+    assert created[0]["data"]["container"] == "grafana"
+
+    recovered = h.service.evaluate_snapshot(clone_snapshot(with_new))
+    assert [item["title"] for item in recovered] == ["Контейнер восстановлен"]
+
+
 def test_evaluate_snapshot_respects_category_and_quiet_rules(tmp_path):
     clock = MutableClock(datetime(2026, 12, 27, 23, 30, tzinfo=TZ))
     h = Harness(tmp_path, clock)
