@@ -112,13 +112,19 @@ class DeviceHub:
     """Реестр активных WebSocket-подключений устройств."""
 
     def __init__(self) -> None:
-        self._connections: dict[int, set[DeviceConnection]] = {}
+        # Список хранит порядок регистрации: последнее подключение устройства — актуальное.
+        self._connections: dict[int, list[DeviceConnection]] = {}
         self._delivery_locks: dict[int, asyncio.Lock] = {}
         self._lock = threading.Lock()
 
     def register(self, connection: DeviceConnection) -> None:
         with self._lock:
-            self._connections.setdefault(connection.device_id, set()).add(connection)
+            self._connections.setdefault(connection.device_id, []).append(connection)
+
+    def is_current(self, connection: DeviceConnection) -> bool:
+        with self._lock:
+            items = self._connections.get(connection.device_id)
+            return bool(items) and items[-1] is connection
 
     def delivery_lock(self, device_id: int) -> asyncio.Lock:
         # Доставка pending-событий на устройство идёт строго по одному циклу,
@@ -135,15 +141,21 @@ class DeviceHub:
             items = self._connections.get(connection.device_id)
             if not items:
                 return
-            items.discard(connection)
+            try:
+                items.remove(connection)
+            except ValueError:
+                return
             if not items:
                 self._connections.pop(connection.device_id, None)
                 self._delivery_locks.pop(connection.device_id, None)
 
     def wake_device(self, device_id: int) -> None:
+        # Будим только актуальное (последнее) подключение устройства: «зомби»-сокет
+        # не должен первым взять блокировку и отправить событие в мёртвый буфер.
         with self._lock:
-            connections = list(self._connections.get(device_id, ()))
-        for connection in connections:
+            items = self._connections.get(device_id)
+            connection = items[-1] if items else None
+        if connection is not None:
             connection.wake()
 
 
@@ -174,61 +186,67 @@ class NotificationService:
         return moment.astimezone(UTC).isoformat(timespec="seconds")
 
     @staticmethod
-    def _category_pref(
-        conn: Any,
-        user_id: int,
+    def _category_prefs(conn: Any, user_id: int) -> dict[tuple[int, str], bool]:
+        rows = conn.execute(
+            "SELECT device_id, category, enabled FROM notification_preferences WHERE user_id = ?",
+            (user_id,),
+        ).fetchall()
+        return {(int(row["device_id"]), row["category"]): bool(row["enabled"]) for row in rows}
+
+    @staticmethod
+    def _resolve_category(
+        prefs: dict[tuple[int, str], bool],
         device_id: int,
         category: str,
     ) -> tuple[bool, str]:
-        rows = conn.execute(
-            "SELECT device_id, enabled FROM notification_preferences "
-            "WHERE user_id = ? AND category = ? AND device_id IN (0, ?)",
-            (user_id, category, device_id),
-        ).fetchall()
-        by_device = {row["device_id"]: bool(row["enabled"]) for row in rows}
-        if device_id in by_device:
-            return by_device[device_id], "device"
-        if 0 in by_device:
-            return by_device[0], "user"
+        if (device_id, category) in prefs:
+            return prefs[(device_id, category)], "device"
+        if (0, category) in prefs:
+            return prefs[(0, category)], "user"
         return True, "default"
 
     @staticmethod
-    def _quiet_pref(conn: Any, user_id: int, device_id: int) -> tuple[dict[str, Any], str]:
+    def _quiet_prefs(conn: Any, user_id: int) -> dict[int, dict[str, Any]]:
         rows = conn.execute(
             "SELECT device_id, enabled, start_minute, end_minute FROM notification_quiet_hours "
-            "WHERE user_id = ? AND device_id IN (0, ?)",
-            (user_id, device_id),
+            "WHERE user_id = ?",
+            (user_id,),
         ).fetchall()
-        by_device = {row["device_id"]: row for row in rows}
-        row = by_device.get(device_id) or by_device.get(0)
-        if row is None:
-            return (
-                {
-                    "enabled": DEFAULT_QUIET_ENABLED,
-                    "start_minute": DEFAULT_QUIET_START,
-                    "end_minute": DEFAULT_QUIET_END,
-                },
-                "default",
-            )
-        source = "device" if device_id in by_device else "user"
-        return (
-            {
+        return {
+            int(row["device_id"]): {
                 "enabled": bool(row["enabled"]),
                 "start_minute": int(row["start_minute"]),
                 "end_minute": int(row["end_minute"]),
+            }
+            for row in rows
+        }
+
+    @staticmethod
+    def _resolve_quiet(quiet_prefs: dict[int, dict[str, Any]], device_id: int) -> tuple[dict[str, Any], str]:
+        if device_id in quiet_prefs:
+            return quiet_prefs[device_id], "device"
+        if 0 in quiet_prefs:
+            return quiet_prefs[0], "user"
+        return (
+            {
+                "enabled": DEFAULT_QUIET_ENABLED,
+                "start_minute": DEFAULT_QUIET_START,
+                "end_minute": DEFAULT_QUIET_END,
             },
-            source,
+            "default",
         )
 
     def get_settings(self, user_id: int, device_id: int) -> dict[str, Any]:
         with self.db.connect() as conn:
-            categories: dict[str, bool] = {}
-            items: list[dict[str, Any]] = []
-            for key, label in CATEGORIES:
-                enabled, source = self._category_pref(conn, user_id, device_id, key)
-                categories[key] = enabled
-                items.append({"key": key, "label": label, "enabled": enabled, "source": source})
-            quiet, quiet_source = self._quiet_pref(conn, user_id, device_id)
+            category_prefs = self._category_prefs(conn, user_id)
+            quiet_prefs = self._quiet_prefs(conn, user_id)
+        categories: dict[str, bool] = {}
+        items: list[dict[str, Any]] = []
+        for key, label in CATEGORIES:
+            enabled, source = self._resolve_category(category_prefs, device_id, key)
+            categories[key] = enabled
+            items.append({"key": key, "label": label, "enabled": enabled, "source": source})
+        quiet, quiet_source = self._resolve_quiet(quiet_prefs, device_id)
         return {
             "device_id": device_id,
             "categories": categories,
@@ -365,6 +383,8 @@ class NotificationService:
                     "ORDER BY id DESC LIMIT 1 OFFSET 5000)",
                     (uid, uid),
                 )
+                category_prefs = self._category_prefs(conn, uid)
+                quiet_prefs = self._quiet_prefs(conn, uid)
                 devices = conn.execute(
                     "SELECT id FROM devices WHERE user_id = ? AND revoked_at IS NULL ORDER BY id",
                     (uid,),
@@ -373,11 +393,11 @@ class NotificationService:
                     devices = [row for row in devices if int(row["id"]) in allowed_devices]
                 for device_row in devices:
                     did = int(device_row["id"])
-                    enabled, _source = self._category_pref(conn, uid, did, category)
+                    enabled, _source = self._resolve_category(category_prefs, did, category)
                     if not enabled:
                         status, reason = "suppressed", "category_disabled"
                     else:
-                        quiet, _quiet_source = self._quiet_pref(conn, uid, did)
+                        quiet, _quiet_source = self._resolve_quiet(quiet_prefs, did)
                         if is_quiet_time(quiet, moment):
                             status, reason = "suppressed", "quiet_hours"
                         else:
@@ -432,6 +452,8 @@ class NotificationService:
             if device is None:
                 return []
             uid = int(device["user_id"])
+            category_prefs = self._category_prefs(conn, uid)
+            quiet_prefs = self._quiet_prefs(conn, uid)
             moment = self._now()
             updated_at = self._now_iso(moment)
             if last_event_id is not None:
@@ -456,7 +478,7 @@ class NotificationService:
             result: list[dict[str, Any]] = []
             for row in rows:
                 event_id = int(row["id"])
-                enabled, _source = self._category_pref(conn, uid, device_id, row["category"])
+                enabled, _source = self._resolve_category(category_prefs, device_id, row["category"])
                 if not enabled:
                     conn.execute(
                         "UPDATE notification_deliveries SET status = 'suppressed', "
@@ -465,7 +487,7 @@ class NotificationService:
                         ("category_disabled", updated_at, event_id, device_id),
                     )
                     continue
-                quiet, _quiet_source = self._quiet_pref(conn, uid, device_id)
+                quiet, _quiet_source = self._resolve_quiet(quiet_prefs, device_id)
                 if is_quiet_time(quiet, moment):
                     conn.execute(
                         "UPDATE notification_deliveries SET status = 'suppressed', "
@@ -658,14 +680,13 @@ class NotificationService:
         jarvis_section = sections.get("jarvis") if isinstance(sections, dict) else None
         if isinstance(jarvis_section, dict):
             jarvis_service = services.get("jarvis-voice") if services is not None else None
-            service_down = jarvis_service is not None and not jarvis_service["ok"]
-            ok = jarvis_section.get("status") != "error" and not jarvis_section.get("error")
-            detail = jarvis_section.get("error") or jarvis_section.get("summary") or "работает"
-            if service_down:
-                # Падение jarvis-voice уже отслеживает категория service.
-                ok = True
-                detail = "падение сервиса отслеживает категория service"
-            jarvis = {"ok": ok, "detail": str(detail)}
+            # При упавшем jarvis-voice состояние раздела недостоверно: падение уже
+            # отслеживает категория service, а оценку перехода jarvis пропускаем,
+            # иначе подъём сервиса даёт ложное «Джарвис восстановлен».
+            if jarvis_service is None or jarvis_service["ok"]:
+                ok = jarvis_section.get("status") != "error" and not jarvis_section.get("error")
+                detail = jarvis_section.get("error") or jarvis_section.get("summary") or "работает"
+                jarvis = {"ok": ok, "detail": str(detail)}
         return {
             "services": services,
             "docker": docker,

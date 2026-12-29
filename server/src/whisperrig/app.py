@@ -853,6 +853,10 @@ def create_app(
         async def deliver_pending() -> None:
             nonlocal cursor
             async with delivery_lock:
+                # pending-события доставляет только последнее подключение устройства;
+                # старое (ещё не закрытое по heartbeat) их не забирает.
+                if not hub.is_current(connection):
+                    return
                 pending = await run_in_threadpool(
                     notifications_service.pending_deliveries, ctx.device["id"], cursor
                 )
