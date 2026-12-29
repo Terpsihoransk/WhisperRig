@@ -201,7 +201,7 @@ fun MetricBar(
 }
 
 @Composable
-fun LogBlock(lines: List<String>, label: String) {
+fun LogBlock(lines: List<String>, label: String, wrapLines: Boolean = false) {
     val scroll = rememberScrollState()
     val horizontal = rememberScrollState()
     Surface(
@@ -214,11 +214,12 @@ fun LogBlock(lines: List<String>, label: String) {
                 text = lines.joinToString("\n"),
                 style = MonoTextStyle,
                 color = MaterialTheme.colorScheme.onSurface,
+                softWrap = wrapLines,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 72.dp, max = 320.dp)
                     .verticalScroll(scroll)
-                    .horizontalScroll(horizontal)
+                    .then(if (wrapLines) Modifier else Modifier.horizontalScroll(horizontal))
                     .padding(12.dp)
                     .semantics { contentDescription = label },
             )
