@@ -293,3 +293,26 @@ flex-контейнер строки (`justify-content: space-between`) не с�
   показывает ошибку «Запрос разрешения не найден или уже обработан» плашкой `role="alert"`.
   Блок с кнопками «Разрешить»/«Отклонить» исчезает, повторный клик невозможен; успешные
   `allow` и `reject` работают как раньше.
+
+## Кнопки дизайн-системы и стили OpenCode (WR-63)
+
+После WR-45 стили кнопок OpenCode и общих кнопок приложения синхронизированы с дизайн-пакетом;
+значения из этого раздела — целевые.
+
+- У отключённых цветных кнопок `.btn--primary:disabled` и `.btn--danger:disabled` в
+  `web/src/components.css` `opacity: 0.8`, как у `.oc-btn--primary:disabled` и
+  `.oc-btn--danger:disabled` в `web/src/opencode.css`: тёмная надпись `--accent-ink` /
+  `--error-ink` при 0.55 не держит контраст 4.5:1 (замер при 0.8: 8.72:1 и 4.93:1).
+  Нейтральные `.btn:disabled` и `.btn--ghost:disabled` остаются с `opacity: 0.55` и
+  `cursor: not-allowed`. Дублирующее правило `button.btn:disabled` из `web/src/styles.css`
+  убрано: его специфичность (0,2,1) перебивала `.btn--primary:disabled` (0,2,0), потому что
+  `web/src/main.tsx` подключает `components.css` раньше `styles.css`. В `styles.css` осталось
+  `:where(button:not(.btn):not(.rail-link):not(.bottom-nav__link):disabled)` с нулевой
+  специфичностью. Те же правила есть в `docs/design/system/components.css` (и пояснение в
+  `docs/design/system/index.html`), поэтому макет и приложение совпадают.
+- Сброс шрифта и цвета в `.oc-root` задан как `.oc-root :where(button, select, textarea)`
+  со специфичностью (0,1,0) и не перебивает модификаторы кнопок. Целевые значения элементов
+  OpenCode: `.oc-btn` 14px / 500 (немодифицированная кнопка «Отклонить»), `.oc-btn--ghost`
+  цвет `--oc-ink-2`, `.oc-session-link` 13px, `.oc-watch` 14px. Они не должны возвращаться
+  к наследуемым 16px / 400; закреплены комментарием в `web/src/opencode.css` и разделом
+  WR-63 в `docs/opencode.md` и `docs/design/README.md`.

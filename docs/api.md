@@ -227,7 +227,11 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   `--oc-accent` / `--oc-error` (контраст ≥ 4.5:1), в `disabled` у них `opacity: 0.8`
   вместо 0.55 у остальных `.oc-btn`, чтобы надпись оставалась читаемой. Сброс шрифта и
   цвета у `button`, `select`, `textarea` в `.oc-root` задан через `:where(...)` и не
-  перебивает цвета модификаторов кнопок.
+  перебивает цвета модификаторов кнопок. Целевые значения элементов OpenCode зафиксированы
+  в WR-63 и совпадают с дизайн-пакетом: `.oc-btn` 14px/500, `.oc-btn--ghost` цвет
+  `--oc-ink-2`, `.oc-session-link` 13px, `.oc-watch` 14px; у отключённых цветных кнопок
+  `.btn--primary:disabled`/`.btn--danger:disabled` в `web/src/components.css` и
+  `docs/design/system/components.css` тоже `opacity: 0.8`.
 - Подписки на сессии OpenCode (`opencode_reply`): `GET /api/v1/opencode/subscriptions` —
   подписки текущего устройства; `PUT /api/v1/opencode/sessions/{id}/subscription` и
   `DELETE /api/v1/opencode/sessions/{id}/subscription` — подписка/отписка устройства на
