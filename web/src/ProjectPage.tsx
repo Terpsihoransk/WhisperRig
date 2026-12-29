@@ -222,23 +222,12 @@ function BloomSvg({
         <g
           key={item.index}
           className="bloom-step"
-          tabIndex={0}
+          aria-describedby="project-tooltip"
           aria-label={`Шаг ${item.index + 1} из ${run.steps_total}`}
           onPointerEnter={(event: ReactPointerEvent<SVGGElement>) =>
             onTip(run.log_name, item.index, event.currentTarget, event.clientX, event.clientY)
           }
           onPointerLeave={() => onTipEnd(run.log_name, item.index)}
-          onFocus={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect()
-            onTip(
-              run.log_name,
-              item.index,
-              event.currentTarget,
-              rect.left + rect.width / 2,
-              rect.top,
-            )
-          }}
-          onBlur={() => onTipEnd(run.log_name, item.index)}
         >
           <path className={`petal ${item.toolClass}`} d={item.petalPath} />
           {item.filament && (
@@ -396,13 +385,36 @@ function BloomCard({
   )
 }
 
-function ShowMore({ remaining, onMore }: { remaining: number; onMore: () => void }) {
+function ShowMore({
+  remaining,
+  onMore,
+  focusId,
+}: {
+  remaining: number
+  onMore: () => void
+  focusId: string
+}) {
   if (remaining <= 0) {
     return null
   }
+  const willDisappear = remaining <= COLLAPSED_ROWS
   return (
     <div className="project-more">
-      <button type="button" className="btn" onClick={onMore}>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          onMore()
+          if (willDisappear) {
+            window.requestAnimationFrame(() => {
+              const target = document.getElementById(focusId)
+              if (target instanceof HTMLElement) {
+                target.focus()
+              }
+            })
+          }
+        }}
+      >
         Показать ещё {Math.min(COLLAPSED_ROWS, remaining)} из {remaining}
       </button>
     </div>
@@ -774,6 +786,17 @@ export function ProjectPage({
 
   const runs = useMemo(() => data?.runs ?? [], [data])
   const runByName = useMemo(() => new Map(runs.map((run) => [run.log_name, run])), [runs])
+  useEffect(() => {
+    if (!tip) {
+      return
+    }
+    const target = runs.find((run) => run.log_name === tip.runId)
+    if (!target || !target.steps[tip.stepIndex]) {
+      // Очистка подсказки, если запуск исчез после опроса.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTip(null)
+    }
+  }, [runs, tip])
   const flowerRuns = useMemo(() => runs.filter((run) => run.flower), [runs])
   const flowerIndex = useMemo(
     () => new Map(flowerRuns.map((run, index) => [run.log_name, index + 1])),
@@ -825,14 +848,10 @@ export function ProjectPage({
       Math.max(TOOLTIP_GAP, tip.x + TOOLTIP_GAP),
       Math.max(TOOLTIP_GAP, viewportWidth - TOOLTIP_MAX_WIDTH - TOOLTIP_GAP),
     )
-    if (tip.y - tipBoxHeight - TOOLTIP_GAP >= TOOLTIP_GAP) {
-      tipTop = tip.y - tipBoxHeight - TOOLTIP_GAP
-    } else {
-      tipTop = Math.min(
-        Math.max(TOOLTIP_GAP, tip.y + 16),
-        Math.max(TOOLTIP_GAP, viewportHeight - tipBoxHeight - TOOLTIP_GAP),
-      )
-    }
+    const maxTop = Math.max(TOOLTIP_GAP, viewportHeight - tipBoxHeight - TOOLTIP_GAP)
+    const above = tip.y - tipBoxHeight - TOOLTIP_GAP
+    const below = tip.y + 16
+    tipTop = Math.min(Math.max(TOOLTIP_GAP, above >= TOOLTIP_GAP ? above : below), maxTop)
   }
 
   return (
@@ -1078,7 +1097,7 @@ export function ProjectPage({
 
               <section className="panel" aria-labelledby="project-table-title">
                 <div className="panel__head">
-                  <h2 className="panel__title" id="project-table-title">
+                  <h2 className="panel__title" id="project-table-title" tabIndex={-1}>
                     Таблица запусков
                   </h2>
                   <span className="panel__meta">табличный дубль цветков по запускам</span>
@@ -1137,12 +1156,13 @@ export function ProjectPage({
                 <ShowMore
                   remaining={runs.length - tableLimit}
                   onMore={() => setTableLimit((limit) => limit + COLLAPSED_ROWS)}
+                  focusId="project-table-title"
                 />
               </section>
 
               <section className="panel" aria-labelledby="project-steps-title">
                 <div className="panel__head">
-                  <h2 className="panel__title" id="project-steps-title">
+                  <h2 className="panel__title" id="project-steps-title" tabIndex={-1}>
                     Таблица шагов
                   </h2>
                   <span className="panel__meta">
@@ -1204,6 +1224,7 @@ export function ProjectPage({
                 <ShowMore
                   remaining={stepRows.length - stepsLimit}
                   onMore={() => setStepsLimit((limit) => limit + COLLAPSED_ROWS)}
+                  focusId="project-steps-title"
                 />
                 {flowerRuns.some((run) => run.truncated) && (
                   <p className="field__hint">
@@ -1219,7 +1240,7 @@ export function ProjectPage({
 
               <section className="panel" aria-labelledby="project-list-title">
                 <div className="panel__head">
-                  <h2 className="panel__title" id="project-list-title">
+                  <h2 className="panel__title" id="project-list-title" tabIndex={-1}>
                     Все запуски проекта списком
                   </h2>
                   <span className="panel__meta">
@@ -1262,6 +1283,7 @@ export function ProjectPage({
                 <ShowMore
                   remaining={runs.length - listLimit}
                   onMore={() => setListLimit((limit) => limit + COLLAPSED_ROWS)}
+                  focusId="project-list-title"
                 />
               </section>
             </>
@@ -1283,6 +1305,7 @@ export function ProjectPage({
       {tip && tipRun && tipStep && (
         <div
           ref={tipRef}
+          id="project-tooltip"
           className="project-tooltip"
           role="tooltip"
           style={{ left: tipLeft, top: tipTop }}

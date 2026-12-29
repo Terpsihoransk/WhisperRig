@@ -370,6 +370,13 @@
   opacity: 0.8;
 }
 
+.oc-btn--primary:disabled {
+  opacity: 1;
+  border-color: var(--oc-line);
+  background: var(--oc-panel-3);
+  color: var(--oc-ink-3);
+}
+
 .oc-btn--primary {
   border-color: transparent;
   background: var(--oc-accent);

@@ -240,6 +240,12 @@ export function OpenCodePage({
   const busy = currentSession?.busy ?? false
   const currentSessionAgent = currentSession?.agent ?? null
   const currentSubscribed = currentSession?.subscribed ?? false
+  const liveAnnouncement =
+    readingFiles.length > 0
+      ? `Читаем файл: ${readingFiles.map((item) => item.name).join(', ')}`
+      : permissions.length > 0
+        ? `Запрос разрешения: инструмент ${permissions[0].action || 'неизвестный'}`
+        : ''
 
   const loadProjectSessions = useCallback(
     async (targetProject: string, selectFirst: boolean) => {
@@ -720,7 +726,7 @@ export function OpenCodePage({
     setSending(true)
     setActionError('')
     const targetSession = sessionId
-    const pendingAttachments = attachments
+    const pendingAttachments = attachmentsRef.current
     const sentAttachments = pendingAttachments.map((item) => ({
       name: item.name,
       mime: item.mime,
@@ -1094,6 +1100,14 @@ export function OpenCodePage({
               id="chat"
               aria-labelledby="oc-chat-title"
             >
+              <div
+                className="oc-sr-only"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                {liveAnnouncement}
+              </div>
               {!currentSession ? (
                 <div className="oc-empty-state">
                   <h2 className="oc-panel__title" id="oc-chat-title">
@@ -1278,7 +1292,6 @@ export function OpenCodePage({
                       key={permission.id}
                       className="oc-perm"
                       role="group"
-                      aria-live="polite"
                       aria-labelledby={`oc-perm-${permission.id}`}
                     >
                       <p className="oc-perm__title" id={`oc-perm-${permission.id}`}>
@@ -1350,9 +1363,9 @@ export function OpenCodePage({
                           </li>
                         ))}
                         {readingFiles.map((item) => (
-                          <li key={item.id} className="oc-attach oc-attach--reading" role="status">
+                          <li key={item.id} className="oc-attach oc-attach--reading">
                             <PaperclipIcon />
-                            <span>{item.name}, читаем…</span>
+                            <span role="status">{item.name}, читаем…</span>
                           </li>
                         ))}
                       </ul>
@@ -1437,7 +1450,11 @@ export function OpenCodePage({
                           (!input.trim() && attachments.length === 0)
                         }
                       >
-                        {sending ? 'Отправляем…' : 'Отправить'}
+                        {sending
+                          ? 'Отправляем…'
+                          : readingFiles.length > 0
+                            ? 'Читаем файл…'
+                            : 'Отправить'}
                       </button>
                     </div>
                   </form>

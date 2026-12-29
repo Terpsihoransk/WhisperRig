@@ -526,6 +526,7 @@
     <string name="jarvis_api_error">Управляющий API: %1$s</string>
     <string name="jarvis_api_unavailable">Служба активна, но управляющий API недоступен.</string>
     <string name="jarvis_service_stopped_hint">Служба остановлена: напоминания, будильник и переключатель OpenCode недоступны до запуска.</string>
+    <string name="jarvis_service_check_failed">Не удалось проверить состояние службы.</string>
     <string name="jarvis_service_unknown_hint">Состояние службы неизвестно: управляющий API не вернул данные о службе. Обновите экран.</string>
     <string name="jarvis_edits_unavailable">правки недоступны</string>
     <string name="jarvis_action_start">Запустить</string>

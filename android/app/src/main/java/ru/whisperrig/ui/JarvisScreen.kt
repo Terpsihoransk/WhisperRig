@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
@@ -116,7 +117,7 @@ fun JarvisScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     // Поворот экрана пересоздаёт активность: запись в ViewModel продолжается, отменяем
     // голос только при уходе в фон.
-    val activity = context as? Activity
+    val activity = findActivity(context)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && activity?.isChangingConfigurations != true) onCancelVoice()
@@ -381,7 +382,7 @@ private fun ServiceCard(
             )
             if (!isActive && !service.error.isNullOrBlank()) {
                 Text(
-                    text = service.error,
+                    text = stringResource(R.string.jarvis_service_check_failed),
                     style = MaterialTheme.typography.bodySmall,
                     color = WhisperTheme.statusColors.error,
                 )
@@ -970,6 +971,7 @@ private fun AuditCard(state: JarvisUiState) {
                 else -> LogBlock(
                     lines = state.audit.map { formatJarvisAuditLine(it) },
                     label = stringResource(R.string.jarvis_audit_label),
+                    wrapLines = true,
                 )
             }
         }
@@ -1175,4 +1177,13 @@ private fun openAppSettings(context: Context) {
         Uri.fromParts("package", context.packageName, null),
     )
     runCatching { context.startActivity(intent) }
+}
+
+private fun findActivity(context: Context): Activity? {
+    var current: Context? = context
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
 }
