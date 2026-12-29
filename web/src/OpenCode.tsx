@@ -35,6 +35,8 @@ type ConnectionState = 'connecting' | 'live' | 'reconnecting'
 
 type PendingAttachment = OcAttachment & { data: string; localId: string }
 
+type ReadingFile = { id: string; name: string }
+
 const ATTACHMENT_MIME_TYPES = [
   'image/png',
   'image/jpeg',
@@ -72,6 +74,17 @@ function attachmentMime(file: File): string {
   if (file.type) return file.type.split(';', 1)[0].trim().toLowerCase()
   const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
   return MIME_BY_EXTENSION[extension] ?? ''
+}
+
+function attachmentLimitError(items: readonly OcAttachment[], size: number): string {
+  if (items.length >= MAX_ATTACHMENTS) return `Нельзя прикрепить больше ${MAX_ATTACHMENTS} файлов`
+  const total = items.reduce((sum, item) => sum + item.size, 0)
+  if (total + size > MAX_TOTAL_ATTACHMENT_BYTES) return 'Суммарный размер вложений больше 20 МБ'
+  return ''
+}
+
+function createLocalId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
 function readFileBase64(file: File): Promise<string> {
@@ -171,6 +184,10 @@ function isUnauthorized(err: unknown): boolean {
   return err instanceof ApiError && err.status === 401
 }
 
+function isNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404
+}
+
 export function OpenCodePage({
   onUnauthorized,
   initialSessionId,
@@ -187,6 +204,7 @@ export function OpenCodePage({
   const [messages, setMessages] = useState<OcMessage[]>([])
   const [permissions, setPermissions] = useState<OcPermission[]>([])
   const [attachments, setAttachments] = useState<PendingAttachment[]>([])
+  const [readingFiles, setReadingFiles] = useState<ReadingFile[]>([])
   const [agents, setAgents] = useState<OcAgent[]>([])
   const [models, setModels] = useState<OcModel[]>([])
   const [createAgent, setCreateAgent] = useState('')
@@ -205,6 +223,7 @@ export function OpenCodePage({
 
   const projectIdRef = useRef('')
   const sessionIdRef = useRef('')
+  const attachmentsRef = useRef<PendingAttachment[]>([])
   const agentRef = useRef<string | null>(null)
   const messagesRequestRef = useRef(0)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -632,13 +651,18 @@ export function OpenCodePage({
     }
   }
 
+  // Все изменения вложений идут через ref: параллельные чтения файлов не перезаписывают друг друга.
+  function replaceAttachments(updater: (prev: PendingAttachment[]) => PendingAttachment[]) {
+    const next = updater(attachmentsRef.current)
+    attachmentsRef.current = next
+    setAttachments(next)
+  }
+
   async function handleFileSelect(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? [])
     event.target.value = ''
     if (files.length === 0) return
     setActionError('')
-    const next = attachments.slice()
-    let total = next.reduce((sum, item) => sum + item.size, 0)
     for (const file of files) {
       const mime = attachmentMime(file)
       if (!(ATTACHMENT_MIME_TYPES as readonly string[]).includes(mime)) {
@@ -649,43 +673,46 @@ export function OpenCodePage({
         setActionError(`Файл «${file.name}» больше 10 МБ`)
         continue
       }
-      if (next.length >= MAX_ATTACHMENTS) {
-        setActionError(`Нельзя прикрепить больше ${MAX_ATTACHMENTS} файлов`)
+      const earlyLimitError = attachmentLimitError(attachmentsRef.current, file.size)
+      if (earlyLimitError) {
+        setActionError(earlyLimitError)
         break
       }
-      if (total + file.size > MAX_TOTAL_ATTACHMENT_BYTES) {
-        setActionError('Суммарный размер вложений больше 20 МБ')
-        break
-      }
+      const readId = createLocalId()
+      setReadingFiles((prev) => [...prev, { id: readId, name: file.name }])
       try {
         const data = await readFileBase64(file)
         if (!data) {
           setActionError(`Не удалось прочитать файл «${file.name}»`)
           continue
         }
-        next.push({
-          localId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          name: file.name,
-          mime,
-          size: file.size,
-          data,
-        })
-        total += file.size
+        const limitError = attachmentLimitError(attachmentsRef.current, file.size)
+        if (limitError) {
+          setActionError(limitError)
+          continue
+        }
+        replaceAttachments((prev) => [
+          ...prev,
+          { localId: readId, name: file.name, mime, size: file.size, data },
+        ])
       } catch (err) {
         setActionError(err instanceof Error ? err.message : 'Не удалось прочитать файл')
+      } finally {
+        setReadingFiles((prev) => prev.filter((item) => item.id !== readId))
       }
     }
-    setAttachments(next)
   }
 
   function handleRemoveAttachment(localId: string) {
-    setAttachments((prev) => prev.filter((item) => item.localId !== localId))
+    replaceAttachments((prev) => prev.filter((item) => item.localId !== localId))
   }
 
   async function handleSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const text = input.trim()
-    if (!sessionId || (!text && attachments.length === 0) || sending) return
+    if (!sessionId || readingFiles.length > 0 || (!text && attachments.length === 0) || sending) {
+      return
+    }
     setSending(true)
     setActionError('')
     const targetSession = sessionId
@@ -698,7 +725,7 @@ export function OpenCodePage({
     try {
       await sendOpenCodePrompt(targetSession, text, sentAttachments)
       setInput('')
-      setAttachments([])
+      replaceAttachments(() => [])
       const messageAttachments: OcAttachment[] = pendingAttachments.map((item) => ({
         name: item.name,
         mime: item.mime,
@@ -738,6 +765,10 @@ export function OpenCodePage({
     } catch (err) {
       if (isUnauthorized(err)) {
         onUnauthorized()
+      } else if (isNotFound(err)) {
+        // Запрос уже обработан в OpenCode — убираем блок, чтобы не предлагать повторные клики.
+        setPermissions((prev) => prev.filter((item) => item.id !== permission.id))
+        setActionError(err instanceof Error ? err.message : 'Запрос разрешения не найден или уже обработан')
       } else {
         setActionError(err instanceof Error ? err.message : 'Не удалось ответить на запрос разрешения')
       }
@@ -1191,6 +1222,7 @@ export function OpenCodePage({
                       key={permission.id}
                       className="oc-perm"
                       role="group"
+                      aria-live="polite"
                       aria-labelledby={`oc-perm-${permission.id}`}
                     >
                       <p className="oc-perm__title" id={`oc-perm-${permission.id}`}>
@@ -1242,7 +1274,7 @@ export function OpenCodePage({
                       onChange={(event) => setInput(event.target.value)}
                       disabled={sending}
                     />
-                    {attachments.length > 0 && (
+                    {(attachments.length > 0 || readingFiles.length > 0) && (
                       <ul className="oc-attach-list" aria-label="Прикреплённые файлы">
                         {attachments.map((attachment) => (
                           <li key={attachment.localId} className="oc-attach">
@@ -1259,6 +1291,12 @@ export function OpenCodePage({
                             >
                               ×
                             </button>
+                          </li>
+                        ))}
+                        {readingFiles.map((item) => (
+                          <li key={item.id} className="oc-attach oc-attach--reading" role="status">
+                            <PaperclipIcon />
+                            <span>{item.name}, читаем…</span>
                           </li>
                         ))}
                       </ul>
@@ -1335,7 +1373,11 @@ export function OpenCodePage({
                       <button
                         className="oc-btn oc-btn--primary"
                         type="submit"
-                        disabled={sending || (!input.trim() && attachments.length === 0)}
+                        disabled={
+                          sending ||
+                          readingFiles.length > 0 ||
+                          (!input.trim() && attachments.length === 0)
+                        }
                       >
                         {sending ? 'Отправляем…' : 'Отправить'}
                       </button>
