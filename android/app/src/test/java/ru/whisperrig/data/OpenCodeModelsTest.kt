@@ -238,4 +238,62 @@ class OpenCodeModelsTest {
             ocIdleStatus(OcMessageDto(role = "idle", outcome = "failed")),
         )
     }
+
+    @Test
+    fun `chat status reports busy done interrupted and error for announcements`() {
+        val assistant = OcMessageDto(id = "a", role = "assistant", text = "Готово")
+        val user = OcMessageDto(id = "u", role = "user", text = "Вопрос")
+
+        assertEquals(OcChatStatus.Idle, ocChatStatus(busy = false, streamError = null, messages = emptyList()))
+        assertEquals(
+            OcChatStatus.Busy,
+            ocChatStatus(
+                busy = true,
+                streamError = "сбой",
+                messages = listOf(OcMessageDto(role = "idle", outcome = "failed", error = "boom")),
+            ),
+        )
+        assertEquals(
+            OcChatStatus.Error,
+            ocChatStatus(busy = false, streamError = "сеть", messages = listOf(assistant)),
+        )
+        assertEquals(
+            OcChatStatus.Idle,
+            ocChatStatus(busy = false, streamError = null, messages = listOf(user)),
+        )
+        assertEquals(
+            OcChatStatus.Done,
+            ocChatStatus(busy = false, streamError = null, messages = listOf(user, assistant)),
+        )
+        assertEquals(
+            OcChatStatus.Interrupted,
+            ocChatStatus(
+                busy = false,
+                streamError = null,
+                messages = listOf(
+                    assistant,
+                    OcMessageDto(role = "idle", outcome = "interrupted"),
+                ),
+            ),
+        )
+        assertEquals(
+            OcChatStatus.Error,
+            ocChatStatus(
+                busy = false,
+                streamError = null,
+                messages = listOf(
+                    assistant,
+                    OcMessageDto(role = "idle", outcome = "failed", error = "boom"),
+                ),
+            ),
+        )
+        assertEquals(
+            OcChatStatus.Done,
+            ocChatStatus(
+                busy = false,
+                streamError = null,
+                messages = listOf(assistant, OcMessageDto(role = "idle", outcome = "succeeded")),
+            ),
+        )
+    }
 }
