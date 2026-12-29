@@ -367,7 +367,9 @@ function RoleDetailFields({ data, view }: { data: DashboardData; view: RoleView 
   const isActive = Boolean(job)
   const started = jobTimeValue(job, 'started_at')
   const finished = jobTimeValue(lastJob, 'finished_at')
-  const elapsed = jobTimeValue(job, 'elapsed_seconds')
+  const elapsed = isActive
+    ? jobTimeValue(job, 'elapsed_seconds')
+    : jobTimeValue(lastJob, 'elapsed_seconds')
   const logName = jobText(source, 'log_name')
   const logSize = jobText(source, 'log_size_kb')
   const timeValue = isActive
@@ -375,8 +377,10 @@ function RoleDetailFields({ data, view }: { data: DashboardData; view: RoleView 
       ? `с ${formatMsTime(started)}${elapsed !== null ? `, идёт ${formatElapsedCompact(elapsed)}` : ''}`
       : '—'
     : finished
-      ? `финиш ${formatMsTime(finished)}`
-      : '—'
+      ? `финиш ${formatMsTime(finished)}${elapsed !== null ? `, длительность ${formatElapsedCompact(elapsed)}` : ''}`
+      : elapsed !== null
+        ? `длительность ${formatElapsedCompact(elapsed)}`
+        : '—'
   const slotIndex = isActive && job ? slotIndexFor(data, view.role) : null
   const statsParts: string[] = []
   if (slotIndex !== null) {
