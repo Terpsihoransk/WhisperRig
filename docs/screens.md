@@ -205,11 +205,13 @@ OpenCode», локальные текстовые команды, журнал �
 (вес 0,66), поэтому длинный список сессий не уводит чат с композером вниз; в альбомной
 ориентации на невысоком экране (`maxHeight < 480dp`, ширина больше высоты) блок проекта и
 сессий уходит в левую колонку с прокруткой (вес 0,4), а чат занимает правую колонку во всю
-высоту (вес 0,6). В низкой карточке чата отступы сжимаются, поле ввода становится
-однострочным, а композер с вложениями и кнопками «Прикрепить файл», «Снять фото»,
-«Отправить» ограничен по высоте и прокручивается, поэтому кнопки остаются доступны и в
-ландшафте. `SseLineReader` (`OpenCodeTransport.kt`) копит байты строки и декодирует её как
-UTF-8 целиком, поэтому кириллица в потоке SSE читается уже во время стрима, без mojibake.
+высоту (вес 0,6); на более высоких ландшафтных экранах (от 480dp) остаётся вертикальная
+раскладка. В низкой карточке чата (`maxHeight < 420dp`) отступы сжимаются, поле ввода
+начинается с одной строки (растёт до трёх вместо пяти), а композер с вложениями и кнопками
+«Прикрепить файл», «Снять фото», «Отправить» ограничен по высоте (`maxHeight - 72dp`, не
+меньше 140dp) и прокручивается, поэтому кнопки остаются доступны и в ландшафте.
+`SseLineReader` (`OpenCodeTransport.kt`) копит байты строки и декодирует её как UTF-8
+целиком, поэтому кириллица в потоке SSE читается уже во время стрима, без mojibake.
 Ошибка действия (`state.actionError`, включая сбой создания сессии в пустом проекте)
 показывается баннером над блоком проекта и помечена `liveRegion = LiveRegionMode.Polite` с
 `mergeDescendants = true`. Лента сообщений сама прокручивается к последнему сообщению, пока
@@ -226,15 +228,20 @@ UTF-8 целиком, поэтому кириллица в потоке SSE чи
 `session.busy` или `state.interrupting`. У поля ввода есть подпись «Сообщение в сессию»
 (`opencode_input_label`), а URI и путь временного файла камеры хранятся в
 `rememberSaveable`; временный файл в `cache/opencode` удаляется после чтения, отмены и
-ошибки запуска камеры, а оставшиеся после гибели процесса старые `photo-*.jpg` (старше
-суток) периодически чистит `cleanupOcCameraCache` (`OpenCodeAttachments.kt`). Логику
-`ocChatStatus` проверяет `OpenCodeModelsTest` (`chat status reports busy done interrupted
-and error for announcements`), очистку кэша — `OpenCodeAttachmentsTest`.
+ошибки запуска камеры, а оставшиеся после гибели процесса `photo-*.jpg` старше суток
+чистит `cleanupOcCameraCache` (`OpenCodeAttachments.kt`) при открытом чате раз в 5 минут
+на `Dispatchers.IO`. Проверки: `ocChatStatus` — `OpenCodeModelsTest` (`chat status reports
+busy done interrupted and error for announcements`), декодирование UTF-8 в `SseLineReader` —
+`OpenCodeTransportTest` (`reader decodes utf-8 cyrillic bytes including split multibyte
+sequences`), установка `replyReady` и сброс `streamError` — `OpenCodeViewModelTest` (`reply
+ready set only after live succeeded execution and clears stream error`), очистка кэша —
+`OpenCodeAttachmentsTest` (`cleanup removes only stale camera photos`).
 
 Ограничения экрана «OpenCode»: ручная проверка устной озвучки TalkBack (live-region ошибки
 действия, статусов ответа и запроса разрешения) на устройстве с TalkBack не проведена — в
 AOSP-образах эмуляторов TalkBack отсутствует, поэтому на эмуляторах озвучка не
-проверялась.
+проверялась; Compose UI-тестов на ландшафтную раскладку и автопрокрутку (`followTail`)
+нет, их проверяют вручную на эмуляторе или устройстве.
 
 Уведомления в Android: foreground-сервис (`specialUse`) держит постоянный WebSocket
 `/api/v1/ws` с `Authorization: Bearer`, переподключением с экспоненциальной задержкой,
