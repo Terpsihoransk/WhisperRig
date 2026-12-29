@@ -294,8 +294,17 @@ fun ocIdleStatus(message: OcMessageDto): OcIdleStatus = when {
     else -> OcIdleStatus.Failed
 }
 
-/** Состояние чата для бейджа и объявления TalkBack: что сейчас происходит в сессии. */
-fun ocChatStatus(busy: Boolean, streamError: String?, messages: List<OcMessageDto>): OcChatStatus {
+/**
+ * Состояние чата для бейджа и объявления TalkBack: что сейчас происходит в сессии.
+ * «Ответ готов» показывается только для завершённого в этой сессии ответа ([replyReady]),
+ * а не для старой истории, загруженной при открытии.
+ */
+fun ocChatStatus(
+    busy: Boolean,
+    streamError: String?,
+    messages: List<OcMessageDto>,
+    replyReady: Boolean = false,
+): OcChatStatus {
     if (busy) return OcChatStatus.Busy
     if (streamError != null) return OcChatStatus.Error
     val last = visibleOcMessages(messages).lastOrNull() ?: return OcChatStatus.Idle
@@ -304,7 +313,7 @@ fun ocChatStatus(busy: Boolean, streamError: String?, messages: List<OcMessageDt
             OcIdleStatus.Interrupted -> OcChatStatus.Interrupted
             OcIdleStatus.Error, OcIdleStatus.Failed -> OcChatStatus.Error
         }
-        "assistant" -> OcChatStatus.Done
+        "assistant" -> if (replyReady) OcChatStatus.Done else OcChatStatus.Idle
         else -> OcChatStatus.Idle
     }
 }

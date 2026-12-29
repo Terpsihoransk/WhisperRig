@@ -715,6 +715,32 @@ class OpenCodeViewModelTest {
     }
 
     @Test
+    fun `reply ready set only after live succeeded execution and clears stream error`() {
+        val vm = viewModel()
+        vm.start()
+        assertFalse(vm.state.value.replyReady)
+
+        repository.stream.tryEmit(OpenCodeEvent.StreamError("Поток событий OpenCode сообщил об ошибке"))
+        val selected = eventData("sessionID" to "ses_1")
+        repository.stream.tryEmit(OpenCodeEvent.Event("session.execution.started", selected))
+        assertFalse(vm.state.value.replyReady)
+
+        repository.messagesBySession["ses_1"] = listOf(
+            OcMessageDto(id = "u1", role = "user", text = "Привет"),
+            OcMessageDto(id = "a1", role = "assistant", text = "Готово"),
+            OcMessageDto(id = "i1", role = "idle", outcome = "succeeded"),
+        )
+        repository.stream.tryEmit(OpenCodeEvent.Event("session.execution.succeeded", selected))
+        mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.state.value.replyReady)
+        assertNull(vm.state.value.streamError)
+
+        vm.selectSession("ses_2")
+        mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.state.value.replyReady)
+    }
+
+    @Test
     fun `session events update list and clear deleted selected session`() {
         repository.messagesBySession["ses_1b"] = emptyList()
         val vm = viewModel()

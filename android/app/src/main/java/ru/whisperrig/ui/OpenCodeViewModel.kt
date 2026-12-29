@@ -69,6 +69,7 @@ data class OpenCodeUiState(
     val streamError: String? = null,
     val connection: ConnectionState = ConnectionState.Connecting,
     val sessionEnded: Boolean = false,
+    val replyReady: Boolean = false,
 )
 
 fun OpenCodeUiState.currentSession(): OcSessionDto? =
@@ -129,6 +130,7 @@ class OpenCodeViewModel(
                 permissions = emptyList(),
                 actionError = null,
                 attachmentError = null,
+                replyReady = false,
             )
         }
         viewModelScope.launch {
@@ -149,6 +151,7 @@ class OpenCodeViewModel(
                 permissions = emptyList(),
                 actionError = null,
                 attachmentError = null,
+                replyReady = false,
             )
         }
         viewModelScope.launch {
@@ -205,6 +208,7 @@ class OpenCodeViewModel(
                         messagesError = null,
                         permissions = emptyList(),
                         actionError = null,
+                        replyReady = false,
                     )
                 }
                 loadSessionsInternal(projectId, keepSelected = true, showLoading = false)
@@ -273,7 +277,9 @@ class OpenCodeViewModel(
         val text = current.input.trim()
         val pending = current.attachments
         if (text.isEmpty() && pending.isEmpty()) return
-        _state.update { it.copy(sending = true, actionError = null, attachmentError = null) }
+        _state.update {
+            it.copy(sending = true, actionError = null, attachmentError = null, replyReady = false)
+        }
         viewModelScope.launch {
             try {
                 repository.sendPrompt(
@@ -518,6 +524,7 @@ class OpenCodeViewModel(
                     messages = if (projectChanged) emptyList() else it.messages,
                     messagesError = if (projectChanged) null else it.messagesError,
                     permissions = if (projectChanged) emptyList() else it.permissions,
+                    replyReady = if (projectChanged) false else it.replyReady,
                 )
             }
             if (projectId.isNotBlank()) {
@@ -579,6 +586,7 @@ class OpenCodeViewModel(
                     messages = if (selectionChanged) emptyList() else it.messages,
                     messagesError = if (selectionChanged) null else it.messagesError,
                     permissions = if (selectionChanged) emptyList() else it.permissions,
+                    replyReady = if (selectionChanged) false else it.replyReady,
                 )
             }
             if (selectionChanged && nextSelected != null) {
@@ -713,6 +721,7 @@ class OpenCodeViewModel(
                         sessions = state.sessions.map {
                             if (it.id == sessionId) it.copy(busy = true) else it
                         },
+                        replyReady = if (sessionId == state.selectedSessionId) false else state.replyReady,
                     )
                 }
             }
@@ -721,11 +730,17 @@ class OpenCodeViewModel(
             "session.execution.interrupted",
             -> {
                 if (sessionId.isBlank()) return
+                val succeeded = type == "session.execution.succeeded"
                 _state.update { state ->
                     state.copy(
                         sessions = state.sessions.map {
                             if (it.id == sessionId) it.copy(busy = false) else it
                         },
+                        replyReady = when {
+                            sessionId != state.selectedSessionId -> state.replyReady
+                            else -> succeeded
+                        },
+                        streamError = if (succeeded) null else state.streamError,
                     )
                 }
                 if (sessionId == _state.value.selectedSessionId) {
@@ -784,6 +799,7 @@ class OpenCodeViewModel(
                             messagesLoading = false,
                             messagesError = null,
                             permissions = emptyList(),
+                            replyReady = false,
                         )
                     }
                 }
