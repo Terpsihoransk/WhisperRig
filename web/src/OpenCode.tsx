@@ -213,6 +213,8 @@ export function OpenCodePage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
+  const [createError, setCreateError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [streamError, setStreamError] = useState('')
   const [creating, setCreating] = useState(false)
   const [sending, setSending] = useState(false)
@@ -514,7 +516,7 @@ export function OpenCodePage({
     return () => {
       cancelled = true
     }
-  }, [onUnauthorized, loadProjectSessions, initialSessionId])
+  }, [onUnauthorized, loadProjectSessions, initialSessionId, reloadKey])
 
   useEffect(() => {
     if (!sessionId) return
@@ -608,6 +610,7 @@ export function OpenCodePage({
     setMessages([])
     setPermissions([])
     setActionError('')
+    setCreateError('')
     void loadProjectSessions(value, true)
   }
 
@@ -625,6 +628,7 @@ export function OpenCodePage({
     if (!projectId || creating) return
     setCreating(true)
     setActionError('')
+    setCreateError('')
     const targetProject = projectId
     try {
       const model = parseModelValue(createModel)
@@ -644,7 +648,7 @@ export function OpenCodePage({
       if (isUnauthorized(err)) {
         onUnauthorized()
       } else {
-        setActionError(err instanceof Error ? err.message : 'Не удалось создать сессию')
+        setCreateError(err instanceof Error ? err.message : 'Не удалось создать сессию')
       }
     } finally {
       setCreating(false)
@@ -922,23 +926,21 @@ export function OpenCodePage({
           <div className="oc-page-head__text">
             <h1>OpenCode</h1>
             <p className="oc-lede">
-              Экземпляр {username || 'пользователя'} слушает 127.0.0.1:{port ?? '—'}. Каждый пользователь
-              видит только свои проекты и сессии.
+              {port !== null
+                ? `Экземпляр ${username || 'пользователя'} слушает 127.0.0.1:${port}.`
+                : `Экземпляр ${username || 'пользователя'} запущен.`}{' '}
+              Каждый пользователь видит только свои проекты и сессии.
             </p>
           </div>
-          <div className="oc-page-head__metric">
-            <p className="oc-head-metric" aria-label={`Порт экземпляра ${username}`}>
-              {port ?? '—'}
-            </p>
-            <p className="oc-head-metric__cap">порт экземпляра {username || 'пользователя'}</p>
-          </div>
+          {port !== null && (
+            <div className="oc-page-head__metric">
+              <p className="oc-head-metric" aria-label={`Порт экземпляра ${username}`}>
+                {port}
+              </p>
+              <p className="oc-head-metric__cap">порт экземпляра {username || 'пользователя'}</p>
+            </div>
+          )}
         </header>
-
-        {error && (
-          <p className="oc-alert" role="alert">
-            {error}
-          </p>
-        )}
 
         {loading ? (
           <p className="oc-empty">Загрузка проектов и сессий…</p>
@@ -952,11 +954,27 @@ export function OpenCodePage({
                   </h2>
                   <span className="oc-panel__meta">экземпляр {username || '—'}</span>
                 </div>
+                {error && (
+                  <div className="oc-alert oc-alert--local" role="alert">
+                    <span>{error}</span>
+                    <button
+                      className="oc-btn oc-btn--ghost"
+                      type="button"
+                      onClick={() => {
+                        setLoading(true)
+                        setReloadKey((key) => key + 1)
+                      }}
+                    >
+                      Повторить
+                    </button>
+                  </div>
+                )}
                 <label className="oc-field" htmlFor="oc-project-select">
                   <span className="oc-field__label">Проект экземпляра</span>
                   <select
                     id="oc-project-select"
                     value={projectId}
+                    title={projects.find((project) => project.id === projectId)?.name ?? 'Проект'}
                     onChange={(event) => handleProjectChange(event.target.value)}
                     disabled={creating}
                   >
@@ -968,46 +986,70 @@ export function OpenCodePage({
                     ))}
                   </select>
                 </label>
-                <label className="oc-field" htmlFor="oc-create-agent">
-                  <span className="oc-field__label">Агент новой сессии</span>
-                  <select
-                    id="oc-create-agent"
-                    value={createAgent}
-                    onChange={(event) => setCreateAgent(event.target.value)}
-                    disabled={creating}
-                  >
-                    <option value="">Агент по умолчанию экземпляра</option>
-                    {agents.map((agent) => (
-                      <option key={agent.id} value={agent.id}>
-                        {agent.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="oc-field" htmlFor="oc-create-model">
-                  <span className="oc-field__label">Модель новой сессии</span>
-                  <select
-                    id="oc-create-model"
-                    value={createModel}
-                    onChange={(event) => setCreateModel(event.target.value)}
-                    disabled={creating}
-                  >
-                    <option value="">Модель по умолчанию экземпляра</option>
-                    {models.map((model) => (
-                      <option key={`${model.provider_id}:${model.id}`} value={modelOptionValue(model.provider_id, model.id)}>
-                        {model.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  className="oc-btn oc-btn--primary oc-btn--block"
-                  type="button"
-                  onClick={() => void handleCreateSession()}
-                  disabled={!projectId || creating}
-                >
-                  {creating ? 'Создаём…' : 'Новая сессия'}
-                </button>
+                <details className="oc-create">
+                  <summary>Новая сессия</summary>
+                  <div className="oc-create__body">
+                    <label className="oc-field" htmlFor="oc-create-agent">
+                      <span className="oc-field__label">Агент новой сессии</span>
+                      <select
+                        id="oc-create-agent"
+                        value={createAgent}
+                        title={agents.find((agent) => agent.id === createAgent)?.name ?? 'Агент по умолчанию'}
+                        onChange={(event) => setCreateAgent(event.target.value)}
+                        disabled={creating}
+                      >
+                        <option value="">Агент по умолчанию</option>
+                        {agents.map((agent) => (
+                          <option key={agent.id} value={agent.id}>
+                            {agent.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="oc-field" htmlFor="oc-create-model">
+                      <span className="oc-field__label">Модель новой сессии</span>
+                      <select
+                        id="oc-create-model"
+                        value={createModel}
+                        title={
+                          models.find(
+                            (model) => modelOptionValue(model.provider_id, model.id) === createModel,
+                          )?.name ?? 'Модель по умолчанию'
+                        }
+                        onChange={(event) => setCreateModel(event.target.value)}
+                        disabled={creating}
+                      >
+                        <option value="">Модель по умолчанию</option>
+                        {models.map((model) => (
+                          <option key={`${model.provider_id}:${model.id}`} value={modelOptionValue(model.provider_id, model.id)}>
+                            {model.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {createError && (
+                      <div className="oc-alert oc-alert--local" role="alert">
+                        <span>{createError}</span>
+                        <button
+                          className="oc-btn oc-btn--ghost"
+                          type="button"
+                          onClick={() => void handleCreateSession()}
+                          disabled={creating}
+                        >
+                          Повторить
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      className="oc-btn oc-btn--primary oc-btn--block"
+                      type="button"
+                      onClick={() => void handleCreateSession()}
+                      disabled={!projectId || creating}
+                    >
+                      {creating ? 'Создаём…' : 'Новая сессия'}
+                    </button>
+                  </div>
+                </details>
                 {currentProject && <p className="oc-field__hint">Путь: {currentProject.canonical}</p>}
               </section>
 
@@ -1121,14 +1163,28 @@ export function OpenCodePage({
                   </div>
 
                   {actionError && (
-                    <p className="oc-alert" role="alert">
-                      {actionError}
-                    </p>
+                    <div className="oc-alert oc-alert--local" role="alert">
+                      <span>{actionError}</span>
+                      <button
+                        className="oc-btn oc-btn--ghost"
+                        type="button"
+                        onClick={() => refreshAfterReconnectRef.current()}
+                      >
+                        Повторить
+                      </button>
+                    </div>
                   )}
                   {streamError && (
-                    <p className="oc-alert" role="alert">
-                      {streamError}
-                    </p>
+                    <div className="oc-alert oc-alert--local" role="alert">
+                      <span>{streamError}</span>
+                      <button
+                        className="oc-btn oc-btn--ghost"
+                        type="button"
+                        onClick={() => refreshAfterReconnectRef.current()}
+                      >
+                        Повторить
+                      </button>
+                    </div>
                   )}
 
                   <div
@@ -1329,11 +1385,12 @@ export function OpenCodePage({
                           <select
                             id="oc-agent-select"
                             value={currentAgentValue}
+                            title={agents.find((agent) => agent.id === currentAgentValue)?.name ?? 'Агент по умолчанию'}
                             onChange={(event) => void handleAgentChange(event.target.value)}
                             disabled={sending}
                           >
                             {!currentAgentValue && (
-                              <option value="">Агент по умолчанию экземпляра</option>
+                              <option value="">Агент по умолчанию</option>
                             )}
                             {currentAgentValue && !currentAgentInList && (
                               <option value={currentAgentValue}>{currentAgentValue}</option>
@@ -1350,11 +1407,12 @@ export function OpenCodePage({
                           <select
                             id="oc-model-select"
                             value={currentModelValue}
+                            title={models.find((model) => modelOptionValue(model.provider_id, model.id) === currentModelValue)?.name ?? 'Модель по умолчанию'}
                             onChange={(event) => void handleModelChange(event.target.value)}
                             disabled={sending}
                           >
                             {!currentSession.model && (
-                              <option value="">Модель по умолчанию экземпляра</option>
+                              <option value="">Модель по умолчанию</option>
                             )}
                             {currentSession.model && !currentModelInList && (
                               <option value={currentModelValue}>{currentSession.model.id}</option>
