@@ -15,6 +15,8 @@ export type VoiceEnvironment = {
   createRecorder: (stream: MediaStream) => MediaRecorder
   /** Предел длины записи: дальше она останавливается сама. */
   maxSeconds: number
+  /** Вызывается, если поток пришёл после отмены запроса и будет закрыт без записи. */
+  onStreamDiscarded?: (stream: MediaStream) => void
   setTimer?: (handler: () => void, milliseconds: number) => number
   clearTimer?: (handle: number) => void
 }
@@ -107,6 +109,7 @@ export function createVoiceRecorder(environment: VoiceEnvironment): VoiceRecorde
     if (pending !== attempt) {
       // Экран уже покинули или запись отменили: поток сразу освобождаем, запись не начинаем.
       stopTracks(opened)
+      environment.onStreamDiscarded?.(opened)
       return
     }
     let current: MediaRecorder | null = null
