@@ -102,7 +102,11 @@ fun formatKilobytes(value: Double?): String {
     if (value == null) return "—"
     val rounded = kotlin.math.round(value * 10) / 10
     val whole = rounded.toLong()
-    return if (rounded == whole.toDouble()) whole.toString() else rounded.toString()
+    return if (rounded == whole.toDouble()) {
+        whole.toString()
+    } else {
+        String.format(java.util.Locale.forLanguageTag("ru-RU"), "%.1f", rounded)
+    }
 }
 
 fun formatElapsed(seconds: Long?): String {

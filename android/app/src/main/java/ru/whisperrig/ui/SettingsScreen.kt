@@ -444,7 +444,9 @@ private fun CategoriesContent(
                     checked = checked,
                     onCheckedChange = { enabled -> onCategoryChange(item.key, enabled) },
                     enabled = !state.updating,
-                    modifier = Modifier.semantics { contentDescription = switchDescription },
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription = switchDescription
+                    },
                 )
             }
         }
@@ -484,7 +486,9 @@ private fun QuietHoursCard(
                     checked = state.quietEnabled,
                     onCheckedChange = onQuietEnabledChange,
                     enabled = state.settings != null && !state.updating,
-                    modifier = Modifier.semantics { contentDescription = quietSwitchDescription },
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription = quietSwitchDescription
+                    },
                 )
             }
             Spacer(Modifier.height(8.dp))
