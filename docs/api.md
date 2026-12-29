@@ -123,12 +123,21 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
 - `GET /api/v1/dispatcher/status` — статус диспетчера YouTrack: состояние сервиса, время
   последнего и успешного опроса, активные job (задача, роль, агент, пользователь, проект,
   PID, время, лог), последний job, до 8 последних завершённых job (`recent_jobs` из
-  `runs/*.log`), ошибки и сетевые сбои, проекты из `state.json`, последние действия и до
-  100 последних логов запусков. Ответ кэшируется на 5 секунд (параллельные
-  запросы не запускают `status.py` повторно); `?fresh=true` обходит кэш, а подтверждение
-  любого действия через `/api/v1/server/actions/confirm` сбрасывает кэш. Управление
-  сервисом — через общие действия `service.start`/`service.stop`/`service.restart` с юнитом
-  `youtrack-dispatcher`.
+  `runs/*.log`), ошибки и сетевые сбои, проекты из `state.json` (у каждого `enabled` —
+  флаг активности из `project_activity.json`, отсутствующий проект считается включённым),
+  последние действия и до 100 последних логов запусков. Ответ кэшируется на 5 секунд
+  (параллельные запросы не запускают `status.py` повторно); `?fresh=true` обходит кэш, а
+  подтверждение любого действия через `/api/v1/server/actions/confirm` сбрасывает кэш.
+  Управление сервисом — через общие действия `service.start`/`service.stop`/`service.restart`
+  с юнитом `youtrack-dispatcher`.
+- `POST /api/v1/dispatcher/projects/activity` — тело `{"project": "<имя>", "enabled": true|false}`:
+  включает или выключает отслеживание проекта диспетчером (атомарно пишет
+  `~/.local/state/youtrack-dispatcher/project_activity.json`; диспетчер подхватывает флаг
+  без перезапуска, уже запущенный job не прерывается). Проект должен быть среди
+  отслеживаемых, иначе `404 project_not_found`; ошибка записи — `500 activity_write_failed`.
+  Cookie-запросу нужен `X-CSRF-Token` (иначе `403 csrf_failed`), Bearer-токен проходит без
+  CSRF. Ответ — `{"project", "enabled", "project_activity"}`; изменение пишется в
+  `audit_log` событием `dispatcher_project_activity`.
 - `GET /api/v1/dispatcher/logs?limit=<1..100>` — отдаёт `{"items": [...], "total": N,
   "limit": K, "error": null}`: до `limit` самых свежих логов из `runs/*.log` (сортировка по
   `mtime`), `total` — сколько всего валидных логов есть (в UI показывается «Показаны

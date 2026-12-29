@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -22,6 +23,7 @@ DISPATCHER_UNIT = "youtrack-dispatcher"
 DISPATCHER_LABEL = "Диспетчер YouTrack"
 DEFAULT_STATE_DIR = Path("~/.local/state/youtrack-dispatcher")
 DEFAULT_STATUS_SCRIPT = Path("~/opencode-dispatcher/status.py")
+DEFAULT_ACTIVITY_FILE = DEFAULT_STATE_DIR / "project_activity.json"
 MAX_LOG_LINES = 1000
 MAX_LOG_LIST = 100
 RECENT_JOBS_LIMIT = 8
@@ -48,18 +50,27 @@ class DispatcherLogError(Exception):
         self.reason = reason
 
 
+class DispatcherActivityError(Exception):
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+
+
 @dataclass
 class DispatcherSources:
     status_file: Path = DEFAULT_STATE_DIR / "status.json"
     state_file: Path = DEFAULT_STATE_DIR / "state.json"
     runs_dir: Path = DEFAULT_STATE_DIR / "runs"
     status_script: Path = DEFAULT_STATUS_SCRIPT
+    activity_file: Path = DEFAULT_ACTIVITY_FILE
     python_bin: str = "/usr/bin/python3"
     run_command: Callable[..., CommandResult] = run_command
     clock: Callable[[], float] = time.time
 
     def __post_init__(self) -> None:
-        for name in ("status_file", "state_file", "runs_dir", "status_script"):
+        for name in ("status_file", "state_file", "runs_dir", "status_script", "activity_file"):
             setattr(self, name, Path(str(getattr(self, name))).expanduser())
 
 
@@ -160,6 +171,42 @@ def _pick_actions(value: Any) -> list[dict[str, Any]]:
         return []
     items = [item for item in (_pick_action(entry) for entry in value) if item is not None]
     return items[-20:]
+
+
+def _parse_activity_projects(raw: Any) -> dict[str, bool]:
+    """Разбирает project_activity.json или project_activity из status.json в словарь флагов."""
+    if not isinstance(raw, dict):
+        return {}
+    projects = raw.get("projects")
+    if not isinstance(projects, dict):
+        projects = raw if "projects" not in raw and "version" not in raw else {}
+    result: dict[str, bool] = {}
+    for name, value in projects.items():
+        if not isinstance(name, str) or not name.strip():
+            continue
+        key = name.strip()
+        if isinstance(value, bool):
+            result[key] = value
+        elif isinstance(value, dict) and isinstance(value.get("enabled"), bool):
+            result[key] = value["enabled"]
+        elif isinstance(value, str):
+            result[key] = value.strip().lower() not in ("0", "false", "off", "no", "выкл", "выключено")
+    return result
+
+
+def _write_activity_file(path: Path, projects: dict[str, bool]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": 1,
+        "projects": {str(name): bool(enabled) for name, enabled in sorted(projects.items())},
+    }
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}.{threading.get_ident()}")
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 class DispatcherService:
@@ -423,6 +470,7 @@ class DispatcherService:
         self,
         raw_status: dict[str, Any] | None,
         raw_state: dict[str, Any] | None,
+        activity: dict[str, bool] | None = None,
     ) -> list[dict[str, Any]]:
         names: list[str] = []
         status_projects = raw_status.get("projects") if raw_status else None
@@ -455,6 +503,7 @@ class DispatcherService:
                     "name": name,
                     "counts": dict(counts),
                     "total": sum(counts.values()),
+                    "enabled": bool((activity or {}).get(name, True)),
                 }
             )
         return result
@@ -579,6 +628,53 @@ class DispatcherService:
         with self._status_lock:
             self._status_cache = None
 
+    def _read_activity_file(self) -> tuple[dict[str, bool], str | None]:
+        path = self.sources.activity_file
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}, None
+        except OSError, ValueError, UnicodeDecodeError:
+            return {}, "Не удалось прочитать активность проектов диспетчера"
+        if not isinstance(raw, dict):
+            return {}, "Некорректный файл активности проектов диспетчера"
+        return _parse_activity_projects(raw), None
+
+    def set_project_activity(self, project: str, enabled: bool) -> dict[str, Any]:
+        name = project.strip()
+        if not name:
+            raise DispatcherActivityError(422, "invalid_project", "Не указано имя проекта")
+        current = self.status(fresh=True)
+        names = {item.get("name") for item in current.get("projects", []) if isinstance(item, dict)}
+        if name not in names:
+            raise DispatcherActivityError(404, "project_not_found", "Проект не найден среди отслеживаемых")
+        path = self.sources.activity_file
+        activity: dict[str, bool] = {}
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            raise DispatcherActivityError(
+                500, "activity_unreadable", "Не удалось прочитать активность проектов диспетчера"
+            ) from exc
+        if not isinstance(raw, dict):
+            raise DispatcherActivityError(
+                500, "activity_unreadable", "Некорректный файл активности проектов диспетчера"
+            )
+        activity = _parse_activity_projects(raw)
+        activity[name] = bool(enabled)
+        try:
+            _write_activity_file(path, activity)
+        except OSError as exc:
+            raise DispatcherActivityError(
+                500, "activity_write_failed", "Не удалось сохранить активность проекта"
+            ) from exc
+        self.invalidate_cache()
+        return {
+            "project": name,
+            "enabled": bool(enabled),
+            "project_activity": {key: bool(value) for key, value in sorted(activity.items())},
+        }
+
     def status(self, *, fresh: bool = False) -> dict[str, Any]:
         now = self.sources.clock()
         with self._status_lock:
@@ -606,6 +702,14 @@ class DispatcherService:
         )
         if state_error:
             warnings.append(state_error)
+        activity, activity_error = self._read_activity_file()
+        if activity_error:
+            warnings.append(activity_error)
+        raw_activity = raw_status.get("project_activity") if raw_status else None
+        if isinstance(raw_activity, dict):
+            merged_activity = _parse_activity_projects(raw_activity)
+            merged_activity.update(activity)
+            activity = merged_activity
 
         status_py, status_py_error = self._run_status_script()
         if status_py_error:
@@ -773,7 +877,7 @@ class DispatcherService:
                 raw_status.get("last_project") if raw_status else None,
                 100,
             ),
-            "projects": self._projects(raw_status, raw_state),
+            "projects": self._projects(raw_status, raw_state, activity),
             "logs": logs,
             "warnings": warnings,
         }

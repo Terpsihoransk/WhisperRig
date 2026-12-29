@@ -965,6 +965,33 @@ button.small-button.btn {
   gap: var(--space-12);
 }
 
+.dispatcher-project-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.dispatcher-project-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  margin-left: auto;
+}
+
+.dispatcher-project-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.dispatcher-project--off .dispatcher-project-title .link-button,
+.dispatcher-project--off .dispatcher-project-title .status-name {
+  color: var(--ink-3);
+}
+
 .logs-controls {
   display: flex;
   align-items: flex-end;

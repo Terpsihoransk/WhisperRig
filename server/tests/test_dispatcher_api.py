@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from typing import Any
 
 import pytest
@@ -51,6 +52,7 @@ def _make_app(settings, tmp_path, runner: FakeRunner | None = None):
             state_file=paths["state"],
             runs_dir=paths["runs"],
             status_script=paths["script"],
+            activity_file=paths["activity"],
             run_command=runner,
             clock=lambda: 1798305400.0,
         )
@@ -316,3 +318,80 @@ def test_dispatcher_status_cache_and_fresh_param(settings, tmp_path):
         fresh = client.get("/api/v1/dispatcher/status?fresh=true", headers=headers)
         assert fresh.status_code == 200
         assert len(runner.calls) == calls + 1
+
+
+def test_dispatcher_project_activity_toggle_requires_auth_and_csrf(settings, tmp_path):
+    app, _control, paths, _now = _make_app(settings, tmp_path)
+    with TestClient(app) as client:
+        anonymous = client.post(
+            "/api/v1/dispatcher/projects/activity",
+            json={"project": "WhisperRig", "enabled": False},
+        )
+        assert anonymous.status_code == 401
+
+        _csrf = _web_login(client)
+        no_csrf = client.post(
+            "/api/v1/dispatcher/projects/activity",
+            json={"project": "WhisperRig", "enabled": False},
+        )
+        assert no_csrf.status_code == 403
+        assert no_csrf.json()["error"]["code"] == "csrf_failed"
+        assert not paths["activity"].exists()
+
+
+def test_dispatcher_project_activity_toggle_updates_status_and_audit(settings, tmp_path):
+    app, _control, paths, _now = _make_app(settings, tmp_path)
+    with TestClient(app) as client:
+        csrf = _web_login(client)
+
+        response = client.post(
+            "/api/v1/dispatcher/projects/activity",
+            json={"project": "WhisperRig", "enabled": False},
+            headers=csrf,
+        )
+        assert response.status_code == 200
+        assert response.json()["project"] == "WhisperRig"
+        assert response.json()["enabled"] is False
+        assert json.loads(paths["activity"].read_text(encoding="utf-8")) == {
+            "version": 1,
+            "projects": {"WhisperRig": False},
+        }
+
+        status = client.get("/api/v1/dispatcher/status", headers=csrf).json()
+        enabled = {item["name"]: item["enabled"] for item in status["projects"]}
+        assert enabled["WhisperRig"] is False
+        assert enabled["Jarvis"] is True
+
+        enabled_again = client.post(
+            "/api/v1/dispatcher/projects/activity",
+            json={"project": "WhisperRig", "enabled": True},
+            headers=csrf,
+        )
+        assert enabled_again.status_code == 200
+        assert enabled_again.json()["enabled"] is True
+        status = client.get("/api/v1/dispatcher/status", headers=csrf).json()
+        assert {item["name"]: item["enabled"] for item in status["projects"]}["WhisperRig"] is True
+
+        unknown = client.post(
+            "/api/v1/dispatcher/projects/activity",
+            json={"project": "Nope", "enabled": False},
+            headers=csrf,
+        )
+        assert unknown.status_code == 404
+        assert unknown.json()["error"]["code"] == "project_not_found"
+        assert json.loads(paths["activity"].read_text(encoding="utf-8")) == {
+            "version": 1,
+            "projects": {"WhisperRig": True},
+        }
+
+        with sqlite3.connect(settings.db_path) as conn:
+            rows = conn.execute(
+                "SELECT username, details FROM audit_log "
+                "WHERE event = 'dispatcher_project_activity' ORDER BY id"
+            ).fetchall()
+        assert len(rows) == 2
+        assert all(row[0] == "kate" for row in rows)
+        assert [json.loads(row[1]) for row in rows] == [
+            {"enabled": False, "project": "WhisperRig"},
+            {"enabled": True, "project": "WhisperRig"},
+        ]

@@ -163,7 +163,7 @@ journalctl --user -u whisperrig.service -f
 | Сервер | `/api/v1/server/actions`, `/api/v1/server/logs`, `/api/v1/server/audit` |
 | ПК | `GET /api/v1/pc/overview` |
 | Docker | `/api/v1/docker/containers`, `/api/v1/docker/logs` |
-| Диспетчер | `/api/v1/dispatcher/status`, `/api/v1/dispatcher/logs`, `/api/v1/dispatcher/log` |
+| Диспетчер | `/api/v1/dispatcher/status`, `/api/v1/dispatcher/logs`, `/api/v1/dispatcher/log`, `POST /api/v1/dispatcher/projects/activity` |
 | Агенты | `/api/v1/agents/overview`, `/api/v1/agents/{environment}/agents/{name}`, `/api/v1/agents/{environment}/skills/{name}` |
 | Проекты | `/api/v1/projects`, `/api/v1/projects/{project}`, `/api/v1/projects/{project}/summary` |
 | YouTrack | `/api/v1/youtrack/...` |
