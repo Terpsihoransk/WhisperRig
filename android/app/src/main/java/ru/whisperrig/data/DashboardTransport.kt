@@ -12,8 +12,11 @@ import io.ktor.http.isSuccess
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
@@ -55,7 +58,10 @@ class KtorDashboardTransport(
             throw error
         }
         return try {
-            json.decodeFromString(DashboardData.serializer(), response.bodyAsText())
+            // Первый снимок и ручное обновление тоже декодируются вне главного потока.
+            withContext(Dispatchers.Default) {
+                json.decodeFromString(DashboardData.serializer(), response.bodyAsText())
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -63,6 +69,7 @@ class KtorDashboardTransport(
         }
     }
 
+    // Декодирование снимка тяжёлое: цикл WebSocket уходит с главного потока коллектора.
     override fun stream(serverUrl: String, token: String): Flow<DashboardMessage> = channelFlow {
         val url = webSocketUrl(serverUrl)
         try {
@@ -88,7 +95,7 @@ class KtorDashboardTransport(
         } catch (e: Exception) {
             throw NetworkException("Соединение потеряно", e)
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     private suspend fun DefaultClientWebSocketSession.handleTextFrame(
         text: String,

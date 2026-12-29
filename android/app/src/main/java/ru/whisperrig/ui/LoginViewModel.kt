@@ -7,8 +7,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ru.whisperrig.BuildConfig
 import ru.whisperrig.data.ApiException
 import ru.whisperrig.data.AuthRepository
+import ru.whisperrig.data.InsecureServerUrlException
 import ru.whisperrig.data.NetworkException
 import ru.whisperrig.data.UserDto
 import ru.whisperrig.data.normalizeServerUrl
@@ -16,6 +18,7 @@ import ru.whisperrig.data.normalizeServerUrl
 sealed interface LoginError {
     data object ServerUrlRequired : LoginError
     data object ServerUrlInvalid : LoginError
+    data object ServerUrlInsecure : LoginError
     data object CredentialsRequired : LoginError
     data object Network : LoginError
     data class Server(val message: String) : LoginError
@@ -34,6 +37,7 @@ data class LoginUiState(
 class LoginViewModel(
     private val auth: AuthRepository,
     private val deviceName: String,
+    private val allowCleartextHttp: Boolean = BuildConfig.DEBUG,
 ) : ViewModel() {
     private val _state = MutableStateFlow(LoginUiState(serverUrl = auth.currentServerUrl()))
     val state: StateFlow<LoginUiState> = _state
@@ -65,8 +69,12 @@ class LoginViewModel(
             _state.update { it.copy(error = LoginError.CredentialsRequired) }
             return
         }
-        val normalized = runCatching { normalizeServerUrl(current.serverUrl) }.getOrNull()
-        if (normalized == null) {
+        val normalized = try {
+            normalizeServerUrl(current.serverUrl, allowCleartextHttp)
+        } catch (e: InsecureServerUrlException) {
+            _state.update { it.copy(error = LoginError.ServerUrlInsecure) }
+            return
+        } catch (e: IllegalArgumentException) {
             _state.update { it.copy(error = LoginError.ServerUrlInvalid) }
             return
         }
@@ -84,6 +92,8 @@ class LoginViewModel(
                 _state.update { it.copy(busy = false, password = "", loggedInUser = user) }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: InsecureServerUrlException) {
+                _state.update { it.copy(busy = false, error = LoginError.ServerUrlInsecure) }
             } catch (e: IllegalArgumentException) {
                 _state.update { it.copy(busy = false, error = LoginError.ServerUrlInvalid) }
             } catch (e: ApiException) {

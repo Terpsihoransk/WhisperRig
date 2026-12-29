@@ -1,30 +1,47 @@
 package ru.whisperrig
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.whisperrig.data.NotificationSection
 import ru.whisperrig.notifications.NotificationDeepLink
 import ru.whisperrig.ui.WhisperRigRoot
 import ru.whisperrig.ui.theme.WhisperRigTheme
+import ru.whisperrig.ui.theme.WhisperThemeMode
 
 class MainActivity : ComponentActivity() {
     private lateinit var container: AppContainer
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         container = (application as WhisperRigApplication).container
+        enableEdgeToEdgeFor(container.themeController.mode.value != WhisperThemeMode.LIGHT)
         setContent {
             val themeMode by container.themeController.mode.collectAsStateWithLifecycle()
+            val darkBars = themeMode != WhisperThemeMode.LIGHT
+            // Приложение умеет светлую тему, поэтому цвет иконок системных баров следует за темой,
+            // а не за системной темой устройства; SideEffect применяет стиль до отрисовки кадра.
+            SideEffect { enableEdgeToEdgeFor(darkBars) }
             WhisperRigTheme(theme = themeMode) {
                 WhisperRigRoot(container)
             }
         }
+    }
+
+    private fun enableEdgeToEdgeFor(darkBars: Boolean) {
+        val style = if (darkBars) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 
     override fun onNewIntent(intent: Intent) {

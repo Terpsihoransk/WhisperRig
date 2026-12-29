@@ -48,6 +48,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -150,65 +153,102 @@ private fun DashboardTopBar(
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    if (isLargeFont()) {
+        // При крупном шрифте заголовок и бейдж соединения не помещаются в одну строку с действиями.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 4.dp, top = 4.dp),
+        ) {
+            DashboardTitle(username)
+            ConnectionBadge(
+                state.connection,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                DashboardActions(state, onOpenNotifications, onRefresh, onLogout)
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DashboardTitle(username, modifier = Modifier.weight(1f))
+            ConnectionBadge(state.connection)
+            DashboardActions(state, onOpenNotifications, onRefresh, onLogout)
+        }
+    }
+}
+
+@Composable
+private fun DashboardTitle(username: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            text = stringResource(R.string.dashboard_title),
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (username.isNotBlank()) {
             Text(
-                text = stringResource(R.string.dashboard_title),
-                style = MaterialTheme.typography.titleLarge,
+                text = username,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (username.isNotBlank()) {
-                Text(
-                    text = username,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
-        ConnectionBadge(state.connection)
-        IconButton(
-            onClick = onOpenNotifications,
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
+    }
+}
+
+@Composable
+private fun DashboardActions(
+    state: DashboardUiState,
+    onOpenNotifications: () -> Unit,
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    IconButton(
+        onClick = onOpenNotifications,
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Notifications,
+            contentDescription = stringResource(R.string.dashboard_notifications),
+        )
+    }
+    IconButton(
+        onClick = onRefresh,
+        enabled = !state.refreshing && !state.loading,
+    ) {
+        if (state.refreshing) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
             Icon(
-                imageVector = Icons.Filled.Notifications,
-                contentDescription = stringResource(R.string.dashboard_notifications),
+                imageVector = Icons.Filled.Refresh,
+                contentDescription = stringResource(R.string.action_refresh),
             )
         }
-        IconButton(
-            onClick = onRefresh,
-            enabled = !state.refreshing && !state.loading,
-        ) {
-            if (state.refreshing) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = stringResource(R.string.action_refresh),
-                )
-            }
-        }
-        TextButton(
-            onClick = onLogout,
-            enabled = !state.loggingOut,
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-            Text(
-                text = stringResource(
-                    if (state.loggingOut) R.string.dashboard_logging_out else R.string.dashboard_logout,
-                ),
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
+    }
+    TextButton(
+        onClick = onLogout,
+        enabled = !state.loggingOut,
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) {
+        Text(
+            text = stringResource(
+                if (state.loggingOut) R.string.dashboard_logging_out else R.string.dashboard_logout,
+            ),
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }
 
@@ -306,7 +346,6 @@ private fun DashboardContent(
     val warningError = state.error?.takeIf { !showOffline }
     val itemKeys = buildList {
         if (!notificationsAllowed) add("notifications-permission")
-        if (showOffline) add("offline")
         if (warningError != null) add("warning")
         add("shift")
         add("server-metrics")
@@ -322,30 +361,40 @@ private fun DashboardContent(
             listState.animateScrollToItem(sectionIndex)
         }
     }
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(itemKeys, key = { it }) { key ->
-            when (key) {
-                "notifications-permission" -> NotificationPermissionBanner(onOpenNotifications = onOpenNotifications)
-                "offline" -> OfflineBanner(generatedAt = data.generatedAt)
-                "warning" -> warningError?.let { WarningBanner(error = it) }
-                "shift" -> ShiftCard(data = data)
-                "server-metrics" -> ServerMetricsCard(data = data)
-                "sections" -> SectionListCard(data = data, highlightSection = highlightSection)
-                "backups" -> BackupsCard(data = data)
-                "usage" -> OpenCodeUsageCard(data = data)
-                "problems" -> ProblemsCard(data = data)
-                "snapshot" -> Text(
-                    text = stringResource(R.string.dashboard_snapshot_time, formatServerTime(data.generatedAt)),
-                    style = MonoTextStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                )
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Плашка вне списка: его позиция удерживается ключом shift и иначе прятала бы её выше экрана.
+        if (showOffline) {
+            OfflineBanner(
+                generatedAt = data.generatedAt,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            )
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(itemKeys, key = { it }) { key ->
+                when (key) {
+                    "notifications-permission" -> NotificationPermissionBanner(onOpenNotifications = onOpenNotifications)
+                    "warning" -> warningError?.let { WarningBanner(error = it) }
+                    "shift" -> ShiftCard(data = data)
+                    "server-metrics" -> ServerMetricsCard(data = data)
+                    "sections" -> SectionListCard(data = data, highlightSection = highlightSection)
+                    "backups" -> BackupsCard(data = data)
+                    "usage" -> OpenCodeUsageCard(data = data)
+                    "problems" -> ProblemsCard(data = data)
+                    "snapshot" -> Text(
+                        text = stringResource(R.string.dashboard_snapshot_time, formatServerTime(data.generatedAt)),
+                        style = MonoTextStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
@@ -381,13 +430,15 @@ private fun NotificationPermissionBanner(onOpenNotifications: () -> Unit) {
 }
 
 @Composable
-private fun OfflineBanner(generatedAt: String) {
+private fun OfflineBanner(generatedAt: String, modifier: Modifier = Modifier) {
     val colors = WhisperTheme.statusColors
     Surface(
         color = colors.warnContainer,
         contentColor = colors.warn,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -424,7 +475,9 @@ private fun WarningBanner(error: DashboardError) {
         color = colors.errorContainer,
         contentColor = colors.error,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
     ) {
         Text(
             text = stringResource(R.string.dashboard_error_refresh, errorMessage(error)),
@@ -470,6 +523,14 @@ private fun ShiftCard(data: DashboardData) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(vertical = 2.dp),
+                )
+            }
+            val hiddenJobs = jobs.size - 3
+            if (hiddenJobs > 0) {
+                Text(
+                    text = stringResource(R.string.dashboard_active_jobs_more, hiddenJobs),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         } else {
@@ -616,25 +677,44 @@ private fun ServerMetricsCard(data: DashboardData) {
 
 @Composable
 private fun MetricRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1.4f),
-        )
+    if (isLargeFont()) {
+        // При крупном шрифте подпись занимает всю ширину, иначе она рвётся посреди слова.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1.4f),
+            )
+        }
     }
 }
 
@@ -733,7 +813,7 @@ private fun SectionRow(row: DashboardSectionRow, highlighted: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        StatusLamp(row.status)
+        StatusLamp(row.status, decorative = true)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = row.title,
@@ -979,7 +1059,11 @@ private fun ProblemsCard(data: DashboardData) {
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    StatusLamp(status = severity, modifier = Modifier.padding(top = 5.dp))
+                    StatusLamp(
+                        status = severity,
+                        modifier = Modifier.padding(top = 5.dp),
+                        decorative = true,
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(

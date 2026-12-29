@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import ru.whisperrig.BuildConfig
 import ru.whisperrig.R
 
 @Composable
@@ -205,7 +206,10 @@ fun LoginScreen(
 @Composable
 private fun loginErrorMessage(error: LoginError): String = when (error) {
     LoginError.ServerUrlRequired -> stringResource(R.string.login_error_server_url_required)
-    LoginError.ServerUrlInvalid -> stringResource(R.string.login_error_server_url_invalid)
+    LoginError.ServerUrlInvalid -> stringResource(
+        if (BuildConfig.DEBUG) R.string.login_error_server_url_invalid else R.string.login_error_server_url_invalid_https,
+    )
+    LoginError.ServerUrlInsecure -> stringResource(R.string.login_error_server_url_insecure)
     LoginError.CredentialsRequired -> stringResource(R.string.login_error_credentials_required)
     LoginError.Network -> stringResource(R.string.login_error_network)
     is LoginError.Server -> error.message.ifBlank { stringResource(R.string.login_error_unknown) }

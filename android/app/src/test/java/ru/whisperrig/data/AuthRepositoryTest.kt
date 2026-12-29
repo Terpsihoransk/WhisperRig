@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private class FakeTokenStore : TokenStore {
@@ -215,5 +216,16 @@ class AuthRepositoryTest {
         assertThrows(IllegalArgumentException::class.java) { normalizeServerUrl(" ") }
         assertThrows(IllegalArgumentException::class.java) { normalizeServerUrl("ftp://example.com") }
         assertThrows(IllegalArgumentException::class.java) { normalizeServerUrl("https://") }
+    }
+
+    @Test
+    fun `normalizes cleartext http only when explicitly allowed`() {
+        assertEquals("http://192.0.2.10:8799", normalizeServerUrl("http://192.0.2.10:8799/", allowCleartextHttp = true))
+        assertEquals("https://192.0.2.10:8799", normalizeServerUrl("192.0.2.10:8799/", allowCleartextHttp = false))
+        assertEquals("https://example.com/panel", normalizeServerUrl("https://example.com/panel/", allowCleartextHttp = false))
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            normalizeServerUrl("http://192.0.2.10:8799/", allowCleartextHttp = false)
+        }
+        assertTrue(error is InsecureServerUrlException)
     }
 }

@@ -90,6 +90,33 @@ class LoginViewModelTest {
     }
 
     @Test
+    fun `release build rejects http server url before network call`() {
+        val auth = FakeAuthRepository()
+        val vm = LoginViewModel(auth, deviceName = "Test Phone", allowCleartextHttp = false)
+        vm.onServerUrlChange("http://192.0.2.10:8799")
+        vm.onUsernameChange("kate")
+        vm.onPasswordChange("secret")
+
+        vm.submit()
+
+        assertEquals(LoginError.ServerUrlInsecure, vm.state.value.error)
+        assertTrue(auth.loginCalls.isEmpty())
+    }
+
+    @Test
+    fun `debug build accepts http server url`() = runTest {
+        val auth = FakeAuthRepository()
+        val vm = viewModel(auth)
+        vm.onServerUrlChange("http://192.0.2.10:8799/")
+        vm.onUsernameChange("kate")
+        vm.onPasswordChange("secret")
+
+        vm.submit()
+
+        assertEquals("http://192.0.2.10:8799", auth.loginCalls.single().serverUrl)
+    }
+
+    @Test
     fun `successful login normalizes input and clears password`() = runTest {
         val auth = FakeAuthRepository()
         auth.loginHandler = { UserDto(id = 7, username = "kate") }

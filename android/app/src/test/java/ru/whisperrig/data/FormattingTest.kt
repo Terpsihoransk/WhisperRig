@@ -145,7 +145,7 @@ class FormattingTest {
             metrics = MetricsDto(memory = memory, temperatures = temperatures, uptimeSeconds = 12_540),
         )
         assertEquals(
-            "память 8,6 из 15 ГиБ, процессор 63 °C, uptime 3 ч 29 м",
+            "память 8,6 из 15 ГиБ, процессор 63 °C, время работы 3 ч 29 м",
             data.serverSummary(),
         )
     }
