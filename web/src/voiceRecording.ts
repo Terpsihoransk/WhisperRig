@@ -75,7 +75,16 @@ export function createVoiceRecorder(environment: VoiceEnvironment): VoiceRecorde
     stopTracks(active)
   }
 
+  function detach(current: MediaRecorder): void {
+    current.ondataavailable = null
+    current.onstop = null
+    current.onerror = null
+  }
+
   function handleStop(current: MediaRecorder): void {
+    if (recorder !== current) {
+      return
+    }
     const recorded = new Blob(chunks, { type: current.mimeType || 'audio/webm' })
     chunks = []
     release()
@@ -100,22 +109,38 @@ export function createVoiceRecorder(environment: VoiceEnvironment): VoiceRecorde
       stopTracks(opened)
       return
     }
-    const current = environment.createRecorder(opened)
-    stream = opened
-    recorder = current
-    chunks = []
-    current.ondataavailable = (event) => {
-      if (event.data.size > 0) {
-        chunks.push(event.data)
+    let current: MediaRecorder | null = null
+    try {
+      const created = environment.createRecorder(opened)
+      current = created
+      stream = opened
+      recorder = created
+      chunks = []
+      created.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          chunks.push(event.data)
+        }
       }
-    }
-    current.onerror = (event) => {
+      created.onerror = (event) => {
+        detach(created)
+        chunks = []
+        release()
+        setPhase('idle')
+        handlers?.onError(event, 'recorder')
+      }
+      created.onstop = () => handleStop(created)
+      created.start()
+    } catch (error) {
+      if (current) {
+        detach(current)
+      }
+      chunks = []
       release()
+      stopTracks(opened)
       setPhase('idle')
-      handlers?.onError(event, 'recorder')
+      handlers?.onError(error, 'recorder')
+      return
     }
-    current.onstop = () => handleStop(current)
-    current.start()
     setPhase('recording')
     timer = schedule(() => stop(), environment.maxSeconds * 1000)
   }
@@ -152,9 +177,7 @@ export function createVoiceRecorder(environment: VoiceEnvironment): VoiceRecorde
     const current = recorder
     if (current) {
       // Обработчики отцепляем: запись, начатую до ухода со страницы, уже не отправляем.
-      current.ondataavailable = null
-      current.onstop = null
-      current.onerror = null
+      detach(current)
       if (current.state !== 'inactive') {
         current.stop()
       }

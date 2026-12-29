@@ -78,7 +78,7 @@ function flush() {
   return new Promise((resolve) => setImmediate(resolve))
 }
 
-function setup() {
+function setup(overrides = {}) {
   const state = {
     requests: [],
     streams: [],
@@ -94,11 +94,13 @@ function setup() {
       state.requests.push(request)
       return request.promise
     },
-    createRecorder: (stream) => {
-      const recorder = makeRecorder(stream)
-      state.recorders.push(recorder)
-      return recorder
-    },
+    createRecorder:
+      overrides.createRecorder ??
+      ((stream) => {
+        const recorder = makeRecorder(stream)
+        state.recorders.push(recorder)
+        return recorder
+      }),
     maxSeconds: 15,
     setTimer: state.timers.setTimer,
     clearTimer: state.timers.clearTimer,
@@ -277,4 +279,63 @@ test('сбой MediaRecorder освобождает микрофон и сооб
   assert.deepEqual(liveStates(stream), ['ended'])
   assert.equal(h.state.errors.length, 1)
   assert.equal(h.state.errors[0].source, 'recorder')
+})
+
+
+test('отказ конструктора MediaRecorder освобождает поток и возвращает idle', async () => {
+  const h = setup({
+    createRecorder: () => {
+      throw new Error('конструктор недоступен')
+    },
+  })
+  h.start()
+  const stream = await h.grant()
+
+  assert.deepEqual(h.state.phases, ['starting', 'idle'])
+  assert.deepEqual(liveStates(stream), ['ended'])
+  assert.equal(h.state.errors.length, 1)
+  assert.equal(h.state.errors[0].source, 'recorder')
+  assert.deepEqual(h.state.recorded, [])
+})
+
+test('ошибка запуска MediaRecorder освобождает поток и возвращает idle', async () => {
+  const h = setup({
+    createRecorder: (stream) => {
+      const recorder = makeRecorder(stream)
+      recorder.start = () => {
+        throw new Error('start failed')
+      }
+      return recorder
+    },
+  })
+  h.start()
+  const stream = await h.grant()
+
+  assert.deepEqual(h.state.phases, ['starting', 'idle'])
+  assert.deepEqual(liveStates(stream), ['ended'])
+  assert.equal(h.state.errors.length, 1)
+  assert.equal(h.state.errors[0].source, 'recorder')
+  assert.deepEqual(h.state.recorded, [])
+})
+
+test('после onerror поздние dataavailable и stop не отдают обрезанный фрагмент', async () => {
+  const h = setup()
+  h.start()
+  await h.grant()
+  const recorder = h.state.recorders[0]
+  const lateData = recorder.ondataavailable
+  const lateStop = recorder.onstop
+  recorder.ondataavailable({ data: new Blob(['часть']) })
+
+  recorder.onerror(makeRecordErrorEvent())
+  assert.equal(recorder.ondataavailable, null)
+  assert.equal(recorder.onstop, null)
+  assert.equal(recorder.onerror, null)
+  lateData({ data: new Blob(['поздняя часть']) })
+  lateStop()
+
+  assert.deepEqual(h.state.recorded, [])
+  assert.equal(h.state.errors.length, 1)
+  assert.equal(h.state.errors[0].source, 'recorder')
+  assert.deepEqual(h.state.phases, ['starting', 'recording', 'idle'])
 })
