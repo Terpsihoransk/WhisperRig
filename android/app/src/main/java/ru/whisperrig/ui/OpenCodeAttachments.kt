@@ -14,7 +14,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 
-private const val CAMERA_CACHE_DIR = "opencode"
+internal const val CAMERA_CACHE_DIR = "opencode"
 private const val CAMERA_CACHE_PREFIX = "photo-"
 private const val CAMERA_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000L
 
