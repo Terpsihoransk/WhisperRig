@@ -748,7 +748,89 @@ export function ServerPage({
       )}
 
       <div className="grid-2">
-        <section className="panel" aria-labelledby="services-title">
+        <div className="main-stack">
+          <section className="panel" aria-labelledby="subscription-title">
+            <div className="panel__head">
+              <h2 className="panel__title" id="subscription-title">
+                Подписка
+              </h2>
+              <span className="panel__meta">OpenCode Go · только чтение</span>
+            </div>
+            {dashboard ? (
+              <ul className="data-list">
+                {usageAccounts(dashboard.opencode_go).map((account, index) => {
+                  const badge = usageAccountBadge(account)
+                  const name = account.label || account.plan || 'OpenCode Go'
+                  return (
+                    <li className="data-row data-row--usage" key={account.id ?? `${name}-${index}`}>
+                      <div className="usage-account">
+                        <div className="usage-account__head">
+                          <span className="data-row__main">
+                            <span>{name}</span>
+                            {account.plan && account.plan !== name && (
+                              <span className="data-row__meta">{account.plan}</span>
+                            )}
+                          </span>
+                          <span className={`badge badge--${badge.tone}`}>{badge.label}</span>
+                        </div>
+                        {account.error ? (
+                          <p className="tile-error" role="alert">
+                            {account.error}
+                          </p>
+                        ) : account.meters.length > 0 ? (
+                          <div className="usage-meters">
+                            {account.meters.map((meter) => {
+                              const tone = usageMeterTone(meter)
+                              const amount = usageAmountText(meter)
+                              return (
+                                <div className="usage-meter" key={meter.key}>
+                                  <div className="usage-meter__head">
+                                    <span>{meter.label}</span>
+                                    <span className="usage-meter__value">
+                                      {meter.used_percent}%{amount ? ` · ${amount}` : ''}
+                                    </span>
+                                  </div>
+                                  <div
+                                    className="usage-meter__track"
+                                    role="progressbar"
+                                    aria-label={`${name}: ${meter.label}`}
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    aria-valuenow={meter.used_percent}
+                                  >
+                                    <span
+                                      className={`usage-meter__fill usage-meter__fill--${tone}`}
+                                      style={{
+                                        width: `${Math.min(100, Math.max(0, meter.used_percent))}%`,
+                                      }}
+                                    />
+                                  </div>
+                                  {meter.resets_at && (
+                                    <span className="usage-meter__reset">
+                                      Сброс через {formatResetIn(meter.resets_at)}
+                                    </span>
+                                  )}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        ) : (
+                          <span className="muted">{account.note ?? '—'}</span>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : (
+              <p className="muted">Нет данных снимка.</p>
+            )}
+            <p className="field__hint">
+              Лимиты обновляются раз в 2 минуты; ключи аккаунтов не показываются.
+            </p>
+          </section>
+
+          <section className="panel" aria-labelledby="services-title">
           <div className="panel__head">
             <h2 className="panel__title" id="services-title">
               Службы
@@ -839,6 +921,7 @@ export function ServerPage({
             </p>
           )}
         </section>
+        </div>
 
         <div className="side-stack">
           <section className="panel" aria-labelledby="white-title">
@@ -874,7 +957,7 @@ export function ServerPage({
           <section className="panel" aria-labelledby="backup-title">
             <div className="panel__head">
               <h2 className="panel__title" id="backup-title">
-                Бэкап и подписка
+                Бэкапы
               </h2>
               <span className="panel__meta">только чтение</span>
             </div>
@@ -891,69 +974,6 @@ export function ServerPage({
                       <span className="data-row__end">
                         {backup.error ?? backup.detail ?? '—'}
                       </span>
-                    </li>
-                  )
-                })}
-                {usageAccounts(dashboard.opencode_go).map((account, index) => {
-                  const badge = usageAccountBadge(account)
-                  const name = account.label || account.plan || 'OpenCode Go'
-                  return (
-                    <li className="data-row data-row--usage" key={account.id ?? `${name}-${index}`}>
-                      <div className="usage-account">
-                        <div className="usage-account__head">
-                          <span className="data-row__main">
-                            <span>{name}</span>
-                            {account.plan && account.plan !== name && (
-                              <span className="data-row__meta">{account.plan}</span>
-                            )}
-                          </span>
-                          <span className={`badge badge--${badge.tone}`}>{badge.label}</span>
-                        </div>
-                        {account.error ? (
-                          <p className="tile-error" role="alert">
-                            {account.error}
-                          </p>
-                        ) : account.meters.length > 0 ? (
-                          <div className="usage-meters">
-                            {account.meters.map((meter) => {
-                              const tone = usageMeterTone(meter)
-                              const amount = usageAmountText(meter)
-                              return (
-                                <div className="usage-meter" key={meter.key}>
-                                  <div className="usage-meter__head">
-                                    <span>{meter.label}</span>
-                                    <span className="usage-meter__value">
-                                      {meter.used_percent}%{amount ? ` · ${amount}` : ''}
-                                    </span>
-                                  </div>
-                                  <div
-                                    className="usage-meter__track"
-                                    role="progressbar"
-                                    aria-label={`${name}: ${meter.label}`}
-                                    aria-valuemin={0}
-                                    aria-valuemax={100}
-                                    aria-valuenow={meter.used_percent}
-                                  >
-                                    <span
-                                      className={`usage-meter__fill usage-meter__fill--${tone}`}
-                                      style={{
-                                        width: `${Math.min(100, Math.max(0, meter.used_percent))}%`,
-                                      }}
-                                    />
-                                  </div>
-                                  {meter.resets_at && (
-                                    <span className="usage-meter__reset">
-                                      Сброс через {formatResetIn(meter.resets_at)}
-                                    </span>
-                                  )}
-                                </div>
-                              )
-                            })}
-                          </div>
-                        ) : (
-                          <span className="muted">{account.note ?? '—'}</span>
-                        )}
-                      </div>
                     </li>
                   )
                 })}
