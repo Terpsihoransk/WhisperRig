@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package ru.whisperrig.ui
 
 import androidx.compose.foundation.background
@@ -5,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -269,9 +273,10 @@ private fun DispatcherServiceCard(
                 status.lastProject?.takeIf { it.isNotBlank() } ?: "—",
             )
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedButton(
                     onClick = { onOpenAction("service.start", startLabel, startDescription) },
@@ -514,7 +519,7 @@ private fun RecentJobsCard(
                 visible.forEach { job ->
                     val logName = job.logName?.takeIf { it.isNotBlank() }
                     val meta = listOfNotNull(
-                        textOr(job.outcome),
+                        outcomeText(job.outcome),
                         formatMillisTime(job.finishedAt).takeIf { it.isNotBlank() },
                         job.agent?.takeIf { it.isNotBlank() },
                     ).joinToString(" · ")
@@ -559,6 +564,26 @@ private fun RecentJobsCard(
     }
 }
 
+@Composable
+private fun outcomeText(outcome: String?): String {
+    if (outcome.isNullOrBlank()) return "—"
+    return when (outcome.lowercase()) {
+        "success", "ok", "succeeded" -> stringResource(R.string.dispatcher_outcome_success)
+        "error", "failure", "failed", "timeout" -> stringResource(R.string.dispatcher_outcome_error)
+        "ci_failed" -> stringResource(R.string.dispatcher_outcome_ci_failed)
+        "blocked" -> stringResource(R.string.dispatcher_outcome_blocked)
+        else -> stringResource(R.string.dispatcher_outcome_unknown)
+    }
+}
+
+private fun sameError(
+    entry: DispatcherErrorEntryDto,
+    last: DispatcherErrorEntryDto?,
+): Boolean {
+    if (last == null) return false
+    return entry.at == last.at && entry.text == last.text
+}
+
 private data class DispatcherEventLine(
     val at: Long?,
     val text: String,
@@ -570,9 +595,9 @@ private data class DispatcherEventLine(
 private fun ErrorsCard(status: DispatcherStatusDto) {
     val errors = status.dispatcherErrors
     val events = (
-        errors.recentErrors.map {
+        errors.recentErrors.filterNot { sameError(it, errors.lastError) }.map {
             DispatcherEventLine(it.at, it.text ?: "—", R.string.dispatcher_event_kind_error, null)
-        } + errors.recentNetworkErrors.map {
+        } + errors.recentNetworkErrors.filterNot { sameError(it, errors.lastNetworkError) }.map {
             DispatcherEventLine(it.at, it.text ?: "—", R.string.dispatcher_event_kind_network, null)
         } + status.recentActions.map {
             DispatcherEventLine(

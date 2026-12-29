@@ -191,6 +191,9 @@
     <string name="server_service_active">активна</string>
     <string name="server_service_inactive">не активна</string>
     <string name="server_service_unknown">нет данных</string>
+    <string name="server_service_failed">ошибка</string>
+    <string name="server_service_activating">запускается</string>
+    <string name="server_service_deactivating">останавливается</string>
     <string name="server_restart_service">Перезапустить</string>
     <string name="server_action_start_service">Запустить сервис</string>
     <string name="server_action_stop_service">Остановить сервис</string>
@@ -217,7 +220,7 @@
     <string name="audit_title_action_target">%1$s: %2$s · %3$s</string>
     <string name="audit_result_success">успешно</string>
     <string name="audit_result_error">ошибка</string>
-    <string name="audit_result_pending">ожидает подтверждения</string>
+    <string name="audit_result_pending">действие запрошено</string>
     <string name="audit_result_unit_not_allowed">сервис вне белого списка</string>
     <string name="audit_result_action_not_allowed">действие вне белого списка</string>
     <string name="audit_result_unit_required">не указан сервис</string>
@@ -313,6 +316,11 @@
     <string name="dispatcher_recent_actions_title">Последние действия</string>
     <string name="dispatcher_recent_events_title">Последние ошибки и действия</string>
     <string name="dispatcher_recent_events_empty">Событий и ошибок пока нет.</string>
+    <string name="dispatcher_outcome_success">успех</string>
+    <string name="dispatcher_outcome_error">ошибка</string>
+    <string name="dispatcher_outcome_ci_failed">проверки не прошли</string>
+    <string name="dispatcher_outcome_blocked">заблокирован</string>
+    <string name="dispatcher_outcome_unknown">неизвестный исход</string>
     <string name="dispatcher_event_kind_error">ошибка</string>
     <string name="dispatcher_event_kind_network">сеть</string>
     <string name="dispatcher_event_kind_action">действие</string>

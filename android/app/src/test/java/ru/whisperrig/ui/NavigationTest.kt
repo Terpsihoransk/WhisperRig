@@ -47,6 +47,23 @@ class NavigationTest {
     }
 
     @Test
+    fun `rail keeps sections in bottom bar order first`() {
+        assertEquals(
+            listOf(
+                Routes.DASHBOARD, Routes.YOUTRACK, Routes.OPENCODE, Routes.SERVER, Routes.MORE,
+            ).filter { it != Routes.MORE },
+            railItems.take(4).map { it.route },
+        )
+        assertEquals(
+            listOf(
+                Routes.DOCKER, Routes.DISPATCHER, Routes.AGENTS, Routes.JARVIS,
+                Routes.NOTIFICATIONS, Routes.SETTINGS,
+            ),
+            railItems.drop(4).map { it.route },
+        )
+    }
+
+    @Test
     fun `main tabs match bottom bar sections and are shell routes`() {
         assertEquals(bottomItems.map { it.route }.toSet(), Routes.mainTabs)
         assertTrue(Routes.shellRoutes.containsAll(Routes.mainTabs))

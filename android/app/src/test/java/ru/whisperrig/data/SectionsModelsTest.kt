@@ -266,7 +266,7 @@ class SectionsModelsTest {
 
         assertEquals("—", formatKilobytes(null))
         assertEquals("12", formatKilobytes(12.0))
-        assertEquals("4.6", formatKilobytes(4.6))
+        assertEquals("4,6", formatKilobytes(4.6))
         assertEquals("—", formatElapsed(null))
         assertEquals("45 с", formatElapsed(45))
         assertEquals("4 мин 40 с", formatElapsed(280))

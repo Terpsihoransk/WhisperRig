@@ -1,9 +1,13 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package ru.whisperrig.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -72,6 +76,8 @@ fun ServerScreen(
 ) {
     LaunchedEffect(Unit) { onStart() }
     val services = state.snapshot?.services?.items.orEmpty()
+    val catalogUnits = state.catalog?.units?.map { it.unit }?.toSet()
+    val badgeServices = if (catalogUnits != null) services.filter { it.unit in catalogUnits } else services
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -79,13 +85,13 @@ fun ServerScreen(
     ) {
         SectionTopBar(
             title = stringResource(R.string.server_title),
-            badge = if (services.isNotEmpty()) {
+            badge = if (badgeServices.isNotEmpty()) {
                 {
                     CountBadge(
                         stringResource(
                             R.string.server_badge,
-                            services.count { it.active == true },
-                            services.size,
+                            badgeServices.count { it.active == true },
+                            badgeServices.size,
                         ),
                     )
                 }
@@ -398,13 +404,17 @@ private fun ServicesContent(
                 StatusLamp(status)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = unit.label,
+                        text = shortServiceLabel(unit.unit, unit.label),
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val stateLine = listOfNotNull(
+                        serviceStateText(service?.state),
+                        service?.error?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
                     Text(
-                        text = serviceStateText(service?.error ?: service?.state),
+                        text = stateLine,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -470,7 +480,9 @@ private fun ServicesContent(
                         }
                     },
                     enabled = !actionBusy && (startOption != null || stopOption != null),
-                    modifier = Modifier.semantics { contentDescription = switchDescription },
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription = switchDescription
+                    },
                 )
             }
         }
@@ -484,9 +496,10 @@ private fun ServicesContent(
             catalog.reboot.delaySeconds,
             rebootWord,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (catalog.cleanup.action.isNotBlank()) {
                 OutlinedButton(
@@ -526,10 +539,24 @@ private fun ServicesContent(
 }
 
 @Composable
-internal fun serviceStateText(state: String?): String = when {
-    state == null -> stringResource(R.string.server_service_unknown)
-    state == "active" -> stringResource(R.string.server_service_active)
+internal fun serviceStateText(state: String?): String = when (state) {
+    null -> stringResource(R.string.server_service_unknown)
+    "active" -> stringResource(R.string.server_service_active)
+    "failed" -> stringResource(R.string.server_service_failed)
+    "activating" -> stringResource(R.string.server_service_activating)
+    "deactivating" -> stringResource(R.string.server_service_deactivating)
     else -> stringResource(R.string.server_service_inactive)
+}
+
+internal fun shortServiceLabel(unit: String, label: String): String = when (unit) {
+    "opencode-server" -> "OpenCode (kate)"
+    "opencode-server-stepan" -> "OpenCode (stepan)"
+    "youtrack-dispatcher" -> "Диспетчер"
+    "jarvis-voice" -> "Джарвис"
+    "opentunnel-default" -> "OpenTunnel"
+    "yandex-disk" -> "Яндекс Диск"
+    "whisperrig" -> "WhisperRig"
+    else -> label.ifBlank { unit }
 }
 
 @Composable

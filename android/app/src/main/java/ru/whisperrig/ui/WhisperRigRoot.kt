@@ -7,12 +7,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -78,16 +78,16 @@ internal data class NavItem(val route: String, val labelRes: Int, val icon: Imag
 
 internal val bottomItems = listOf(
     NavItem(Routes.DASHBOARD, R.string.nav_dashboard, Icons.Filled.Home),
-    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.Filled.Check),
-    NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.Filled.Edit),
+    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.AutoMirrored.Filled.List),
+    NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.AutoMirrored.Filled.Send),
     NavItem(Routes.SERVER, R.string.nav_server, Icons.Filled.Build),
     NavItem(Routes.MORE, R.string.nav_more, Icons.Filled.MoreVert),
 )
 
 internal val railItems = listOf(
     NavItem(Routes.DASHBOARD, R.string.nav_dashboard, Icons.Filled.Home),
-    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.Filled.Check),
-    NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.Filled.Edit),
+    NavItem(Routes.YOUTRACK, R.string.nav_youtrack, Icons.AutoMirrored.Filled.List),
+    NavItem(Routes.OPENCODE, R.string.nav_opencode, Icons.AutoMirrored.Filled.Send),
     NavItem(Routes.SERVER, R.string.nav_server, Icons.Filled.Build),
     NavItem(Routes.DOCKER, R.string.nav_docker, Icons.Filled.Menu),
     NavItem(Routes.DISPATCHER, R.string.nav_dispatcher, Icons.AutoMirrored.Filled.List),
@@ -114,13 +114,22 @@ fun WhisperRigRoot(container: AppContainer) {
     val loggedIn = session as? AppSessionState.LoggedIn
     val showNav = loggedIn != null && currentRoute in Routes.shellRoutes
 
-    fun navigateTo(route: String) {
+    fun navigateTo(route: String, popToDashboard: Boolean = false) {
         if (route == currentRoute) return
+        if (route == Routes.MORE) {
+            // «Ещё» всегда открывает свежий список, а не последний вложенный раздел.
+            navController.navigate(Routes.MORE) {
+                popUpTo(Routes.DASHBOARD) { inclusive = false }
+                launchSingleTop = true
+                restoreState = false
+            }
+            return
+        }
         navController.navigate(route) {
             launchSingleTop = true
-            if (route in Routes.mainTabs) {
-                popUpTo(Routes.DASHBOARD) { saveState = true }
-                restoreState = true
+            if (route in Routes.mainTabs || popToDashboard) {
+                popUpTo(Routes.DASHBOARD) { saveState = route in Routes.mainTabs }
+                restoreState = route in Routes.mainTabs
             }
         }
     }
@@ -155,11 +164,11 @@ fun WhisperRigRoot(container: AppContainer) {
                 }
                 NotificationSection.DOCKER -> {
                     container.deepLinks.consume()
-                    navigateTo(Routes.DOCKER)
+                    navigateTo(Routes.DOCKER, popToDashboard = true)
                 }
                 NotificationSection.DISPATCHER -> {
                     container.deepLinks.consume()
-                    navigateTo(Routes.DISPATCHER)
+                    navigateTo(Routes.DISPATCHER, popToDashboard = true)
                 }
                 NotificationSection.YOUTRACK -> {
                     container.deepLinks.consume()
@@ -171,7 +180,7 @@ fun WhisperRigRoot(container: AppContainer) {
                 }
                 NotificationSection.JARVIS -> {
                     container.deepLinks.consume()
-                    navigateTo(Routes.JARVIS)
+                    navigateTo(Routes.JARVIS, popToDashboard = true)
                 }
                 else -> {
                     if (request.section == NotificationSection.DASHBOARD) container.deepLinks.consume()
@@ -259,7 +268,10 @@ private fun AppBottomBar(currentRoute: String, onNavigate: (String) -> Unit) {
 
 @Composable
 private fun AppNavigationRail(currentRoute: String, onNavigate: (String) -> Unit) {
-    NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    NavigationRail(
+        modifier = Modifier.width(88.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
         railItems.forEach { item ->
             NavigationRailItem(
                 selected = item.route == currentRoute,
@@ -606,8 +618,6 @@ private fun AppNavHost(
         }
         composable(Routes.MORE) {
             MoreScreen(
-                onOpenYouTrack = { navController.navigate(Routes.YOUTRACK) { launchSingleTop = true } },
-                onOpenOpenCode = { navController.navigate(Routes.OPENCODE) { launchSingleTop = true } },
                 onOpenDispatcher = { navController.navigate(Routes.DISPATCHER) { launchSingleTop = true } },
                 onOpenAgents = { navController.navigate(Routes.AGENTS) { launchSingleTop = true } },
                 onOpenJarvis = { navController.navigate(Routes.JARVIS) { launchSingleTop = true } },
