@@ -198,7 +198,8 @@ private val JARVIS_DUE_FORMAT: DateTimeFormatter = DateTimeFormatter
     .ofPattern("dd.MM.uuuu HH:mm")
     .withResolverStyle(ResolverStyle.STRICT)
 private val JARVIS_DUE_FORMATTER: DateTimeFormatter = JARVIS_DUE_FORMAT.withZone(SERVER_ZONE)
-private val JARVIS_AUDIT_TS_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm")
+private val JARVIS_AUDIT_TS_FORMAT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm").withZone(SERVER_ZONE)
 
 /** Fallback подставляется вместо времени: «—» в списках, пустая строка в поле ввода. */
 fun formatJarvisDue(seconds: Double, fallback: String = "—"): String {
@@ -242,12 +243,9 @@ private fun auditField(item: JsonObject, key: String): String? =
     (item[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
 
 private fun formatJarvisAuditTime(value: String): String = runCatching {
-    val offset = runCatching { OffsetDateTime.parse(value) }.getOrNull()
-    if (offset != null) {
-        JARVIS_AUDIT_TS_FORMAT.format(offset)
-    } else {
-        JARVIS_AUDIT_TS_FORMAT.format(LocalDateTime.parse(value))
-    }
+    val instant = runCatching { OffsetDateTime.parse(value).toInstant() }
+        .getOrElse { LocalDateTime.parse(value).atOffset(SERVER_ZONE).toInstant() }
+    JARVIS_AUDIT_TS_FORMAT.format(instant)
 }.getOrElse { value }
 
 fun jarvisRepeatMinutes(repeatSec: Int?): Int? =
