@@ -1465,7 +1465,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                     : voiceState === 'processing'
                       ? 'Обрабатываем запись…'
                       : voiceFailed
-                        ? 'Ошибка записи'
+                        ? 'Ошибка'
                         : 'Скажите команду'}
               </p>
               <div className="jr-mic-meter" aria-hidden="true">

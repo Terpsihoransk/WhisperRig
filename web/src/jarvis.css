@@ -557,6 +557,10 @@
   border-top: 1px solid var(--jr-line-soft);
 }
 
+.jr-option-row .jr-row-text {
+  flex: 1 1 200px;
+}
+
 .jr-timeline-foot {
   display: flex;
   flex-wrap: wrap;
