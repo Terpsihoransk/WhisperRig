@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Device, MeResponse } from './api'
 import { formatSnapshotTime } from './dashboard'
-import type { DashboardData } from './dashboard'
+import type { DashboardData, NotificationItem } from './dashboard'
 import { AgentsPage } from './AgentsPage'
 import { DashboardScreen } from './DashboardScreen'
 import { DispatcherPage } from './DispatcherPage'
@@ -63,6 +63,7 @@ export function Dashboard({
   dashboardLoading,
   dashboardError,
   wsState,
+  liveNotifications,
   page,
   theme,
   toast,
@@ -82,6 +83,7 @@ export function Dashboard({
   dashboardLoading: boolean
   dashboardError: string
   wsState: 'connecting' | 'connected' | 'disconnected'
+  liveNotifications: NotificationItem[]
   page: PageId
   theme: Theme
   toast: ToastMessage | null
@@ -292,6 +294,8 @@ export function Dashboard({
                   dashboard={dashboard}
                   dashboardLoading={dashboardLoading}
                   dashboardError={dashboardError}
+                  wsState={wsState}
+                  liveNotifications={liveNotifications}
                   busy={busy}
                   onPageChange={changePage}
                   onOpenProject={openProject}

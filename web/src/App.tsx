@@ -3,7 +3,8 @@ import type { FormEvent } from 'react'
 import { ApiError, apiFetch } from './api'
 import type { Device, MeResponse } from './api'
 import { Dashboard } from './Dashboard'
-import type { DashboardData } from './dashboard'
+import { mergeNotifications } from './dashboard'
+import type { DashboardData, NotificationItem } from './dashboard'
 import type { PageId } from './nav'
 import { useTheme } from './theme'
 import type { Theme } from './theme'
@@ -136,6 +137,7 @@ export default function App() {
   const [dashboardLoading, setDashboardLoading] = useState(true)
   const [dashboardError, setDashboardError] = useState('')
   const [wsState, setWsState] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
+  const [liveNotifications, setLiveNotifications] = useState<NotificationItem[]>([])
   const [page, setPage] = useState<PageId>('dashboard')
   const [toast, setToast] = useState<ToastMessage | null>(null)
   const { theme, setTheme } = useTheme()
@@ -190,6 +192,7 @@ export default function App() {
         setDevices([])
         setDashboard(null)
         setDashboardLoading(true)
+        setLiveNotifications([])
         setStage('unauth')
         return
       }
@@ -224,11 +227,36 @@ export default function App() {
         }
         try {
           const raw = typeof event.data === 'string' ? event.data : ''
-          const message = JSON.parse(raw) as { type?: string; data?: DashboardData }
+          const message = JSON.parse(raw) as {
+            type?: string
+            data?: DashboardData
+            id?: number
+            category?: string
+            kind?: string
+            severity?: string
+            title?: string
+            body?: string
+            created_at?: string
+          }
           if (message.type === 'dashboard' && message.data) {
             setDashboard(message.data)
             setDashboardError('')
             setDashboardLoading(false)
+          } else if (
+            message.type === 'notification' &&
+            typeof message.id === 'number' &&
+            typeof message.created_at === 'string'
+          ) {
+            const item: NotificationItem = {
+              id: message.id,
+              category: message.category ?? '',
+              kind: message.kind ?? 'alert',
+              severity: message.severity ?? 'warning',
+              title: message.title ?? '',
+              body: message.body ?? '',
+              created_at: message.created_at,
+            }
+            setLiveNotifications((prev) => mergeNotifications(prev, [item], 20))
           } else if (message.type === 'ping') {
             socket?.send(JSON.stringify({ type: 'pong' }))
           }
@@ -248,6 +276,7 @@ export default function App() {
           setDevices([])
           setDashboard(null)
           setDashboardLoading(true)
+          setLiveNotifications([])
           setStage('unauth')
           return
         }
@@ -281,6 +310,7 @@ export default function App() {
     setDashboard(null)
     setDashboardLoading(true)
     setDashboardError('')
+    setLiveNotifications([])
     setWsState('connecting')
     setPage('dashboard')
     setToast(null)
@@ -326,6 +356,7 @@ export default function App() {
     setDashboard(null)
     setDashboardLoading(true)
     setDashboardError('')
+    setLiveNotifications([])
     setWsState('connecting')
     setPage('dashboard')
     setToast(null)
@@ -343,6 +374,7 @@ export default function App() {
         setDashboard(null)
         setDashboardLoading(true)
         setDashboardError('')
+        setLiveNotifications([])
         setWsState('connecting')
         setToast(null)
         setStage('unauth')
@@ -354,6 +386,7 @@ export default function App() {
       if (err instanceof ApiError && err.status === 401) {
         setMe(null)
         setDevices([])
+        setLiveNotifications([])
         setToast(null)
         setStage('unauth')
       } else {
@@ -398,6 +431,7 @@ export default function App() {
       dashboardLoading={dashboardLoading}
       dashboardError={dashboardError}
       wsState={wsState}
+      liveNotifications={liveNotifications}
       page={page}
       theme={theme}
       toast={toast}

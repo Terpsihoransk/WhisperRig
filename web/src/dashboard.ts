@@ -900,6 +900,43 @@ export function latestNotifications<T extends { id: number; created_at: string }
     .slice(0, limit)
 }
 
+// Ответы в отслеживаемых сессиях (opencode_reply) — не проблемы, в ленту проблем не входят.
+export const PROBLEM_NOTIFICATION_CATEGORIES = new Set([
+  'service',
+  'dispatcher',
+  'agent_job',
+  'backup',
+  'subscription',
+  'jarvis',
+])
+
+export function isProblemNotification(item: { category?: string }): boolean {
+  return typeof item.category === 'string' && PROBLEM_NOTIFICATION_CATEGORIES.has(item.category)
+}
+
+export function problemNotifications<T extends { id: number; created_at: string; category?: string }>(
+  items: readonly T[],
+  limit = 3,
+): T[] {
+  return latestNotifications(
+    items.filter((item) => isProblemNotification(item)),
+    limit,
+  )
+}
+
+// Слияние истории из API с живыми WS-кадрами notification без дублей по id.
+export function mergeNotifications<T extends { id: number; created_at: string }>(
+  existing: readonly T[],
+  incoming: readonly T[],
+  limit = 20,
+): T[] {
+  const byId = new Map<number, T>()
+  for (const item of [...existing, ...incoming]) {
+    byId.set(item.id, item)
+  }
+  return latestNotifications([...byId.values()], limit)
+}
+
 export type DashboardExtras = {
   opencodeSessionsTotal: number | null
   opencodeSessionsBusy: number | null
