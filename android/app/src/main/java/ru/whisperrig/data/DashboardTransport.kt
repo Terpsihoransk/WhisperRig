@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
@@ -57,7 +58,10 @@ class KtorDashboardTransport(
             throw error
         }
         return try {
-            json.decodeFromString(DashboardData.serializer(), response.bodyAsText())
+            // Первый снимок и ручное обновление тоже декодируются вне главного потока.
+            withContext(Dispatchers.Default) {
+                json.decodeFromString(DashboardData.serializer(), response.bodyAsText())
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

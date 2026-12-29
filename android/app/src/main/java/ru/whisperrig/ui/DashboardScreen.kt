@@ -161,11 +161,15 @@ private fun DashboardTopBar(
                 .padding(start = 16.dp, end = 4.dp, top = 4.dp),
         ) {
             DashboardTitle(username)
+            ConnectionBadge(
+                state.connection,
+                modifier = Modifier.padding(top = 2.dp),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
             ) {
-                ConnectionBadge(state.connection, modifier = Modifier.weight(1f))
                 DashboardActions(state, onOpenNotifications, onRefresh, onLogout)
             }
         }
