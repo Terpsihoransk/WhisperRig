@@ -39,6 +39,12 @@
   transform: none;
 }
 
+/* Ослабление 0.55 снижает контраст тёмной надписи на цветных кнопках ниже 4.5:1. */
+.btn--primary:disabled,
+.btn--danger:disabled {
+  opacity: 0.8;
+}
+
 .btn--primary {
   border-color: transparent;
   background: var(--accent);
