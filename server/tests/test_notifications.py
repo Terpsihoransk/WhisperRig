@@ -915,6 +915,29 @@ def test_device_hub_latest_connection_and_lock_cleanup():
         loop.close()
 
 
+def test_device_hub_unregister_wakes_previous_connection():
+    async def scenario() -> None:
+        hub = DeviceHub()
+        loop = asyncio.get_running_loop()
+        first = DeviceConnection(1, loop)
+        second = DeviceConnection(1, loop)
+        hub.register(first)
+        hub.register(second)
+
+        hub.unregister(second)
+        assert hub.is_current(first)
+        assert await asyncio.wait_for(first.queue.get(), timeout=0.5) is None
+
+        # Закрытие не-актуального сокета не будит текущий лишний раз.
+        third = DeviceConnection(1, loop)
+        hub.register(third)
+        hub.unregister(first)
+        assert hub.is_current(third)
+        assert third.queue.empty()
+
+    asyncio.run(scenario())
+
+
 def test_evaluate_snapshot_subscription_tracks_each_opencode_go_account(tmp_path):
     h = Harness(tmp_path)
     snapshot = healthy_snapshot()
