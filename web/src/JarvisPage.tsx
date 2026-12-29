@@ -143,11 +143,12 @@ function formatMicClock(seconds: number): string {
 
 type MicMeter = { stop: () => void }
 
-// Уровень микрофона для индикатора: analyser Web Audio обновляет ширину полосы без ререндеров.
+// Уровень микрофона для индикатора: analyser Web Audio обновляет scaleX полосы без ререндеров.
 function startMicMeter(stream: MediaStream, fill: HTMLElement | null): MicMeter {
   const reset = () => {
     if (fill) {
-      fill.style.width = '0%'
+      fill.style.removeProperty('width')
+      fill.style.removeProperty('transform')
     }
   }
   const AudioCtor = window.AudioContext
@@ -184,7 +185,7 @@ function startMicMeter(stream: MediaStream, fill: HTMLElement | null): MicMeter 
         }
       }
       if (fill) {
-        fill.style.width = `${Math.round(Math.min(1, peak * 2.2) * 100)}%`
+        fill.style.transform = `scaleX(${Math.min(1, peak * 2.2).toFixed(3)})`
       }
     }
     raf = requestAnimationFrame(tick)
@@ -497,6 +498,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
   const micButtonRef = useRef<HTMLButtonElement | null>(null)
   const micLevelFillRef = useRef<HTMLSpanElement | null>(null)
   const micMeterRef = useRef<MicMeter | null>(null)
+  const micMeterStreamRef = useRef<MediaStream | null>(null)
   const recordStartedAtRef = useRef(0)
   const prevVoiceStateRef = useRef<VoiceState>('idle')
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -572,9 +574,17 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
         if (!disposed) {
           micMeterRef.current?.stop()
+          micMeterStreamRef.current = stream
           micMeterRef.current = startMicMeter(stream, micLevelFillRef.current)
         }
         return stream
+      },
+      onStreamDiscarded: (stream) => {
+        if (micMeterStreamRef.current === stream) {
+          micMeterRef.current?.stop()
+          micMeterRef.current = null
+          micMeterStreamRef.current = null
+        }
       },
       createRecorder: (stream) => {
         const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
@@ -589,6 +599,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       disposed = true
       micMeterRef.current?.stop()
       micMeterRef.current = null
+      micMeterStreamRef.current = null
       recorder.dispose()
       voiceRecorderRef.current = null
       audioRef.current?.pause()
@@ -597,6 +608,16 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (busy || serviceDialog || pending) {
+      return
+    }
+    const trigger = modalTriggerRef.current
+    if (trigger?.isConnected && document.activeElement === document.body) {
+      trigger.focus()
+    }
+  }, [busy, serviceDialog, pending])
 
   useEffect(() => {
     const previous = prevVoiceStateRef.current
@@ -1152,7 +1173,8 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
             {!available && serviceActive ? ' · правки недоступны' : ''}
           </span>
           <span className="jr-service__toggle" aria-hidden="true">
-            Управление
+            <span className="jr-service__toggle-open">Управление</span>
+            <span className="jr-service__toggle-close">Свернуть</span>
           </span>
         </summary>
         <div className="jr-service__body">
