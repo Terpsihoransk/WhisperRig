@@ -189,6 +189,34 @@ function socialBadgeClass(status: string): string {
   return 'jr-badge--off'
 }
 
+function isLongSocialText(text: string): boolean {
+  const normalized = text.trim()
+  const paragraphs = normalized.split(/\n\s*\n/).filter((part) => part.trim().length > 0)
+  return normalized.length > 280 || paragraphs.length > 3
+}
+
+function SocialPostText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const long = isLongSocialText(text)
+  return (
+    <div className="jr-social-text-wrap">
+      <p className={`jr-social-text${long && !expanded ? ' jr-social-text--collapsed' : ''}`}>
+        {text}
+      </p>
+      {long ? (
+        <button
+          type="button"
+          className="jr-social-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? 'Свернуть' : 'Развернуть'}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
 function safeExternalUrl(value?: string | null): string | undefined {
   if (!value) {
     return undefined
@@ -878,7 +906,10 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
 
   const auditLines = audit.map((item) => JSON.stringify(item)).join('\n')
   const socialDrafts = social
-    .filter((post) => post.status !== 'published')
+    .filter((post) => post.status !== 'published' && post.status !== 'approved')
+    .sort((a, b) => a.scheduled_at - b.scheduled_at)
+  const socialApproved = social
+    .filter((post) => post.status === 'approved')
     .sort((a, b) => a.scheduled_at - b.scheduled_at)
   const socialPublished = social
     .filter((post) => post.status === 'published')
@@ -1326,7 +1357,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
           <h2 className="jr-title" id="jr-social-title">
             Соцсети
           </h2>
-          <span className="jr-panel-meta">VK и Reddit · черновики и опубликованное</span>
+          <span className="jr-panel-meta">VK, X и Reddit · черновики, одобренное и опубликованное</span>
         </div>
         {!available ? (
           <p className="jr-hint">
@@ -1371,7 +1402,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                             loading="lazy"
                           />
                         ) : null}
-                        <p className="jr-social-text">{post.text}</p>
+                        <SocialPostText text={post.text} />
                         {post.status === 'editing' && post.edit_instruction ? (
                           <p className="jr-hint">Правка: {post.edit_instruction}</p>
                         ) : null}
@@ -1400,6 +1431,44 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                               Редактировать
                             </button>
                           </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="jr-social-col" aria-label="Одобренные посты, ожидающие публикации">
+                <h3 className="jr-social-col-title">Одобрено</h3>
+                {socialApproved.length === 0 ? (
+                  <p className="jr-hint">Одобренных постов пока нет.</p>
+                ) : (
+                  <ul className="jr-social-list">
+                    {socialApproved.map((post) => (
+                      <li key={post.id} className="jr-social-card">
+                        <div className="jr-social-card-head">
+                          <span className="jr-social-network">{socialNetworkLabel(post.network)}</span>
+                          <span className="jr-badge jr-badge--ok">{socialStatusLabel(post)}</span>
+                        </div>
+                        <p className="jr-social-date">
+                          Публикация: {formatSocialTime(post.scheduled_at)}
+                        </p>
+                        {post.subreddit ? (
+                          <p className="jr-social-subreddit">r/{post.subreddit}</p>
+                        ) : null}
+                        {post.title ? (
+                          <p className="jr-social-post-title">{post.title}</p>
+                        ) : null}
+                        {post.image_data_url ? (
+                          <img
+                            className="jr-social-image"
+                            src={post.image_data_url}
+                            alt=""
+                            loading="lazy"
+                          />
+                        ) : null}
+                        <SocialPostText text={post.text} />
+                        {post.last_error ? (
+                          <p className="jr-social-error">{post.last_error}</p>
                         ) : null}
                       </li>
                     ))}
@@ -1436,7 +1505,7 @@ export function JarvisPage({ onUnauthorized }: { onUnauthorized: () => void }) {
                               loading="lazy"
                             />
                           ) : null}
-                          <p className="jr-social-text">{post.text}</p>
+                          <SocialPostText text={post.text} />
                           {href ? (
                             <a
                               className="jr-social-link"
