@@ -156,6 +156,9 @@ function socialNetworkLabel(network: string): string {
   if (network === 'reddit') {
     return 'Reddit'
   }
+  if (network === 'x') {
+    return 'X'
+  }
   return network
 }
 
