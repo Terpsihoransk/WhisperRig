@@ -54,6 +54,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -235,7 +242,7 @@ private fun BoardListContent(
                 state.boardsLoading && boards == null -> LoadingCard(
                     stringResource(R.string.youtrack_boards_loading),
                 )
-                state.boardsError != null && boards == null -> ErrorCard(
+                state.boardsError != null && boards == null -> ErrorBannerWithRetry(
                     error = state.boardsError,
                     onRetry = onRefresh,
                 )
@@ -420,7 +427,7 @@ private fun YouTrackMainContent(
                         LoadingCard(stringResource(R.string.youtrack_boards_loading))
                     }
                     state.boardsError != null && boards == null -> item {
-                        ErrorCard(error = state.boardsError, onRetry = onRefresh)
+                        ErrorBannerWithRetry(error = state.boardsError, onRetry = onRefresh)
                     }
                     boards != null -> {
                         // Ошибку списка показывает сам режим; общий баннер нужен, только если своей ошибки нет.
@@ -690,7 +697,7 @@ private fun LazyListScope.myIssuesContent(
     val issues = state.myIssues
     state.myError?.let { error ->
         if (issues == null) {
-            item { ErrorCard(error = error, onRetry = onRefresh) }
+            item { ErrorBannerWithRetry(error = error, onRetry = onRefresh) }
             return
         }
         item { ErrorBannerWithRetry(error = error, onRetry = onRefresh) }
@@ -743,7 +750,7 @@ private fun LazyListScope.searchContent(
     val results = state.searchResults
     state.searchError?.let { error ->
         if (results == null) {
-            item { ErrorCard(error = error, onRetry = onSearchSubmit) }
+            item { ErrorBannerWithRetry(error = error, onRetry = onSearchSubmit) }
             return
         }
         item { ErrorBannerWithRetry(error = error, onRetry = onSearchSubmit) }
@@ -903,7 +910,7 @@ private fun IssueDetailContent(
             val issue = state.issue
             if (issue == null) {
                 state.issueError?.let { error ->
-                    item { ErrorCard(error = error, onRetry = onRetry) }
+                    item { ErrorBannerWithRetry(error = error, onRetry = onRetry) }
                 }
                 if (state.issueError == null || state.issueLoading) {
                     item { LoadingCard(stringResource(R.string.youtrack_task_loading)) }
@@ -1235,13 +1242,29 @@ private fun SelectorField(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val selectable = enabled && options.isNotEmpty()
+        val selectorDescription = stringResource(R.string.youtrack_selector_open)
+        val selectorOpenState = stringResource(R.string.youtrack_selector_state_open)
+        val selectorClosedState = stringResource(R.string.youtrack_selector_state_closed)
         Box {
             OutlinedButton(
                 onClick = { expanded = true },
-                enabled = enabled && options.isNotEmpty(),
+                enabled = selectable,
                 shape = MaterialTheme.shapes.extraSmall,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clearAndSetSemantics {
+                        contentDescription = "$label: $value"
+                        role = Role.DropdownList
+                        stateDescription = if (expanded) selectorOpenState else selectorClosedState
+                        if (!selectable) disabled()
+                        onClick(label = selectorDescription) {
+                            if (selectable) expanded = true
+                            selectable
+                        }
+                    },
             ) {
                 Text(
                     text = value.ifBlank { "—" },
@@ -1312,27 +1335,6 @@ private fun EmptyText(text: String) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-@Composable
-private fun ErrorCard(error: DashboardError, onRetry: () -> Unit) {
-    SectionCard {
-        Column {
-            ErrorBanner(error)
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onRetry,
-                shape = MaterialTheme.shapes.large,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.common_retry))
-            }
-        }
     }
 }
 
