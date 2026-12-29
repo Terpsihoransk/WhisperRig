@@ -54,7 +54,6 @@
 .jr-root :focus-visible {
   outline: 2px solid var(--jr-focus);
   outline-offset: -2px;
-  border-radius: 2px;
 }
 
 .jr-page-head {
@@ -165,10 +164,35 @@
 }
 
 .jr-service__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
   font-family: var(--jr-font-mono);
   font-size: 11px;
   color: var(--jr-ink-3);
+}
+
+.jr-service__toggle::before {
+  content: '▸';
+  display: inline-block;
+  transition: transform 140ms ease-out;
+}
+
+.jr-service[open] .jr-service__toggle::before {
+  transform: rotate(90deg);
+}
+
+.jr-service__toggle-close {
+  display: none;
+}
+
+.jr-service[open] .jr-service__toggle-open {
+  display: none;
+}
+
+.jr-service[open] .jr-service__toggle-close {
+  display: inline;
 }
 
 .jr-service__body {
@@ -343,8 +367,7 @@
   min-width: 0;
 }
 
-.jr-panel-head,
-.jr-section-head {
+.jr-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -446,10 +469,6 @@
   background: var(--jr-bg-2);
 }
 
-.jr-state--compact {
-  padding: 14px;
-}
-
 .jr-state-title {
   font-weight: 600;
 }
@@ -458,13 +477,6 @@
   max-width: 58ch;
   font-size: 13px;
   color: var(--jr-ink-2);
-}
-
-.jr-state-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
 }
 
 .jr-timeline {
@@ -691,11 +703,13 @@
 
 .jr-mic-meter__fill {
   display: block;
-  width: 0%;
+  width: 100%;
   height: 100%;
   border-radius: inherit;
   background: var(--jr-accent);
-  transition: width 80ms linear;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 80ms linear;
 }
 
 .jr-mic-stage[data-state='recording'] .jr-mic-meter__fill {
@@ -703,7 +717,7 @@
 }
 
 .jr-mic-stage[data-state='processing'] .jr-mic-meter__fill {
-  width: 100%;
+  transform: scaleX(1);
   background: linear-gradient(90deg, transparent, var(--jr-accent), transparent);
   background-size: 50% 100%;
   animation: jr-mic-scan 1.1s linear infinite;
@@ -1127,7 +1141,7 @@
   }
 
   .jr-tl-item {
-    grid-template-columns: 52px minmax(0, 1fr);
+    grid-template-columns: 76px minmax(0, 1fr);
   }
 
   .jr-tl-actions {
