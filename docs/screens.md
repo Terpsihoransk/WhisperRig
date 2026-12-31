@@ -206,12 +206,14 @@ OpenCode», локальные текстовые команды, журнал �
 ориентации на невысоком экране (`maxHeight < 480dp`, ширина больше высоты) блок проекта и
 сессий уходит в левую колонку с прокруткой (вес 0,4), а чат занимает правую колонку во всю
 высоту (вес 0,6); на более высоких ландшафтных экранах (от 480dp) остаётся вертикальная
-раскладка. В низкой карточке чата (`maxHeight < 420dp`) отступы сжимаются, поле ввода
+раскладка. В низкой карточке чата (`maxHeight < 480dp`, порог совпадает с ландшафтной
+раскладкой) отступы сжимаются, поле ввода
 начинается с одной строки (растёт до трёх вместо пяти), а композер с вложениями и кнопками
 «Прикрепить файл», «Снять фото», «Отправить» ограничен по высоте (`maxHeight - 72dp`, не
 меньше 140dp) и прокручивается, поэтому кнопки остаются доступны и в ландшафте.
 `SseLineReader` (`OpenCodeTransport.kt`) копит байты строки и декодирует её как UTF-8
-целиком, поэтому кириллица в потоке SSE читается уже во время стрима, без mojibake.
+целиком, поэтому кириллица в потоке SSE читается уже во время стрима, без mojibake;
+размер события проверяется в байтах UTF-8, а не в символах строки.
 Ошибка действия (`state.actionError`, включая сбой создания сессии в пустом проекте)
 показывается баннером над блоком проекта и помечена `liveRegion = LiveRegionMode.Polite` с
 `mergeDescendants = true`. Лента сообщений сама прокручивается к последнему сообщению, пока
@@ -233,9 +235,10 @@ OpenCode», локальные текстовые команды, журнал �
 на `Dispatchers.IO`. Проверки: `ocChatStatus` — `OpenCodeModelsTest` (`chat status reports
 busy done interrupted and error for announcements`), декодирование UTF-8 в `SseLineReader` —
 `OpenCodeTransportTest` (`reader decodes utf-8 cyrillic bytes including split multibyte
-sequences`), установка `replyReady` и сброс `streamError` — `OpenCodeViewModelTest` (`reply
-ready set only after live succeeded execution and clears stream error`), очистка кэша —
-`OpenCodeAttachmentsTest` (`cleanup removes only stale camera photos`).
+sequences`, `stream rejects cyrillic event over byte limit`), установка `replyReady` и
+сброс `streamError` — `OpenCodeViewModelTest` (`reply ready set only after live succeeded
+execution and clears stream error`), очистка кэша — `OpenCodeAttachmentsTest` (`cleanup
+removes only stale camera photos`).
 
 Ограничения экрана «OpenCode»: ручная проверка устной озвучки TalkBack (live-region ошибки
 действия, статусов ответа и запроса разрешения) на устройстве с TalkBack не проведена — в

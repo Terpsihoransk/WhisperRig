@@ -584,8 +584,9 @@ private fun ChatCard(
         }
     }
     LaunchedEffect(Unit) {
+        val appContext = context.applicationContext
         while (true) {
-            withContext(Dispatchers.IO) { cleanupOcCameraCache(context) }
+            withContext(Dispatchers.IO) { cleanupOcCameraCache(appContext) }
             delay(5 * 60 * 1000L)
         }
     }
@@ -638,7 +639,8 @@ private fun ChatCard(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             // В ландшафте карточка низкая: сжимаем отступы и даём композеру прокрутку, чтобы кнопки не обрезались.
-            val compact = maxHeight < 420.dp
+            // Порог совпадает с ландшафтной раскладкой, чтобы в её диапазоне карточка всегда была компактной.
+            val compact = maxHeight < 480.dp
             val cardPadding = if (compact) 10.dp else 16.dp
             val gap = if (compact) 6.dp else 10.dp
             val composerScroll = rememberScrollState()
@@ -898,7 +900,7 @@ private fun ChatCard(
                 }
                 IconButton(
                     onClick = {
-                        val dir = File(context.cacheDir, "opencode").apply { mkdirs() }
+                        val dir = File(context.cacheDir, CAMERA_CACHE_DIR).apply { mkdirs() }
                         val file = File(dir, "photo-${System.currentTimeMillis()}.jpg")
                         val uri = runCatching {
                             FileProvider.getUriForFile(

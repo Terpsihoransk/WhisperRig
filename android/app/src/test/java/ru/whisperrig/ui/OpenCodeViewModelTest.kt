@@ -735,7 +735,7 @@ class OpenCodeViewModelTest {
         assertTrue(vm.state.value.replyReady)
         assertNull(vm.state.value.streamError)
 
-        vm.selectSession("ses_2")
+        vm.selectSession("ses_1b")
         mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
         assertFalse(vm.state.value.replyReady)
     }

@@ -96,7 +96,6 @@ class KtorOpenCodeStreamTransport(
                 var eventBytes = 0
                 while (true) {
                     val line = reader.nextLine() ?: break
-                    if (line.length > MAX_SSE_LINE_BYTES) throw IOException("SSE line too long")
                     if (line.isEmpty()) {
                         val raw = dataLines.joinToString("\n")
                         eventBytes = 0
@@ -112,7 +111,7 @@ class KtorOpenCodeStreamTransport(
                         line.startsWith("event:") -> eventType = line.removePrefix("event:").trim()
                         line.startsWith("data:") -> {
                             val data = line.removePrefix("data:").trimStart()
-                            eventBytes += data.length + 1
+                            eventBytes += data.toByteArray(Charsets.UTF_8).size + 1
                             if (dataLines.size >= MAX_SSE_DATA_LINES || eventBytes > MAX_SSE_EVENT_BYTES) {
                                 throw IOException("SSE event too large")
                             }
