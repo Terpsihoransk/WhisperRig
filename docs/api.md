@@ -68,9 +68,11 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   не фиксируется), `dispatcher` (ошибка/сетевой обрыв диспетчера), `agent_job`
   (упавший запуск агента), `backup` (пропущенный бэкап БД: PostgreSQL, YouTrack,
   WhisperRig или Magic Context), `subscription` (порог
-  лимита подписки OpenCode Go), `jarvis` (проблемы Джарвиса). У события есть
-  `severity`: `critical` у падения и восстановления сервисов/контейнеров и службы
-  `youtrack-dispatcher`, `warning` у остальных событий (ошибки и сетевые обрывы
+  лимита подписки OpenCode Go), `jarvis` (проблемы Джарвиса). Категория вызова `call` в
+  настройки не входит: вызов запускает человек, поэтому событие приходит в обход
+  категорий и тихих часов (см. «Голосовые вызовы»). У события есть
+  `severity`: `critical` у падения и восстановления сервисов/контейнеров, службы
+  `youtrack-dispatcher` и вызова (`call`), `warning` у остальных событий (ошибки и сетевые обрывы
   диспетчера, сбои опроса и источников, `agent_job`, бэкап, подписка, `jarvis`,
   `opencode_reply`). Категории по умолчанию
   включены, тихие часы по умолчанию выключены (интервал 23:00–08:00).
@@ -79,32 +81,51 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   действуют на все его устройства, настройки устройства их переопределяют. Для cookie-сессии
   нужен `X-CSRF-Token`; изменение пишется в аудит событием `notification_settings_changed`.
 - Голосовые вызовы (запускает только локальная команда Джарвиса; выбора адресата в UI нет):
-  - `POST /api/v1/internal/calls` — только с loopback `127.0.0.1` и `Authorization: Bearer
-    <токен из jarvis.token_file>`; тело `{from: "kate"|"stepan", to: "kate"|"stepan", phrase,
-    audio_wav_base64?}`; `from != to`; ответ `201 {id, from, to, phrase, expires_at,
-    devices_online}`. Повторный вызов тому же адресату от того же вызывающего обновляет
-    активный вызов, от другого — `409 call_busy`. TTL — `call_ttl_seconds` (по умолчанию 90 с).
+  - `POST /api/v1/internal/calls` — только с loopback `127.0.0.1`/`::1` (иначе `403
+    forbidden`) и `Authorization: Bearer <токен из jarvis.token_file>` (файл с правами 600;
+    без заголовка или с неверным токеном — `401 unauthorized`, при отсутствующем, пустом
+    или небезопасном файле токена — `503 jarvis_token_unavailable`). Тело `{from:
+    "kate"|"stepan", to: "kate"|"stepan", phrase, audio_wav_base64?}`: `phrase` 1–500
+    символов (фраза из одних пробелов — `400 invalid_phrase`), `audio_wav_base64` — base64
+    WAV до 5 МБ (битый base64 или пустые байты — `422 invalid_call_audio`, слишком
+    большое аудио — `422`). Самовызов (`from == to`) — `400 call_self`, отсутствующий
+    пользователь-адресат — `404 user_not_found`. Ответ `201 {id, from, to, phrase,
+    expires_at, devices_online}`;
+    `expires_at` — UTC в формате ISO 8601 секунд с суффиксом `Z`, `devices_online` — есть ли
+    активное WS-подключение Android-устройства адресата. Повторный вызов тому же адресату от
+    того же вызывающего обновляет тот же активный вызов (id сохраняется, фраза, аудио и TTL
+    заменяются, событие доставляется заново), от другого — `409 call_busy`. TTL —
+    `call_ttl_seconds` (по умолчанию 90 с).
   - `GET /api/v1/internal/calls/{id}` — состояние вызова для остановки озвучки на колонке
-    (loopback + тот же токен): `state` (`ringing`/`accepted`/`declined`/`expired`/`canceled`),
-    `has_audio`, `devices_online`, `expires_at`.
-  - `POST /api/v1/calls/{id}/ack` с `{action: "accept"|"decline"}` — только устройство
-    адресата; обновляет статус и рассылает всем активным WS-подключениям устройств
-    адресата (сервисному и дашборда) WS-кадр
+    (loopback + тот же токен): `{id, from, to, phrase, expires_at, state, has_audio,
+    devices_online}`, где `state` — `ringing`/`accepted`/`declined`/`expired`/`canceled`
+    (просроченный `ringing` при чтении переводится в `expired` с рассылкой `call_state`);
+    неизвестный вызов — `404 call_not_found`.
+  - `POST /api/v1/calls/{id}/ack` с `{action: "accept"|"decline"}` — только пользователь-
+    адресат (чужой вызов — `403 call_forbidden`, неверное действие — `422 validation_error`,
+    уже завершённый или просроченный — `409 call_not_ringing`, неизвестный — `404
+    call_not_found`); cookie-запросу нужен `X-CSRF-Token`. Обновляет статус (`accepted` или
+    `declined`) и возвращает состояние вызова в том же формате, что `GET
+    /api/v1/internal/calls/{id}`. Одновременно рассылает всем активным WS-подключениям
+    устройств адресата (сервисному и дашборда) WS-кадр
     `{"type": "call_state", "call_id": ..., "from": ..., "to": ..., "phrase": ...,
     "expires_at": ..., "state": "accepted"|"declined"|"canceled"|"expired"}`. Ответ и
     истечение TTL останавливают звонок и озвучку на колонке.
-  - `GET /api/v1/calls/{id}/audio.wav` — WAV-фраза вызова только для авторизованного
-    устройства адресата (`audio/wav`, `Cache-Control: no-store`).
+  - `GET /api/v1/calls/{id}/audio.wav` — WAV-фраза вызова только авторизованному
+    пользователю-адресату (`audio/wav`, `Cache-Control: no-store`); чужому — `403
+    call_forbidden`, без аудио — `404 call_audio_not_found`, без вызова — `404
+    call_not_found`, без авторизации — `401 unauthorized`.
   - Вызов доставляется устройствам адресата событием `category: "call"`,
-    `severity: "critical"`, `kind: "alert"`, `data: {call_id, from, to, phrase, expires_at,
-    has_audio}` в обход категорий и тихих часов; категория `call` не входит в настройки и в
-    ленту проблем дашборда. Просроченные/завершённые pending-доставки вызова при reconnect
-    подавляются (`reason: "call_ended"`). Аудит: `call_started`, `call_acked`,
-    `call_declined`, `call_expired` без аудио, токенов и текста фразы. Android-приложение
-    старой версии показывает такое событие как обычное уведомление (`SERVICE`).
+    `severity: "critical"`, `kind: "alert"`, заголовок «Входящий вызов», текст — фраза,
+    `data: {call_id, from, to, phrase, expires_at, has_audio}` в обход категорий и тихих
+    часов; категория `call` не входит в настройки и в ленту проблем дашборда. Просроченные или
+    уже завершённые pending-доставки вызова при reconnect подавляются (`reason:
+    "call_ended"`). Аудит: `call_started`, `call_acked`, `call_declined`, `call_expired` без
+    аудио, токенов и текста фразы. Android-приложение старой версии показывает такое событие
+    как обычное уведомление (`SERVICE`).
 - `GET /api/v1/notifications?limit=<1..200>` — журнал событий устройства: `id`, `category`,
   `kind` (`alert`/`recovery`), `severity` (`critical`/`warning`), `title`, `body`, `data`, `created_at`, `status`
-  (`pending`/`delivered`/`suppressed`), `reason` (`category_disabled`/`quiet_hours`) и
+  (`pending`/`delivered`/`suppressed`), `reason` (`category_disabled`/`quiet_hours`/`call_ended`) и
   `delivered`; `last_event_id` — максимальный id доставленного (`delivered`) события
   устройства (курсор для WebSocket), `null` если доставок ещё не было.
 - `GET /api/v1/server/actions` — каталог разрешённых действий: юниты `youtrack-dispatcher`,
@@ -226,6 +247,10 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   (его же будит публикация нового события), поэтому одно событие не отправляется дважды и
   не теряется в ещё не закрытом старом сокете; после отключения последнего подключения
   актуальным снова становится предыдущее.
+  Адресные кадры вызова `call_state` доставляются иначе: `{"type": "call_state", "call_id":
+  ..., "from": ..., "to": ..., "phrase": ..., "expires_at": ..., "state": ...}` кладётся в
+  очередь каждого активного WS-подключения устройства адресата (и сервисного, и дашборда),
+  поэтому `call_state` останавливает звонок при любом порядке подключений.
   Наблюдатель уведомлений с интервалом `notifications_interval_seconds` (по умолчанию 15 с,
   0 — выключен) сравнивает снимки дашборда и шлёт события о падении/восстановлении сервисов и
   контейнеров (перезапуск короче интервала опроса отдельным событием не фиксируется),
