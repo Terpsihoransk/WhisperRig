@@ -6,6 +6,7 @@ import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -68,6 +69,8 @@ open class ApiException(
     val status: Int,
     val code: String?,
     override val message: String,
+    // Сырое тело ответа: для 409 по заявкам в нём лежат свежие данные LeadDetailDto.
+    val payload: String? = null,
 ) : Exception(message)
 
 class UnauthorizedException(
@@ -88,6 +91,8 @@ interface AuthApi {
     ): LoginResponse
 
     suspend fun logout(serverUrl: String, token: String)
+
+    suspend fun me(serverUrl: String, token: String): MeResponse
 }
 
 class KtorAuthApi(
@@ -133,6 +138,23 @@ class KtorAuthApi(
         if (!response.status.isSuccess()) throw apiError(response)
     }
 
+    override suspend fun me(serverUrl: String, token: String): MeResponse {
+        val response = networkCall {
+            client.get("${serverUrl.trimEnd('/')}/api/v1/me") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+            }
+        }
+        if (response.status.value == 401) throw UnauthorizedException()
+        if (!response.status.isSuccess()) throw apiError(response)
+        return try {
+            response.body<MeResponse>()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiException(response.status.value, "invalid_response", "Сервер вернул неожиданный ответ")
+        }
+    }
+
     private suspend fun apiError(response: HttpResponse): ApiException = response.toApiException(json)
 }
 
@@ -141,7 +163,7 @@ suspend fun HttpResponse.toApiException(json: Json = WhisperRigJson): ApiExcepti
     val envelope = runCatching { json.decodeFromString<ErrorEnvelope>(raw) }.getOrNull()
     val message = envelope?.error?.message?.takeIf { it.isNotBlank() }
         ?: defaultErrorMessage(status.value)
-    return ApiException(status.value, envelope?.error?.code, message)
+    return ApiException(status.value, envelope?.error?.code, message, raw.ifEmpty { null })
 }
 
 private fun defaultErrorMessage(status: Int): String = when (status) {

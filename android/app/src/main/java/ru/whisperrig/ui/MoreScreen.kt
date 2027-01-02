@@ -30,6 +30,8 @@ fun MoreScreen(
     onOpenDocker: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
+    showLeads: Boolean = false,
+    onOpenLeads: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -55,6 +57,13 @@ fun MoreScreen(
                         subtitle = stringResource(R.string.more_agents_subtitle),
                         onClick = onOpenAgents,
                     )
+                    if (showLeads) {
+                        MoreRow(
+                            title = stringResource(R.string.nav_leads),
+                            subtitle = stringResource(R.string.more_leads_subtitle),
+                            onClick = onOpenLeads,
+                        )
+                    }
                     MoreRow(
                         title = stringResource(R.string.nav_jarvis),
                         subtitle = stringResource(R.string.more_jarvis_subtitle),

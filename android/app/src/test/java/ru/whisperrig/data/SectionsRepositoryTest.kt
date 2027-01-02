@@ -88,6 +88,16 @@ internal class FakeWhisperRigApi : WhisperRigApi {
     var lastJarvisVoiceToken: String? = null
     var lastJarvisVoiceAudio: ByteArray? = null
     var lastJarvisVoiceSynthesize: Boolean? = null
+    var leadsError: Exception? = null
+    var lastLeadsQuery: LeadQuery? = null
+    var lastLeadsBoardQuery: LeadBoardQuery? = null
+    var lastLeadId: String? = null
+    var lastLeadUpdate: Pair<String, JsonObject>? = null
+    var lastLeadNoteCreate: Pair<String, LeadNoteCreateBody>? = null
+    var lastLeadNoteUpdate: Triple<String, String, LeadNoteUpdateBody>? = null
+    var lastLeadNoteDelete: Triple<String, String, Long>? = null
+    var lastLeadDeleteId: String? = null
+    var lastLeadSyncId: String? = null
 
     override suspend fun fetchServerCatalog(serverUrl: String, token: String): ServerCatalogDto {
         catalogError?.let { throw it }
@@ -713,6 +723,96 @@ internal class FakeWhisperRigApi : WhisperRigApi {
             answer = "Сейчас 01:07",
             audio = if (synthesize) JarvisVoiceAudioDto(base64 = "UklGRg==") else null,
         )
+    }
+
+    override suspend fun fetchLeads(serverUrl: String, token: String, query: LeadQuery): LeadListDto {
+        leadsError?.let { throw it }
+        lastUrl = serverUrl
+        lastToken = token
+        lastLeadsQuery = query
+        return sampleLeadList()
+    }
+
+    override suspend fun fetchLeadsBoard(
+        serverUrl: String,
+        token: String,
+        query: LeadBoardQuery,
+    ): LeadBoardDto {
+        leadsError?.let { throw it }
+        lastUrl = serverUrl
+        lastToken = token
+        lastLeadsBoardQuery = query
+        return sampleLeadBoard()
+    }
+
+    override suspend fun fetchLead(serverUrl: String, token: String, leadId: String): LeadDetailDto {
+        leadsError?.let { throw it }
+        lastLeadId = leadId
+        return sampleLeadDetail(lead = sampleLead(id = leadId))
+    }
+
+    override suspend fun updateLead(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+        body: JsonObject,
+    ): LeadDetailDto {
+        leadsError?.let { throw it }
+        lastLeadUpdate = leadId to body
+        return sampleLeadDetail(lead = sampleLead(id = leadId))
+    }
+
+    override suspend fun addLeadNote(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+        body: LeadNoteCreateBody,
+    ): LeadDetailDto {
+        leadsError?.let { throw it }
+        lastLeadNoteCreate = leadId to body
+        return sampleLeadDetail(
+            lead = sampleLead(id = leadId, notesCount = 1),
+            note = sampleLeadNote(leadId = leadId, text = body.text),
+        )
+    }
+
+    override suspend fun updateLeadNote(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+        noteId: String,
+        body: LeadNoteUpdateBody,
+    ): LeadDetailDto {
+        leadsError?.let { throw it }
+        lastLeadNoteUpdate = Triple(leadId, noteId, body)
+        return sampleLeadDetail(
+            lead = sampleLead(id = leadId),
+            note = sampleLeadNote(id = noteId, leadId = leadId, text = body.text, revision = body.revision + 1),
+        )
+    }
+
+    override suspend fun deleteLeadNote(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+        noteId: String,
+        revision: Long,
+    ): LeadDetailDto {
+        leadsError?.let { throw it }
+        lastLeadNoteDelete = Triple(leadId, noteId, revision)
+        return sampleLeadDetail(lead = sampleLead(id = leadId), notes = emptyList(), deletedNoteId = noteId)
+    }
+
+    override suspend fun deleteLead(serverUrl: String, token: String, leadId: String): LeadDeleteDto {
+        leadsError?.let { throw it }
+        lastLeadDeleteId = leadId
+        return LeadDeleteDto(deleted = true, id = leadId)
+    }
+
+    override suspend fun syncLeadTelegram(serverUrl: String, token: String, leadId: String): LeadDetailDto {
+        leadsError?.let { throw it }
+        lastLeadSyncId = leadId
+        return sampleLeadDetail(lead = sampleLead(id = leadId))
     }
 }
 

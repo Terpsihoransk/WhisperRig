@@ -18,6 +18,9 @@ interface AuthRepository {
 
     suspend fun logout()
     suspend fun clearSession()
+
+    /** Безопасный дефолт для тестовых фейков: доступ к разделам закрыт. */
+    suspend fun fetchMe(): MeResponse = MeResponse(user = UserDto())
 }
 
 /** Release-манифест запрещает cleartext, поэтому http:// отклоняется до сетевого запроса. */
@@ -106,5 +109,10 @@ class DefaultAuthRepository(
         token = null
         tokenStore.clear()
         prefs.clearUsername()
+    }
+
+    override suspend fun fetchMe(): MeResponse {
+        val activeToken = token ?: throw UnauthorizedException()
+        return api.me(serverUrl, activeToken)
     }
 }

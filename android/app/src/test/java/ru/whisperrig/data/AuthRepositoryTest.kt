@@ -57,8 +57,10 @@ private class FakeAuthApi : AuthApi {
 
     val loginCalls = mutableListOf<LoginCall>()
     val logoutCalls = mutableListOf<Pair<String, String>>()
+    val meCalls = mutableListOf<Pair<String, String>>()
     var loginError: Exception? = null
     var logoutError: Exception? = null
+    var meResponse = MeResponse(user = UserDto(id = 7, username = "kate"))
     var loginResponse = LoginResponse(
         user = UserDto(id = 7, username = "kate"),
         device = DeviceDto(id = 3, name = "Test Phone"),
@@ -79,6 +81,11 @@ private class FakeAuthApi : AuthApi {
     override suspend fun logout(serverUrl: String, token: String) {
         logoutCalls += serverUrl to token
         logoutError?.let { throw it }
+    }
+
+    override suspend fun me(serverUrl: String, token: String): MeResponse {
+        meCalls += serverUrl to token
+        return meResponse
     }
 }
 
@@ -206,6 +213,24 @@ class AuthRepositoryTest {
         assertNull(tokenStore.stored)
         assertNull(repository.currentToken())
         assertEquals(0, api.logoutCalls.size)
+    }
+
+    @Test
+    fun `fetchMe sends token to me endpoint and returns features`() = runTest {
+        repository.login("https://example.com", "kate", "secret", "Test Phone", remember = true)
+        api.meResponse = MeResponse(
+            user = UserDto(id = 7, username = "kate"),
+            features = FeaturesDto(leads = true),
+        )
+
+        val me = repository.fetchMe()
+
+        assertEquals(listOf("https://example.com" to "device-token"), api.meCalls)
+        assertTrue(me.features.leads)
+
+        repository.clearSession()
+        val error = runCatching { repository.fetchMe() }.exceptionOrNull()
+        assertTrue(error is UnauthorizedException)
     }
 
     @Test

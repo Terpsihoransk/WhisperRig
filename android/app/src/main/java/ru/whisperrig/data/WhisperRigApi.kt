@@ -246,6 +246,30 @@ interface WhisperRigApi {
         audio: ByteArray,
         synthesize: Boolean,
     ): JarvisVoiceResponseDto
+
+    suspend fun fetchLeads(serverUrl: String, token: String, query: LeadQuery): LeadListDto
+    suspend fun fetchLeadsBoard(serverUrl: String, token: String, query: LeadBoardQuery): LeadBoardDto
+    suspend fun fetchLead(serverUrl: String, token: String, leadId: String): LeadDetailDto
+    suspend fun updateLead(serverUrl: String, token: String, leadId: String, body: JsonObject): LeadDetailDto
+    suspend fun addLeadNote(serverUrl: String, token: String, leadId: String, body: LeadNoteCreateBody): LeadDetailDto
+    suspend fun updateLeadNote(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+        noteId: String,
+        body: LeadNoteUpdateBody,
+    ): LeadDetailDto
+
+    suspend fun deleteLeadNote(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+        noteId: String,
+        revision: Long,
+    ): LeadDetailDto
+
+    suspend fun deleteLead(serverUrl: String, token: String, leadId: String): LeadDeleteDto
+    suspend fun syncLeadTelegram(serverUrl: String, token: String, leadId: String): LeadDetailDto
 }
 
 class KtorWhisperRigApi(
@@ -784,6 +808,118 @@ class KtorWhisperRigApi(
         }
         return decode(response, JarvisVoiceResponseDto.serializer())
     }
+
+    override suspend fun fetchLeads(serverUrl: String, token: String, query: LeadQuery): LeadListDto = get(
+        serverUrl,
+        token,
+        "/api/v1/leads",
+        LeadListDto.serializer(),
+        params = query.toParams(),
+    )
+
+    override suspend fun fetchLeadsBoard(
+        serverUrl: String,
+        token: String,
+        query: LeadBoardQuery,
+    ): LeadBoardDto = get(
+        serverUrl,
+        token,
+        "/api/v1/leads/board",
+        LeadBoardDto.serializer(),
+        params = query.toParams(),
+    )
+
+    override suspend fun fetchLead(serverUrl: String, token: String, leadId: String): LeadDetailDto = get(
+        serverUrl,
+        token,
+        "/api/v1/leads/${encodeSegment(leadId)}",
+        LeadDetailDto.serializer(),
+    )
+
+    override suspend fun updateLead(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+        body: JsonObject,
+    ): LeadDetailDto = patchJson(
+        serverUrl,
+        token,
+        "/api/v1/leads/${encodeSegment(leadId)}",
+        body,
+        JsonObject.serializer(),
+        LeadDetailDto.serializer(),
+    )
+
+    override suspend fun addLeadNote(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+        body: LeadNoteCreateBody,
+    ): LeadDetailDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/leads/${encodeSegment(leadId)}/notes",
+        body,
+        LeadNoteCreateBody.serializer(),
+        LeadDetailDto.serializer(),
+    )
+
+    override suspend fun updateLeadNote(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+        noteId: String,
+        body: LeadNoteUpdateBody,
+    ): LeadDetailDto = patchJson(
+        serverUrl,
+        token,
+        "/api/v1/leads/${encodeSegment(leadId)}/notes/${encodeSegment(noteId)}",
+        body,
+        LeadNoteUpdateBody.serializer(),
+        LeadDetailDto.serializer(),
+    )
+
+    override suspend fun deleteLeadNote(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+        noteId: String,
+        revision: Long,
+    ): LeadDetailDto {
+        val response = networkCall {
+            client.delete(
+                "${serverUrl.trimEnd('/')}/api/v1/leads/${encodeSegment(leadId)}/notes/${encodeSegment(noteId)}",
+            ) {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                parameter("revision", revision)
+            }
+        }
+        return decode(response, LeadDetailDto.serializer())
+    }
+
+    override suspend fun deleteLead(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+    ): LeadDeleteDto = deleteJson(
+        serverUrl,
+        token,
+        "/api/v1/leads/${encodeSegment(leadId)}",
+        LeadDeleteDto.serializer(),
+    )
+
+    override suspend fun syncLeadTelegram(
+        serverUrl: String,
+        token: String,
+        leadId: String,
+    ): LeadDetailDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/leads/${encodeSegment(leadId)}/telegram-sync",
+        JsonObject(emptyMap()),
+        JsonObject.serializer(),
+        LeadDetailDto.serializer(),
+    )
 
     override suspend fun ackCall(
         serverUrl: String,
