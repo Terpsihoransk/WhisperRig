@@ -88,7 +88,8 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
     (loopback + тот же токен): `state` (`ringing`/`accepted`/`declined`/`expired`/`canceled`),
     `has_audio`, `devices_online`, `expires_at`.
   - `POST /api/v1/calls/{id}/ack` с `{action: "accept"|"decline"}` — только устройство
-    адресата; обновляет статус и рассылает всем устройствам адресата WS-кадр
+    адресата; обновляет статус и рассылает всем активным WS-подключениям устройств
+    адресата (сервисному и дашборда) WS-кадр
     `{"type": "call_state", "call_id": ..., "from": ..., "to": ..., "phrase": ...,
     "expires_at": ..., "state": "accepted"|"declined"|"canceled"|"expired"}`. Ответ и
     истечение TTL останавливают звонок и озвучку на колонке.
