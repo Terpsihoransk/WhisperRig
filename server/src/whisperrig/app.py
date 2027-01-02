@@ -42,6 +42,7 @@ from .dispatcher import DispatcherActivityError, DispatcherService
 from .docker import DockerControl
 from .inspector import InspectorSources, SystemInspector
 from .jarvis import MAX_AUDIT_LIMIT, JarvisClient, JarvisError, read_jarvis_token
+from .leads import LeadsClient, LeadsError
 from .notifications import (
     DeviceConnection,
     DeviceHub,
@@ -58,6 +59,9 @@ from .voice import MAX_VOICE_BODY, VoiceError, VoiceProxy
 from .youtrack import YouTrackClient, YouTrackError, build_youtrack_client
 
 logger = logging.getLogger(__name__)
+# httpx пишет URL запросов на INFO, включая поисковые строки лидов; оставляем только предупреждения.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 COOKIE_SESSION = "whisperrig_session"
 COOKIE_CSRF = "whisperrig_csrf"
@@ -95,12 +99,14 @@ class ApiError(Exception):
         code: str,
         message: str,
         headers: dict[str, str] | None = None,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.headers = headers
+        self.extra = extra or {}
 
 
 class LoginRequest(BaseModel):
@@ -239,14 +245,36 @@ class YouTrackIssueCreateRequest(BaseModel):
     assignee_id: str | None = Field(default=None, max_length=64)
 
 
+class LeadUpdateRequest(BaseModel):
+    revision: int = Field(ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    messenger: Literal["telegram", "max", "vk", "whatsapp"] | None = None
+    contact: str | None = Field(default=None, min_length=1, max_length=150)
+    business_area: str | None = Field(default=None, min_length=1, max_length=150)
+    request_text: str | None = Field(default=None, min_length=1, max_length=2000)
+    status: Literal["new", "contacted", "in_progress", "support", "done", "closed"] | None = None
+
+
+class LeadNoteCreateRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class LeadNoteUpdateRequest(BaseModel):
+    revision: int = Field(ge=1)
+    text: str = Field(min_length=1, max_length=2000)
+
+
 def _error_response(
-    status_code: int, code: str, message: str, headers: dict[str, str] | None = None
+    status_code: int,
+    code: str,
+    message: str,
+    headers: dict[str, str] | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> JSONResponse:
-    return JSONResponse(
-        status_code=status_code,
-        content={"error": {"code": code, "message": message}},
-        headers=headers,
-    )
+    content: dict[str, Any] = {"error": {"code": code, "message": message}}
+    if extra:
+        content.update(extra)
+    return JSONResponse(status_code=status_code, content=content, headers=headers)
 
 
 def _client_ip(request: Request) -> str:
@@ -307,6 +335,7 @@ def create_app(
     jarvis: Any | None = None,
     youtrack_factory: Callable[[str], YouTrackClient] | None = None,
     agent_catalog: Any | None = None,
+    leads: Any | None = None,
 ) -> FastAPI:
     settings = settings or settings_from_path()
     db = Database(settings.db_path)
@@ -352,6 +381,10 @@ def create_app(
                 monitor_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await monitor_task
+            leads_client = getattr(app.state, "leads", None)
+            close_leads = getattr(leads_client, "close", None)
+            if callable(close_leads):
+                close_leads()
 
     app = FastAPI(
         title="WhisperRig",
@@ -416,6 +449,7 @@ def create_app(
         )
     app.state.agents = agent_catalog
     app.state.jarvis = jarvis or JarvisClient(settings.jarvis_url, settings.jarvis_token_file)
+    app.state.leads = leads or LeadsClient(settings.leads_url, settings.leads_token_file)
     app.state.voice = VoiceProxy(app.state.jarvis)
     app.state.watcher = SessionWatcher(
         db,
@@ -508,7 +542,7 @@ def create_app(
 
     @app.exception_handler(ApiError)
     async def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
-        return _error_response(exc.status_code, exc.code, exc.message, exc.headers)
+        return _error_response(exc.status_code, exc.code, exc.message, exc.headers, exc.extra)
 
     @app.exception_handler(ActionError)
     async def action_error_handler(_request: Request, exc: ActionError) -> JSONResponse:
@@ -525,6 +559,13 @@ def create_app(
     @app.exception_handler(VoiceError)
     async def voice_error_handler(_request: Request, exc: VoiceError) -> JSONResponse:
         return _error_response(exc.status_code, exc.code, exc.message)
+
+    @app.exception_handler(LeadsError)
+    async def leads_error_handler(_request: Request, exc: LeadsError) -> JSONResponse:
+        api_exc = _leads_api_error(exc)
+        return _error_response(
+            api_exc.status_code, api_exc.code, api_exc.message, api_exc.headers, api_exc.extra
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(_request: Request, _exc: RequestValidationError) -> JSONResponse:
@@ -554,6 +595,14 @@ def create_app(
             # Starlette передаст прочитанное тело обработчику через кэш Request.
             request._body = bytes(body)
         return await call_next(request)
+
+    @app.middleware("http")
+    async def leads_no_store(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path.rstrip("/")
+        if path == "/api/v1/leads" or path.startswith("/api/v1/leads/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/api/v1/health")
     def health() -> dict[str, str]:
@@ -656,6 +705,7 @@ def create_app(
                 "server": app.state.settings.server_label,
                 "pc": app.state.settings.pc_label,
             },
+            "features": {"leads": _leads_access(ctx)},
         }
 
     @app.get("/api/v1/devices")
@@ -1848,6 +1898,323 @@ def create_app(
     def youtrack_me(ctx: AuthDep) -> dict[str, Any]:
         client = _youtrack_client(ctx)
         return {"user": _yt(client.current_user)}
+
+    LEAD_STATUSES = {"new", "contacted", "in_progress", "support", "done", "closed"}
+    UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+    def _leads_access(ctx: SessionContext) -> bool:
+        return bool(settings.leads_enabled and ctx.user["username"] == settings.leads_owner)
+
+    def require_leads_owner(ctx: AuthDep) -> SessionContext:
+        if ctx.user["username"] != settings.leads_owner:
+            raise ApiError(403, "forbidden", "Раздел «Лиды» доступен только владельцу")
+        if not settings.leads_enabled:
+            raise ApiError(503, "leads_unavailable", "Раздел «Лиды» не настроен")
+        return ctx
+
+    LeadsOwnerDep = Annotated[SessionContext, Depends(require_leads_owner)]
+
+    def _leads_api_error(exc: LeadsError) -> ApiError:
+        if exc.status_code == 409:
+            extra = {k: v for k, v in exc.payload.items() if k != "error"}
+            return ApiError(409, "conflict", exc.message, extra=extra)
+        if exc.status_code == 404:
+            code = exc.code if exc.code in {"lead_not_found", "note_not_found"} else "lead_not_found"
+            message = "Заявка не найдена" if code == "lead_not_found" else "Заметка не найдена"
+            return ApiError(404, code, message)
+        if exc.status_code == 413:
+            return ApiError(413, "payload_too_large", "Слишком большой запрос")
+        if exc.status_code == 422:
+            code = exc.code if exc.code in {"validation_error", "contact_anonymized"} else "validation_error"
+            return ApiError(422, code, exc.message)
+        if exc.status_code in (401, 403):
+            return ApiError(502, "leads_auth_failed", "Сервис заявок отклонил запрос")
+        if exc.code == "unavailable":
+            return ApiError(503, "leads_unavailable", "Сервис заявок недоступен")
+        if exc.code == "timeout":
+            return ApiError(504, "leads_timeout", "Сервис заявок не ответил вовремя")
+        if exc.code == "token_not_configured":
+            return ApiError(503, "leads_not_configured", exc.message)
+        if exc.code == "token_permissions":
+            return ApiError(503, "leads_not_configured", "Файл токена сервиса заявок недоступен")
+        if exc.code == "bad_response":
+            return ApiError(502, "leads_bad_response", "Некорректный ответ сервиса заявок")
+        if exc.status_code == 503:
+            return ApiError(503, "leads_unavailable", "Сервис заявок недоступен")
+        return ApiError(502, "leads_upstream_error", "Сервис заявок вернул ошибку")
+
+    def _lc(call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        try:
+            return call()
+        except LeadsError as exc:
+            raise _leads_api_error(exc) from exc
+
+    def _leads_audit(
+        event: str,
+        ctx: SessionContext,
+        request: Request,
+        *,
+        lead_id: str | None = None,
+        note_id: str | None = None,
+        changed_fields: list[str] | None = None,
+        result: str = "ok",
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        details: dict[str, Any] = {"result": result}
+        if lead_id:
+            details["lead_id"] = lead_id
+        if note_id:
+            details["note_id"] = note_id
+        if changed_fields is not None:
+            details["changed_fields"] = sorted(changed_fields)
+        if extra:
+            details.update(extra)
+        auth.log_audit(
+            event,
+            user_id=ctx.user["id"],
+            username=ctx.user["username"],
+            remote_addr=_client_ip(request),
+            details=details,
+        )
+
+    def _leads_call(
+        event: str,
+        ctx: SessionContext,
+        request: Request,
+        call: Callable[[], dict[str, Any]],
+        *,
+        lead_id: str | None = None,
+        note_id: str | None = None,
+        changed_fields: list[str] | None = None,
+    ) -> dict[str, Any]:
+        try:
+            data = call()
+        except LeadsError as exc:
+            _leads_audit(
+                event,
+                ctx,
+                request,
+                lead_id=lead_id,
+                note_id=note_id,
+                changed_fields=changed_fields,
+                result=exc.code,
+            )
+            raise _leads_api_error(exc) from exc
+        extra: dict[str, Any] = {}
+        if "telegram_synced" in data:
+            extra["telegram_synced"] = bool(data.get("telegram_synced"))
+        if isinstance(data.get("changed_fields"), list):
+            changed_fields = [str(item) for item in data["changed_fields"]]
+        _leads_audit(
+            event,
+            ctx,
+            request,
+            lead_id=lead_id,
+            note_id=note_id,
+            changed_fields=changed_fields,
+            result="ok",
+            extra=extra or None,
+        )
+        return data
+
+    def _require_lead_uuid(value: str, *, code: str = "lead_not_found") -> str:
+        if not UUID_RE.fullmatch(value):
+            message = "Заявка не найдена" if code == "lead_not_found" else "Заметка не найдена"
+            raise ApiError(404, code, message)
+        return value
+
+    def _leads_filter(
+        *,
+        status: str | None,
+        date_from: str | None,
+        date_to: str | None,
+        q: str | None,
+        match: str,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"match": match}
+        if status is not None:
+            if status not in LEAD_STATUSES:
+                raise ApiError(422, "validation_error", "Неизвестный статус")
+            params["status"] = status
+        if date_from:
+            params["from"] = date_from
+        if date_to:
+            params["to"] = date_to
+        if q is not None:
+            query = q.strip()
+            if query:
+                if len(query) < 3:
+                    raise ApiError(422, "validation_error", "Для поиска нужно минимум 3 символа")
+                params["q"] = query
+        if limit is not None:
+            params["limit"] = limit
+        if cursor:
+            params["cursor"] = cursor
+        return params
+
+    @app.get("/api/v1/leads")
+    def leads_list(
+        ctx: LeadsOwnerDep,
+        status: Annotated[str | None, Query(max_length=32)] = None,
+        from_: Annotated[str | None, Query(alias="from", max_length=40)] = None,
+        to: Annotated[str | None, Query(max_length=40)] = None,
+        q: Annotated[str | None, Query(max_length=200)] = None,
+        match: Literal["contains", "prefix"] = "contains",
+        limit: Annotated[int, Query(ge=1, le=50)] = 20,
+        cursor: Annotated[str | None, Query(max_length=256)] = None,
+    ) -> dict[str, Any]:
+        params = _leads_filter(
+            status=status,
+            date_from=from_,
+            date_to=to,
+            q=q,
+            match=match,
+            limit=limit,
+            cursor=cursor,
+        )
+        return _lc(lambda: app.state.leads.list_leads(params))
+
+    @app.get("/api/v1/leads/board")
+    def leads_board(
+        ctx: LeadsOwnerDep,
+        from_: Annotated[str | None, Query(alias="from", max_length=40)] = None,
+        to: Annotated[str | None, Query(max_length=40)] = None,
+        q: Annotated[str | None, Query(max_length=200)] = None,
+        match: Literal["contains", "prefix"] = "contains",
+    ) -> dict[str, Any]:
+        params = _leads_filter(status=None, date_from=from_, date_to=to, q=q, match=match)
+        return _lc(lambda: app.state.leads.board(params))
+
+    @app.get("/api/v1/leads/{lead_id}")
+    def leads_detail(lead_id: str, ctx: LeadsOwnerDep) -> dict[str, Any]:
+        lead_uuid = _require_lead_uuid(lead_id)
+        return _lc(lambda: app.state.leads.get_lead(lead_uuid))
+
+    @app.patch("/api/v1/leads/{lead_id}")
+    def leads_update(
+        lead_id: str,
+        payload: LeadUpdateRequest,
+        request: Request,
+        ctx: LeadsOwnerDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        lead_uuid = _require_lead_uuid(lead_id)
+        changes: dict[str, Any] = {}
+        for field in ("name", "messenger", "contact", "business_area", "request_text", "status"):
+            if field not in payload.model_fields_set:
+                continue
+            value = getattr(payload, field)
+            if value is None:
+                raise ApiError(422, "validation_error", "Пустое значение поля")
+            if field in {"name", "contact", "business_area", "request_text"}:
+                value = value.strip()
+                if not value:
+                    raise ApiError(422, "validation_error", "Пустое значение поля")
+            changes[field] = value
+        if not changes:
+            raise ApiError(422, "validation_error", "Нужно передать хотя бы одно поле")
+        body = {"revision": payload.revision, **changes}
+        return _leads_call(
+            "lead_updated",
+            ctx,
+            request,
+            lambda: app.state.leads.update_lead(lead_uuid, body),
+            lead_id=lead_uuid,
+            changed_fields=sorted(changes),
+        )
+
+    @app.post("/api/v1/leads/{lead_id}/notes", status_code=201)
+    def leads_add_note(
+        lead_id: str,
+        payload: LeadNoteCreateRequest,
+        request: Request,
+        ctx: LeadsOwnerDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        lead_uuid = _require_lead_uuid(lead_id)
+        text = payload.text.strip()
+        if not text:
+            raise ApiError(422, "validation_error", "Заметка не может быть пустой")
+        data = _leads_call(
+            "lead_note_added",
+            ctx,
+            request,
+            lambda: app.state.leads.add_note(lead_uuid, {"text": text}),
+            lead_id=lead_uuid,
+        )
+        return data
+
+    @app.patch("/api/v1/leads/{lead_id}/notes/{note_id}")
+    def leads_update_note(
+        lead_id: str,
+        note_id: str,
+        payload: LeadNoteUpdateRequest,
+        request: Request,
+        ctx: LeadsOwnerDep,
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        lead_uuid = _require_lead_uuid(lead_id)
+        note_uuid = _require_lead_uuid(note_id, code="note_not_found")
+        text = payload.text.strip()
+        if not text:
+            raise ApiError(422, "validation_error", "Заметка не может быть пустой")
+        return _leads_call(
+            "lead_note_edited",
+            ctx,
+            request,
+            lambda: app.state.leads.update_note(
+                lead_uuid, note_uuid, {"revision": payload.revision, "text": text}
+            ),
+            lead_id=lead_uuid,
+            note_id=note_uuid,
+            changed_fields=["text"],
+        )
+
+    @app.delete("/api/v1/leads/{lead_id}/notes/{note_id}")
+    def leads_delete_note(
+        lead_id: str,
+        note_id: str,
+        request: Request,
+        ctx: LeadsOwnerDep,
+        revision: Annotated[int, Query(ge=1)],
+    ) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        lead_uuid = _require_lead_uuid(lead_id)
+        note_uuid = _require_lead_uuid(note_id, code="note_not_found")
+        return _leads_call(
+            "lead_note_deleted",
+            ctx,
+            request,
+            lambda: app.state.leads.delete_note(lead_uuid, note_uuid, revision),
+            lead_id=lead_uuid,
+            note_id=note_uuid,
+        )
+
+    @app.delete("/api/v1/leads/{lead_id}")
+    def leads_delete(lead_id: str, request: Request, ctx: LeadsOwnerDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        lead_uuid = _require_lead_uuid(lead_id)
+        return _leads_call(
+            "lead_deleted",
+            ctx,
+            request,
+            lambda: app.state.leads.delete_lead(lead_uuid),
+            lead_id=lead_uuid,
+        )
+
+    @app.post("/api/v1/leads/{lead_id}/telegram-sync")
+    def leads_telegram_sync(lead_id: str, request: Request, ctx: LeadsOwnerDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        lead_uuid = _require_lead_uuid(lead_id)
+        return _leads_call(
+            "lead_telegram_synced",
+            ctx,
+            request,
+            lambda: app.state.leads.telegram_sync(lead_uuid),
+            lead_id=lead_uuid,
+        )
 
     @app.api_route(
         "/api/{rest:path}",
