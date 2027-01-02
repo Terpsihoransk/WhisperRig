@@ -8,6 +8,7 @@ export type PageId =
   | 'opencode'
   | 'jarvis'
   | 'agents'
+  | 'leads'
   | 'settings'
   | 'project'
 
@@ -21,5 +22,6 @@ export const NAV_ITEMS: ReadonlyArray<{ id: PageId; index: string; label: string
   { id: 'opencode', index: '07', label: 'OpenCode' },
   { id: 'jarvis', index: '08', label: 'Джарвис' },
   { id: 'agents', index: '09', label: 'Агенты' },
-  { id: 'settings', index: '10', label: 'Настройки' },
+  { id: 'leads', index: '10', label: 'Лиды' },
+  { id: 'settings', index: '11', label: 'Настройки' },
 ]

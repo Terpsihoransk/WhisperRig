@@ -8,6 +8,7 @@ import './base.css'
 import './components.css'
 import './styles.css'
 import './agents.css'
+import './leads.css'
 
 applyTheme(readStoredTheme())
 

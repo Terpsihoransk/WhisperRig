@@ -6,6 +6,7 @@ import { AgentsPage } from './AgentsPage'
 import { DashboardScreen } from './DashboardScreen'
 import { DispatcherPage } from './DispatcherPage'
 import { JarvisPage } from './JarvisPage'
+import { LeadsPage } from './LeadsPage'
 import { NAV_ITEMS } from './nav'
 import type { PageId } from './nav'
 import { OpenCodePage } from './OpenCode'
@@ -101,8 +102,11 @@ export function Dashboard({
   const [openCodeSession, setOpenCodeSession] = useState<string | null>(null)
   const [youTrackIssue, setYouTrackIssue] = useState<string | null>(null)
   const clock = usePageClock()
-  const activeNavPage: PageId = page === 'project' ? 'dispatcher' : page
-  const currentSection = NAV_ITEMS.find((item) => item.id === activeNavPage) ?? NAV_ITEMS[0]
+  const hasLeads = Boolean(me.features?.leads)
+  const navItems = NAV_ITEMS.filter((item) => item.id !== 'leads' || hasLeads)
+  const activeNavPage: PageId =
+    page === 'project' ? 'dispatcher' : page === 'leads' && !hasLeads ? 'dashboard' : page
+  const currentSection = navItems.find((item) => item.id === activeNavPage) ?? navItems[0]
   function navLabel(item: (typeof NAV_ITEMS)[number]): string {
     if (item.id === 'server') {
       return me.labels?.server || item.label
@@ -177,7 +181,7 @@ export function Dashboard({
         <p className="brand-sub">whisperrig-server</p>
         <nav className="rail-nav" aria-label="Разделы">
           <ul>
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <li key={item.id}>
                 <button
                   type="button"
@@ -329,6 +333,8 @@ export function Dashboard({
               />
             ) : page === 'agents' ? (
               <AgentsPage currentUser={me.user.username} onUnauthorized={onUnauthorized} />
+            ) : page === 'leads' && hasLeads ? (
+              <LeadsPage onUnauthorized={onUnauthorized} />
             ) : (
               <SettingsPage
                 me={me}
@@ -350,7 +356,7 @@ export function Dashboard({
       </div>
 
       <nav className="bottom-nav" aria-label="Разделы на телефоне">
-        {NAV_ITEMS.map((item) => (
+        {navItems.map((item) => (
           <button
             key={item.id}
             type="button"

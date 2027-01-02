@@ -35,10 +35,16 @@ data class LoginResponse(
 )
 
 @Serializable
+data class FeaturesDto(
+    val leads: Boolean = false,
+)
+
+@Serializable
 data class MeResponse(
     val user: UserDto,
     val device: DeviceDto = DeviceDto(),
     @SerialName("auth_method") val authMethod: String? = null,
+    val features: FeaturesDto = FeaturesDto(),
 )
 
 @Serializable

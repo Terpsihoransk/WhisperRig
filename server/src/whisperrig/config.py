@@ -7,6 +7,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .jarvis import DEFAULT_JARVIS_TOKEN_FILE, DEFAULT_JARVIS_URL
+from .leads import (
+    DEFAULT_LEADS_OWNER,
+    DEFAULT_LEADS_TOKEN_FILE,
+    DEFAULT_LEADS_URL,
+    is_loopback_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +69,10 @@ class Settings:
     pc_label: str = "ПК"
     jarvis_url: str = DEFAULT_JARVIS_URL
     jarvis_token_file: Path = DEFAULT_JARVIS_TOKEN_FILE
+    leads_enabled: bool = False
+    leads_url: str = DEFAULT_LEADS_URL
+    leads_token_file: Path = DEFAULT_LEADS_TOKEN_FILE
+    leads_owner: str = DEFAULT_LEADS_OWNER
     youtrack_url: str = DEFAULT_YOUTRACK_URL
     youtrack_tokens: dict[str, Path] = field(
         default_factory=lambda: {name: path.expanduser() for name, path in DEFAULT_YOUTRACK_TOKENS.items()}
@@ -211,6 +221,24 @@ def settings_from_path(path: Path | None = None) -> Settings:
         raise ValueError("Параметр jarvis.url должен быть непустой строкой")
     jarvis_token_file = _path(jarvis_raw.get("token_file"), DEFAULT_JARVIS_TOKEN_FILE, "jarvis.token_file")
 
+    leads_raw = raw.get("leads", {})
+    if not isinstance(leads_raw, dict):
+        raise ValueError("Секция leads должна быть таблицей")
+    leads_enabled = leads_raw.get("enabled", False)
+    if not isinstance(leads_enabled, bool):
+        raise ValueError("Параметр leads.enabled должен быть true или false")
+    leads_url = leads_raw.get("url", DEFAULT_LEADS_URL)
+    if not isinstance(leads_url, str) or not leads_url.strip():
+        raise ValueError("Параметр leads.url должен быть непустой строкой")
+    leads_url = leads_url.strip().rstrip("/")
+    if not is_loopback_url(leads_url):
+        raise ValueError("Параметр leads.url должен указывать на loopback-адрес")
+    leads_token_file = _path(leads_raw.get("token_file"), DEFAULT_LEADS_TOKEN_FILE, "leads.token_file")
+    leads_owner = leads_raw.get("owner", DEFAULT_LEADS_OWNER)
+    if not isinstance(leads_owner, str) or not leads_owner.strip():
+        raise ValueError("Параметр leads.owner должен быть непустой строкой")
+    leads_owner = leads_owner.strip().lower()
+
     youtrack_raw = raw.get("youtrack", {})
     if not isinstance(youtrack_raw, dict):
         raise ValueError("Секция youtrack должна быть таблицей")
@@ -269,6 +297,10 @@ def settings_from_path(path: Path | None = None) -> Settings:
         pc_label=pc_label.strip(),
         jarvis_url=jarvis_url.strip(),
         jarvis_token_file=jarvis_token_file,
+        leads_enabled=leads_enabled,
+        leads_url=leads_url,
+        leads_token_file=leads_token_file,
+        leads_owner=leads_owner,
         youtrack_url=youtrack_url.strip().rstrip("/"),
         youtrack_tokens=youtrack_tokens,
         opencode_instances=opencode_instances,

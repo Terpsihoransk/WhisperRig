@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -61,6 +62,9 @@ internal object Routes {
     const val DOCKER = "docker"
     const val DISPATCHER = "dispatcher"
     const val AGENTS = "agents"
+    const val LEADS = "leads"
+    const val LEAD_DETAIL = "lead/{leadId}"
+    const val LEAD_ID_ARG = "leadId"
     const val YOUTRACK = "youtrack"
     const val OPENCODE = "opencode"
     const val JARVIS = "jarvis"
@@ -68,11 +72,17 @@ internal object Routes {
     const val SETTINGS = "settings"
     const val NOTIFICATIONS = "notifications"
 
+    const val LEADS_REFRESH_KEY = "leads_refresh"
+
     val shellRoutes = setOf(
-        DASHBOARD, SERVER, DOCKER, DISPATCHER, AGENTS, YOUTRACK, OPENCODE, JARVIS, MORE, SETTINGS, NOTIFICATIONS,
+        DASHBOARD, SERVER, DOCKER, DISPATCHER, AGENTS, LEADS, LEAD_DETAIL, YOUTRACK, OPENCODE, JARVIS,
+        MORE, SETTINGS, NOTIFICATIONS,
     )
     val mainTabs = setOf(DASHBOARD, YOUTRACK, OPENCODE, SERVER, MORE)
 }
+
+internal fun leadDetailRoute(leadId: String): String =
+    "lead/" + java.net.URLEncoder.encode(leadId, Charsets.UTF_8.name()).replace("+", "%20")
 
 internal data class NavItem(val route: String, val labelRes: Int, val icon: ImageVector)
 
@@ -92,10 +102,15 @@ internal val railItems = listOf(
     NavItem(Routes.DOCKER, R.string.nav_docker, Icons.Filled.Menu),
     NavItem(Routes.DISPATCHER, R.string.nav_dispatcher, Icons.AutoMirrored.Filled.List),
     NavItem(Routes.AGENTS, R.string.nav_agents, Icons.Filled.Menu),
+    NavItem(Routes.LEADS, R.string.nav_leads, Icons.Filled.Person),
     NavItem(Routes.JARVIS, R.string.nav_jarvis, JarvisMicIcon),
     NavItem(Routes.NOTIFICATIONS, R.string.nav_notifications, Icons.Filled.Notifications),
     NavItem(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.Settings),
 )
+
+/** «Лиды» видны в рельсе только при включённом флаге доступа. */
+internal fun visibleRailItems(showLeads: Boolean): List<NavItem> =
+    if (showLeads) railItems else railItems.filterNot { it.route == Routes.LEADS }
 
 /** Активный пункт нижнего меню: разделы не из меню (например, «Диспетчер») относятся к «Ещё». */
 internal fun bottomBarActiveRoute(currentRoute: String): String =
@@ -222,6 +237,7 @@ fun WhisperRigRoot(container: AppContainer) {
                 if (showNav && wide) {
                     AppNavigationRail(
                         currentRoute = currentRoute,
+                        showLeads = loggedIn?.leadsAccess == true,
                         onNavigate = { route -> navigateTo(route) },
                     )
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -233,6 +249,7 @@ fun WhisperRigRoot(container: AppContainer) {
                         appViewModel = appViewModel,
                         session = session,
                         deepLink = deepLink,
+                        wide = wide,
                         onSessionEnded = { endSessionFromScreen() },
                     )
                 }
@@ -271,7 +288,7 @@ private fun AppBottomBar(currentRoute: String, onNavigate: (String) -> Unit) {
 }
 
 @Composable
-private fun AppNavigationRail(currentRoute: String, onNavigate: (String) -> Unit) {
+private fun AppNavigationRail(currentRoute: String, showLeads: Boolean, onNavigate: (String) -> Unit) {
     // Ширина шире стандартных 80 dp, чтобы длинные подписи вроде «Уведомления» не упирались в края.
     // При крупном шрифте подписи рельса скрываются, как в нижнем меню: название остаётся в contentDescription.
     val largeFont = isLargeFont()
@@ -279,7 +296,7 @@ private fun AppNavigationRail(currentRoute: String, onNavigate: (String) -> Unit
         modifier = Modifier.width(96.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        railItems.forEach { item ->
+        visibleRailItems(showLeads).forEach { item ->
             val label = stringResource(item.labelRes)
             NavigationRailItem(
                 selected = item.route == currentRoute,
@@ -303,6 +320,7 @@ private fun AppNavHost(
     appViewModel: AppViewModel,
     session: AppSessionState,
     deepLink: DeepLinkRequest?,
+    wide: Boolean,
     onSessionEnded: () -> Unit,
 ) {
     NavHost(navController = navController, startDestination = Routes.SPLASH) {
@@ -629,7 +647,96 @@ private fun AppNavHost(
                 onRetryDetail = agentsViewModel::retryDetail,
             )
         }
+        composable(Routes.LEADS) { backStackEntry ->
+            val leadsViewModel: LeadsViewModel = viewModel(
+                factory = SimpleViewModelFactory {
+                    LeadsViewModel(container.leadsRepository, container.authRepository)
+                },
+            )
+            val state by leadsViewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.sessionEnded) {
+                if (state.sessionEnded) {
+                    leadsViewModel.consumeSessionEnded()
+                    onSessionEnded()
+                }
+            }
+            val refreshFlag by backStackEntry.savedStateHandle
+                .getStateFlow(Routes.LEADS_REFRESH_KEY, false)
+                .collectAsStateWithLifecycle()
+            LaunchedEffect(refreshFlag) {
+                if (refreshFlag) {
+                    backStackEntry.savedStateHandle[Routes.LEADS_REFRESH_KEY] = false
+                    leadsViewModel.refresh()
+                }
+            }
+            LeadsScreen(
+                state = state,
+                wide = wide,
+                onStart = leadsViewModel::start,
+                onRefresh = leadsViewModel::refresh,
+                onViewModeChange = leadsViewModel::setViewMode,
+                onStatusFilterChange = leadsViewModel::selectStatusFilter,
+                onPeriodChange = leadsViewModel::selectPeriod,
+                onSearchInputChange = leadsViewModel::onSearchInputChange,
+                onSearchSubmit = leadsViewModel::submitSearch,
+                onMatchChange = leadsViewModel::selectMatch,
+                onLoadMore = leadsViewModel::loadMore,
+                onLoadMoreColumn = leadsViewModel::loadMoreColumn,
+                onUpdateStatus = leadsViewModel::updateStatus,
+                onRetryTelegram = leadsViewModel::retryTelegram,
+                onDismissNotice = leadsViewModel::clearNotice,
+                onOpenLead = { leadId ->
+                    navController.navigate(leadDetailRoute(leadId)) { launchSingleTop = true }
+                },
+            )
+        }
+        composable(Routes.LEAD_DETAIL) { backStackEntry ->
+            val leadId = backStackEntry.arguments?.getString(Routes.LEAD_ID_ARG).orEmpty()
+            val detailViewModel: LeadDetailViewModel = viewModel(
+                factory = SimpleViewModelFactory {
+                    LeadDetailViewModel(container.leadsRepository, container.authRepository)
+                },
+            )
+            val state by detailViewModel.state.collectAsStateWithLifecycle()
+            LaunchedEffect(leadId) { detailViewModel.start(leadId) }
+            LaunchedEffect(state.sessionEnded) {
+                if (state.sessionEnded) {
+                    detailViewModel.consumeSessionEnded()
+                    onSessionEnded()
+                }
+            }
+            LeadDetailScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onReload = detailViewModel::retryLoad,
+                onNameChange = detailViewModel::onNameChange,
+                onMessengerChange = detailViewModel::onMessengerChange,
+                onContactChange = detailViewModel::onContactChange,
+                onBusinessAreaChange = detailViewModel::onBusinessAreaChange,
+                onRequestTextChange = detailViewModel::onRequestTextChange,
+                onStatusChange = detailViewModel::onStatusChange,
+                onSave = detailViewModel::save,
+                onNoteDraftChange = detailViewModel::onNoteDraftChange,
+                onAddNote = detailViewModel::addNote,
+                onStartEditNote = detailViewModel::startEditNote,
+                onNoteEditTextChange = detailViewModel::onNoteEditTextChange,
+                onCancelEditNote = detailViewModel::cancelEditNote,
+                onSaveNote = detailViewModel::saveNote,
+                onDeleteNote = detailViewModel::deleteNote,
+                onRetryTelegram = detailViewModel::retryTelegram,
+                onDeleteLead = detailViewModel::deleteLead,
+                onDismissNotice = detailViewModel::clearNotice,
+                onDismissNoteNotice = detailViewModel::clearNoteNotice,
+                onLeadDeleted = {
+                    navController.previousBackStackEntry
+                        ?.savedStateHandle
+                        ?.set(Routes.LEADS_REFRESH_KEY, true)
+                    navController.popBackStack()
+                },
+            )
+        }
         composable(Routes.MORE) {
+            val loggedIn = session as? AppSessionState.LoggedIn
             MoreScreen(
                 onOpenDispatcher = { navController.navigate(Routes.DISPATCHER) { launchSingleTop = true } },
                 onOpenAgents = { navController.navigate(Routes.AGENTS) { launchSingleTop = true } },
@@ -637,6 +744,8 @@ private fun AppNavHost(
                 onOpenDocker = { navController.navigate(Routes.DOCKER) { launchSingleTop = true } },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                showLeads = loggedIn?.leadsAccess == true,
+                onOpenLeads = { navController.navigate(Routes.LEADS) { launchSingleTop = true } },
             )
         }
         composable(Routes.SETTINGS) {

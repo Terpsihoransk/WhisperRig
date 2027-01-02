@@ -1,7 +1,7 @@
 # WhisperRig
 
 Панель управления сервером и агентской системой OpenCode: веб-интерфейс, Android-приложение
-и REST API поверх systemd, Docker, YouTrack, OpenCode и Jarvis.
+и REST API поверх systemd, Docker, YouTrack, OpenCode, Jarvis и мини-CRM заявок «Лиды».
 
 **Версия**: 0.1.0
 
@@ -31,6 +31,7 @@
 | YouTrack | Доски и канбан, карточка задачи, смена статуса и исполнителя, комментарии, создание, «Мои задачи», поиск |
 | OpenCode | Проекты и сессии, чат с потоковым ответом (SSE), выбор агента и модели, вложения, запросы разрешений, «Следить за сессией» |
 | Агенты | Карта «Два контура, один диспетчер», роли, скиллы, права, промпты и `SKILL.md`; только чтение |
+| Лиды | Заявки с лендинга `studio.chernyshova.tech` (только пользователь `kate`): канбан и список, фильтры, период, поиск по подстроке/префиксу, карточка в Drawer, смена статуса, заметки, история, полное удаление с подтверждением, повтор отправки карточки в Telegram |
 | Проекты | «Следы мышления»: ветви задач, цветки запусков по шагам, токены, переходы к логу, сессии и задаче |
 | Джарвис | Служба `jarvis-voice`, состояние единого воркера (посты, комментарии, напоминания, мониторинг), будильник, напоминания и таймеры, локальные и голосовые команды, журнал действий, соцсети (черновики, одобрение, правки, три колонки: «Хочет опубликовать», «Одобрено», «Опубликовано»; VK, X; Reddit на паузе) |
 | Уведомления | WebSocket-события о сервере, Docker, диспетчере, агентах, бэкапах, подписке и Джарвисе; категории, тихие часы, foreground-сервис в Android |
@@ -49,6 +50,8 @@ graph TD
     Backend --> YouTrack[YouTrack REST API]
     Backend --> OpenCode[OpenCode HTTP / SSE]
     Backend --> Jarvis[Jarvis control API]
+    Backend --> LeadsAdmin[leads-api admin<br/>127.0.0.1:18084]
+    LeadsAdmin --> PG[(PostgreSQL kate_work)]
 ```
 
 ## Структура репозитория
@@ -100,7 +103,7 @@ npm run dev
 cd android
 JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 \
 ANDROID_HOME=$HOME/Android/Sdk \
-bash ./gradlew :app:testDebugUnitTest :app:assembleDebug
+bash ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
 APK: `android/app/build/outputs/apk/debug/app-debug.apk`. Адрес сервера можно переопределить
@@ -173,6 +176,7 @@ journalctl --user -u whisperrig.service -f
 | YouTrack | `/api/v1/youtrack/...` |
 | OpenCode | `/api/v1/opencode/...` |
 | Джарвис | `/api/v1/jarvis/...` |
+| Лиды | `/api/v1/leads`, `/api/v1/leads/board`, `/api/v1/leads/{id}`, `/api/v1/leads/{id}/notes/...`, `/api/v1/leads/{id}/telegram-sync` |
 | Уведомления | `/api/v1/settings/notifications`, `/api/v1/notifications` |
 | Вызовы | `/api/v1/internal/calls` (loopback + токен Джарвиса), `/api/v1/calls/{id}/audio.wav`, `/api/v1/calls/{id}/ack` |
 

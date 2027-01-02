@@ -26,8 +26,9 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   Для `web` выставляет httpOnly-cookie `whisperrig_session` и читаемую `whisperrig_csrf`;
   для `android` возвращает одноразово `token` устройства.
 - `POST /api/v1/auth/logout` — выход и отзыв текущей сессии/устройства.
-- `GET /api/v1/me` — текущий пользователь, устройство и подписи навигации `labels.server` /
-  `labels.pc` из секции `[ui]` (по умолчанию «Сервер» и «ПК»).
+- `GET /api/v1/me` — текущий пользователь, устройство, подписи навигации `labels.server` /
+  `labels.pc` из секции `[ui]` и признаки разделов `features` (`features.leads` — доступ к «Лидам»
+  есть только у владельца из `[leads] owner` при `enabled = true`).
 - `GET /api/v1/devices` — активные устройства пользователя.
 - `DELETE /api/v1/devices/{id}` — отзыв устройства.
 - `GET /api/v1/youtrack/...` — раздел YouTrack через REST API с токеном пользователя
@@ -41,6 +42,56 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   канбан с переносом карточек, карточку задачи с комментариями, создание, «Мои задачи» и
   поиск, опрашивая YouTrack каждые 12 секунд; ошибки API показываются без потери введённых
   данных, токены не логируются.
+### Лиды (мини-CRM заявок Studio)
+
+Раздел «Лиды» проксирует запросы веба и Android к `leads-api` (admin-контур на
+`127.0.0.1:18084`, Bearer-токен из файла 600, секция `[leads]`: `enabled`, `url`,
+`token_file`, `owner = "kate"`). PostgreSQL напрямую не используется; владелец данных —
+`leads-api`. Доступ разрешён только пользователю `owner`: остальные получают
+`403 forbidden` на всех `/api/v1/leads/...` независимо от клиентского скрытия пункта меню;
+при `enabled = false` владелец получает `503 leads_unavailable`. Для cookie-запросов
+изменяющие методы требуют `X-CSRF-Token`, Android использует Bearer без CSRF. Ответы
+отдаются с `Cache-Control: no-store`; тела, поисковые строки и значения полей не пишутся
+в журналы, ошибки содержат только код и общее сообщение.
+
+- `GET /api/v1/leads?status=&from=&to=&q=&match=&limit=&cursor=` — список заявок:
+  `status` один из `new`, `contacted`, `in_progress`, `support`, `done`, `closed`;
+  `from`/`to` — ISO-время или дата; `q` — поиск от 3 символов по имени, контакту и сфере
+  (`match=contains` по умолчанию или `prefix`, один GIN-индекс `pg_trgm`); `limit` 1–50
+  (по умолчанию 20); курсор по `(created_at, id)`. Ответ `{items, next_cursor, counts}`,
+  `counts` — счётчики по шести статусам с учётом фильтров даты и поиска.
+- `GET /api/v1/leads/board?from=&to=&q=&match=` — канбан: шесть колонок по 20 последних
+  заявок (один запрос к БД, не больше 120 строк), `columns[status] = {items, next_cursor}`
+  и `counts`; догрузка колонки — обычный список с `status=...&cursor=...`.
+- `GET /api/v1/leads/{id}` — карточка целиком: `lead` (поля, `revision`, `notes_count`,
+  `telegram: {linked, sync_failed}`), `notes` с ревизиями и `timestamp_label` (Asia/Novosibirsk),
+  `history` (события `lead_created`, `lead_updated`, `note_added`, `note_edited`,
+  `note_deleted` без текстов и значений полей), `telegram_synced`, `telegram_error`.
+- `PATCH /api/v1/leads/{id}` — `{revision, name?, messenger?, contact?, business_area?,
+  request_text?, status?}`; меняются только поля и статус, у обезличенной заявки контакт
+  менять нельзя (`422 contact_anonymized`). При расхождении ревизии — `409 conflict` с
+  телом карточки (`lead`, `notes`, `history`, `telegram_synced`) для показа свежих данных.
+  Источник, UTM, согласие, `consent_version`, Telegram-привязки и `anonymized_at` только для чтения.
+- `POST /api/v1/leads/{id}/notes` — `{text}` (1–2000 символов), `201` с карточкой и `note`.
+- `PATCH /api/v1/leads/{id}/notes/{note_id}` — `{revision, text}`; правка меняет только
+  заметку и не меняет ревизию заявки; конфликт `409` возвращает свежую карточку и `note`.
+- `DELETE /api/v1/leads/{id}/notes/{note_id}?revision=N` — удаление заметки с проверкой
+  ревизии заметки; `409` возвращает свежую карточку и `note`.
+- `DELETE /api/v1/leads/{id}` — полное удаление заявки (заметки и история удаляются
+  каскадом); ответ `{deleted, id, telegram_synced, telegram_error}`. В аудите остаётся
+  только факт `lead_deleted` с ID заявки и результатом.
+- `POST /api/v1/leads/{id}/telegram-sync` — ручная повторная отправка карточки в Telegram
+  после ошибки (`telegram_synced: false` в ответе мутации); очереди и фонового повтора нет.
+
+Мутации пишут события аудита WhisperRig (`lead_updated`, `lead_note_added`,
+`lead_note_edited`, `lead_note_deleted`, `lead_deleted`, `lead_telegram_synced`) с ID заявки,
+именами изменённых полей и результатом, без значений и ПДн. Раздел не создаёт фоновых
+задач, таймеров, polling, WebSocket, SSE и очередей: данные загружаются только при открытии
+экрана, действиях пользователя и ручном обновлении. Ошибки прокси: `403 forbidden` для
+не-владельца, `404 lead_not_found`/`note_not_found`, `409 conflict`, `422 validation_error`,
+`502 leads_auth_failed`/`leads_bad_response`/`leads_upstream_error`, `503
+leads_unavailable`/`leads_not_configured`, `504 leads_timeout`.
+
 - `GET /api/v1/dashboard` — сводка дашборда: метрики сервера (CPU, load average, частота,
   RAM/swap, диск `/`, температуры k10temp/amdgpu/nvme, сеть `enp2s0`/`wlp3s0`, uptime),
   статусы пользовательских сервисов, ключевые проверки (приложение :5222 через `/actuator/health`,

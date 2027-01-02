@@ -38,6 +38,16 @@ YouTrack: URL и токены пользователей задаются в `co
 (см. `deploy/config.example.toml`); по умолчанию `kate` → `~/.config/youtrack-token-kate`,
 `stepan` → `~/.config/youtrack-token`.
 
+Лиды: секция `[leads]` (`enabled`, `url = "http://127.0.0.1:18084"`, `token_file`,
+`owner = "kate"`) включает прокси к admin-контуру `leads-api` на loopback. Токен лежит в
+файле с правами 600 (по умолчанию `~/.config/studio-leads/admin_token`, на сервере —
+`~/.config/studio-leads/admin_token`) и не входит в git; при отсутствии файла или
+правах шире 600 владелец получает `503 leads_not_configured`. Доступ к `/api/v1/leads/...`
+есть только у `owner` (остальные — `403`), признак `features.leads` приходит в
+`GET /api/v1/me`. Раздел не создаёт новых процессов, контейнеров, фоновых задач и
+опросов: WhisperRig ходит в admin-контур по одному keep-alive клиенту только во время
+запросов пользователя.
+
 ### Пользователи и пароли (CLI на сервере)
 
 ```bash

@@ -31,6 +31,8 @@ class NavigationTest {
         assertEquals(Routes.MORE, bottomBarActiveRoute(Routes.MORE))
         assertEquals(Routes.MORE, bottomBarActiveRoute(Routes.DISPATCHER))
         assertEquals(Routes.MORE, bottomBarActiveRoute(Routes.AGENTS))
+        assertEquals(Routes.MORE, bottomBarActiveRoute(Routes.LEADS))
+        assertEquals(Routes.MORE, bottomBarActiveRoute(Routes.LEAD_DETAIL))
         assertEquals(Routes.MORE, bottomBarActiveRoute(Routes.JARVIS))
     }
 
@@ -45,6 +47,7 @@ class NavigationTest {
                 Routes.DOCKER to R.string.nav_docker,
                 Routes.DISPATCHER to R.string.nav_dispatcher,
                 Routes.AGENTS to R.string.nav_agents,
+                Routes.LEADS to R.string.nav_leads,
                 Routes.JARVIS to R.string.nav_jarvis,
                 Routes.NOTIFICATIONS to R.string.nav_notifications,
                 Routes.SETTINGS to R.string.nav_settings,
@@ -63,11 +66,26 @@ class NavigationTest {
         )
         assertEquals(
             listOf(
-                Routes.DOCKER, Routes.DISPATCHER, Routes.AGENTS, Routes.JARVIS,
+                Routes.DOCKER, Routes.DISPATCHER, Routes.AGENTS, Routes.LEADS, Routes.JARVIS,
                 Routes.NOTIFICATIONS, Routes.SETTINGS,
             ),
             railItems.drop(4).map { it.route },
         )
+    }
+
+    @Test
+    fun `leads rail item is hidden without access flag`() {
+        assertTrue(visibleRailItems(showLeads = true).any { it.route == Routes.LEADS })
+        assertFalse(visibleRailItems(showLeads = false).any { it.route == Routes.LEADS })
+        assertEquals(railItems.size - 1, visibleRailItems(showLeads = false).size)
+    }
+
+    @Test
+    fun `lead detail route encodes id and lives in shell routes`() {
+        assertEquals("lead/abc-123", leadDetailRoute("abc-123"))
+        assertTrue(Routes.shellRoutes.contains(Routes.LEADS))
+        assertTrue(Routes.shellRoutes.contains(Routes.LEAD_DETAIL))
+        assertTrue(Routes.shellRoutes.containsAll(railItems.map { it.route }))
     }
 
     @Test
