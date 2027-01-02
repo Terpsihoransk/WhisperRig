@@ -379,12 +379,7 @@ def create_app(
     app.state.notifications.set_wake(app.state.hub.wake_device)
 
     def _call_audit(event: str, username: str | None, details: dict[str, Any]) -> None:
-        user_id: int | None = None
-        if username:
-            with db.connect() as conn:
-                row = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
-            user_id = int(row["id"]) if row is not None else None
-        auth.log_audit(event, user_id=user_id, username=username, details=details)
+        auth.log_audit(event, username=username, details=details)
 
     app.state.calls = CallService(
         db,

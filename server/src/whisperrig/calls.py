@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import logging
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -12,10 +11,7 @@ from typing import Any
 from .db import Database
 from .notifications import CALL_CATEGORY, DeviceHub, NotificationService
 
-logger = logging.getLogger(__name__)
-
 CALL_USERS = ("kate", "stepan")
-CALL_NAMES = {"kate": "Катя", "stepan": "Стёпа"}
 
 
 class CallError(Exception):
@@ -69,20 +65,25 @@ class CallService:
             row = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
         return int(row["id"]) if row is not None else None
 
-    def _active_device_ids(self, username: str) -> list[int]:
+    def _active_device_ids(self, username: str, *, kind: str | None = None) -> list[int]:
+        query = (
+            "SELECT d.id FROM devices d JOIN users u ON u.id = d.user_id "
+            "WHERE u.username = ? AND d.revoked_at IS NULL"
+        )
+        params: list[Any] = [username]
+        if kind is not None:
+            query += " AND d.kind = ?"
+            params.append(kind)
+        query += " ORDER BY d.id"
         with self.db.connect() as conn:
-            rows = conn.execute(
-                "SELECT d.id FROM devices d JOIN users u ON u.id = d.user_id "
-                "WHERE u.username = ? AND d.revoked_at IS NULL ORDER BY d.id",
-                (username,),
-            ).fetchall()
+            rows = conn.execute(query, params).fetchall()
         return [int(row["id"]) for row in rows]
 
     def _devices_online(self, username: str) -> bool:
         connected = self.hub.connected_device_ids()
         if not connected:
             return False
-        return any(device_id in connected for device_id in self._active_device_ids(username))
+        return any(device_id in connected for device_id in self._active_device_ids(username, kind="android"))
 
     def _broadcast_state(self, row: Any, *, state: str | None = None) -> None:
         message = {

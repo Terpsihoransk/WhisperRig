@@ -51,11 +51,11 @@ def _make_app(settings, tmp_path, *, clock: Any | None = None):
     return app
 
 
-def _login(client: TestClient, username: str) -> tuple[str, int]:
+def _login(client: TestClient, username: str, *, kind: str = "android") -> tuple[str, int]:
     password = "correct-horse-battery" if username == "kate" else "another-secret-password"
     response = client.post(
         "/api/v1/auth/login",
-        json={"username": username, "password": password, "client": "android", "device_name": "Телефон"},
+        json={"username": username, "password": password, "client": kind, "device_name": "Устройство"},
     )
     assert response.status_code == 200
     body = response.json()
@@ -251,6 +251,24 @@ def test_decline_broadcasts_state_and_audits(settings, tmp_path):
                 ).fetchall()
             ]
         assert events == ["call_started", "call_declined"]
+
+
+def test_devices_online_counts_only_android_connections(settings, tmp_path):
+    app = _make_app(settings, tmp_path)
+    with TestClient(app, client=LOOPBACK) as client:
+        login = app.state.auth.login("stepan", "another-secret-password", "Браузер", "web")
+        assert login is not None
+        web_token = login[1]["token"]
+        with client.websocket_connect("/api/v1/ws", headers=_bearer(web_token)) as ws:
+            assert ws.receive_json()["type"] == "dashboard"
+            created = client.post(
+                "/api/v1/internal/calls",
+                headers=_internal(),
+                json={"from": "kate", "to": "stepan", "phrase": "Стёпа, Катя просит, чтобы ты взял трубку."},
+            )
+            assert created.status_code == 201
+            assert created.json()["devices_online"] is False
+            _receive_type(ws, "notification")
 
 
 def test_same_caller_updates_call_self_rejected_and_busy_for_other_caller(settings, tmp_path):
