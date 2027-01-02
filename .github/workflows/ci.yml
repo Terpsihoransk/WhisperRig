@@ -15,7 +15,7 @@ concurrency:
 jobs:
   server:
     name: server
-    runs-on: [self-hosted, linux, stand]
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: server
@@ -32,7 +32,7 @@ jobs:
 
   web:
     name: web
-    runs-on: [self-hosted, linux, stand]
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: web
