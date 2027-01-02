@@ -456,3 +456,13 @@ flex-контейнер строки (`justify-content: space-between`) не с�
   цвет `--oc-ink-2`, `.oc-session-link` 13px, `.oc-watch` 14px. Они не должны возвращаться
   к наследуемым 16px / 400; закреплены комментарием в `web/src/opencode.css` и разделом
   WR-63 в `docs/opencode.md` и `docs/design/README.md`.
+
+## Тач-цели кнопок на мобильной ширине веб-разделов (WR-59, WR-94)
+
+На ширине до 640 px тач-цели основных кнопок веб-разделов доведены до 44×44 px точечными медиа-правилами в конце стилей; общего глобального правила `button { min-height: 44px }` нет.
+
+- «Джарвис» (`web/src/jarvis.css`): `.jr-btn` в `@media (max-width: 640px)` получает `min-width: 44px; min-height: 44px`; базовая высота `.jr-btn` тоже 44 px, `.jr-switch` 44×44 px, круглая кнопка микрофона `.jr-mic-btn` 112 px (100 px на узком экране). Видимые кнопки панели — запуск/остановка/перезапуск `jarvis-voice`, тест будильника, напоминания, «Прослушать ответ», «Выполнить», действия соцпостов.
+- «YouTrack» (`web/src/youtrack.css`): `.yt-chip` («Все задачи» / «Мои задачи») на ≤640 px — `min-width: 44px; min-height: 44px` (базовый `min-height: 36px` остаётся для широких экранов), контейнер `.yt-chips` переносит чипы (`flex-wrap: wrap`). `.yt-tag__remove` на широких экранах 24×24 px, на ≤640 px — 44×44 px (WR-94). Строки задач `.yt-list-row` имеют `min-height: 44px` на всех ширинах (WR-94).
+- «Агенты» (`web/src/agents.css`): на ≤640 px `.ag-refresh`, `.ag-table .ag-chip` и `.ag-table .ag-table__agent` получают `min-width: 44px; min-height: 44px` (WR-94).
+
+На 1440×900 компактный вид широких экранов сохраняется; на 375×812 и 320×700 горизонтального скролла нет. При сборке Vite переписывает `max-width: 640px` в range-синтаксис `(width<=640px)` — поведение то же.
