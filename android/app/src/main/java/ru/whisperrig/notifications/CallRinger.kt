@@ -15,8 +15,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import ru.whisperrig.data.IncomingCall
 
-fun callExpiryDelayMillis(expiresAtMillis: Long?, nowMillis: Long): Long? =
-    expiresAtMillis?.let { (it - nowMillis).coerceAtLeast(0L) }
+const val CALL_FALLBACK_TTL_MILLIS = 90_000L
+
+fun callExpiryDelayMillis(
+    expiresAtMillis: Long?,
+    nowMillis: Long,
+    fallbackMillis: Long = CALL_FALLBACK_TTL_MILLIS,
+): Long {
+    val expires = expiresAtMillis ?: (nowMillis + fallbackMillis)
+    return (expires - nowMillis).coerceAtLeast(0L)
+}
 
 /**
  * Циклично проигрывает фразу вызова (WAV с сервера) на потоке будильника с вибрацией.
@@ -49,7 +57,7 @@ class CallRinger(private val context: Context) {
             generation
         }
         val delay = callExpiryDelayMillis(call.expiresAtMillis, System.currentTimeMillis())
-        if (delay == null || delay <= 0L) {
+        if (delay <= 0L) {
             stop()
             onExpired()
             return

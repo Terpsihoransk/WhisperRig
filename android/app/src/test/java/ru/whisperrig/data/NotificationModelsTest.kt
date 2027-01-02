@@ -104,6 +104,10 @@ class NotificationModelsTest {
         assertEquals("Стёпа", call?.calleeName)
         assertEquals(1_798_891_290_000L, call?.expiresAtMillis)
         assertEquals(true, call?.hasAudio)
+        // Сервер отдаёт Z, старые/внешние значения могут прийти с +00:00 — оба формата годятся.
+        assertEquals(1_798_891_290_000L, callExpiresAtMillis("2027-01-02T12:01:30Z"))
+        assertEquals(1_798_891_290_000L, callExpiresAtMillis("2027-01-02T12:01:30+00:00"))
+        assertEquals(1_798_891_290_000L, callExpiresAtMillis("2027-01-02T15:01:30+03:00"))
 
         val stateRaw = """
             {"type":"call_state","call_id":5,"from":"kate","to":"stepan",

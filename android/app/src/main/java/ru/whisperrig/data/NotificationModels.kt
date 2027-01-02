@@ -47,7 +47,10 @@ fun callUserName(user: String): String = when (user) {
 }
 
 fun callExpiresAtMillis(expiresAt: String): Long? =
-    runCatching { java.time.Instant.parse(expiresAt).toEpochMilli() }.getOrNull()
+    runCatching {
+        // OffsetDateTime принимает и +00:00, и Z (Instant.parse на Android 12 не принимает +00:00).
+        java.time.OffsetDateTime.parse(expiresAt).toInstant().toEpochMilli()
+    }.getOrNull()
 
 fun NotificationItem.asIncomingCall(): IncomingCall? {
     if (category != NotificationCategory.CALL.key) return null
