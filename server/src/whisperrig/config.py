@@ -55,6 +55,7 @@ class Settings:
     ws_client_timeout_seconds: float = 60.0
     notifications_interval_seconds: float = 15.0
     action_confirm_ttl_seconds: float = 120.0
+    call_ttl_seconds: float = 90.0
     opencode_watch_retry_seconds: float = 5.0
     pc_ssh_host: str = "pc"
     pc_timeout_seconds: float = 8.0
@@ -256,6 +257,7 @@ def settings_from_path(path: Path | None = None) -> Settings:
         action_confirm_ttl_seconds=_as_float(
             raw.get("action_confirm_ttl_seconds", 120.0), "action_confirm_ttl_seconds", 1.0
         ),
+        call_ttl_seconds=_as_float(raw.get("call_ttl_seconds", 90.0), "call_ttl_seconds", 1.0),
         opencode_watch_retry_seconds=_as_float(
             raw.get("opencode_watch_retry_seconds", 5.0),
             "opencode_watch_retry_seconds",

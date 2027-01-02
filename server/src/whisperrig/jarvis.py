@@ -26,6 +26,31 @@ class JarvisError(Exception):
         self.status_code = status_code
 
 
+def read_jarvis_token(token_file: Path | str) -> str:
+    """Читает Bearer-токен Джарвиса из файла 600; секрет не попадает в сообщения."""
+    path = Path(token_file).expanduser()
+    try:
+        st = path.stat()
+    except OSError as exc:
+        logger.warning("Токен управляющего API Джарвиса не настроен")
+        raise JarvisError("token_not_configured", "Токен управляющего API Джарвиса не настроен") from exc
+    if st.st_mode & 0o077:
+        logger.warning("Файл токена управляющего API Джарвиса доступен группе или другим")
+        raise JarvisError(
+            "token_permissions",
+            "Файл токена управляющего API Джарвиса должен иметь права 600",
+        )
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        logger.warning("Не удалось прочитать токен управляющего API Джарвиса")
+        raise JarvisError("token_not_configured", "Токен управляющего API Джарвиса не настроен") from exc
+    if not token:
+        logger.warning("Файл токена управляющего API Джарвиса пуст")
+        raise JarvisError("token_not_configured", "Токен управляющего API Джарвиса не настроен")
+    return token
+
+
 def _is_loopback_url(url: str) -> bool:
     try:
         parsed = urlparse(url)
@@ -59,26 +84,7 @@ class JarvisClient:
         self._voice_timeout = voice_timeout
 
     def _read_token(self) -> str:
-        try:
-            st = self._token_file.stat()
-        except OSError as exc:
-            logger.warning("Токен управляющего API Джарвиса не настроен")
-            raise JarvisError("token_not_configured", "Токен управляющего API Джарвиса не настроен") from exc
-        if st.st_mode & 0o077:
-            logger.warning("Файл токена управляющего API Джарвиса доступен группе или другим")
-            raise JarvisError(
-                "token_permissions",
-                "Файл токена управляющего API Джарвиса должен иметь права 600",
-            )
-        try:
-            token = self._token_file.read_text(encoding="utf-8").strip()
-        except OSError as exc:
-            logger.warning("Не удалось прочитать токен управляющего API Джарвиса")
-            raise JarvisError("token_not_configured", "Токен управляющего API Джарвиса не настроен") from exc
-        if not token:
-            logger.warning("Файл токена управляющего API Джарвиса пуст")
-            raise JarvisError("token_not_configured", "Токен управляющего API Джарвиса не настроен")
-        return token
+        return read_jarvis_token(self._token_file)
 
     def _request(
         self,

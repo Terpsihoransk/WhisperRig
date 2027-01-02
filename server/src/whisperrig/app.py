@@ -2,6 +2,7 @@ import asyncio
 import base64
 import binascii
 import contextlib
+import hmac
 import json
 import logging
 import re
@@ -18,7 +19,7 @@ from argon2 import PasswordHasher
 from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -32,6 +33,7 @@ from .agents import (
     AgentEnvironment,
 )
 from .auth import AuthService, SessionContext
+from .calls import CallError, CallService
 from .config import Settings, settings_from_path
 from .control import ServiceControl
 from .dashboard import DashboardService
@@ -39,7 +41,7 @@ from .db import Database
 from .dispatcher import DispatcherActivityError, DispatcherService
 from .docker import DockerControl
 from .inspector import InspectorSources, SystemInspector
-from .jarvis import MAX_AUDIT_LIMIT, JarvisClient, JarvisError
+from .jarvis import MAX_AUDIT_LIMIT, JarvisClient, JarvisError, read_jarvis_token
 from .notifications import (
     DeviceConnection,
     DeviceHub,
@@ -82,6 +84,8 @@ MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024
 # Предел base64-строки для файла MAX_ATTACHMENT_BYTES, чтобы не разбирать огромный JSON.
 MAX_ATTACHMENT_DATA_CHARS = (MAX_ATTACHMENT_BYTES + 2) // 3 * 4
+MAX_CALL_AUDIO_BYTES = 5 * 1024 * 1024
+MAX_CALL_AUDIO_CHARS = (MAX_CALL_AUDIO_BYTES + 2) // 3 * 4
 
 
 class ApiError(Exception):
@@ -132,6 +136,19 @@ class NotificationSettingsBody(BaseModel):
     scope: Literal["user", "device"] = "user"
     categories: dict[str, bool] | None = None
     quiet_hours: QuietHoursBody | None = None
+
+
+class InternalCallBody(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_user: Literal["kate", "stepan"] = Field(alias="from")
+    to_user: Literal["kate", "stepan"] = Field(alias="to")
+    phrase: str = Field(min_length=1, max_length=500)
+    audio_wav_base64: str | None = Field(default=None, max_length=MAX_CALL_AUDIO_CHARS)
+
+
+class CallAckBody(BaseModel):
+    action: Literal["accept", "decline"]
 
 
 class OpenCodeModelRef(BaseModel):
@@ -360,6 +377,23 @@ def create_app(
     app.state.hub = DeviceHub()
     app.state.notifications = NotificationService(db, clock=notification_clock)
     app.state.notifications.set_wake(app.state.hub.wake_device)
+
+    def _call_audit(event: str, username: str | None, details: dict[str, Any]) -> None:
+        user_id: int | None = None
+        if username:
+            with db.connect() as conn:
+                row = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+            user_id = int(row["id"]) if row is not None else None
+        auth.log_audit(event, user_id=user_id, username=username, details=details)
+
+    app.state.calls = CallService(
+        db,
+        app.state.notifications,
+        app.state.hub,
+        ttl_seconds=settings.call_ttl_seconds,
+        clock=notification_clock,
+        audit=_call_audit,
+    )
     app.state.actions = ActionRegistry(
         app.state.control,
         auth,
@@ -454,6 +488,22 @@ def create_app(
 
     AuthDep = Annotated[SessionContext, Depends(get_auth)]
 
+    def require_internal_jarvis(request: Request) -> None:
+        host = request.client.host if request.client else ""
+        if host not in {"127.0.0.1", "::1"}:
+            raise ApiError(403, "forbidden", "Внутренний API доступен только с loopback")
+        authorization = request.headers.get("authorization") or ""
+        scheme, _, value = authorization.partition(" ")
+        token = value.strip() if scheme.lower() == "bearer" else ""
+        try:
+            expected = read_jarvis_token(settings.jarvis_token_file)
+        except JarvisError as exc:
+            raise ApiError(503, "jarvis_token_unavailable", exc.message) from exc
+        if not token or not hmac.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
+            raise ApiError(401, "unauthorized", "Требуется токен Джарвиса")
+
+    InternalJarvisDep = Annotated[None, Depends(require_internal_jarvis)]
+
     def require_csrf(request: Request, ctx: SessionContext) -> None:
         if ctx.auth_method != "cookie":
             return
@@ -471,6 +521,10 @@ def create_app(
 
     @app.exception_handler(NotificationError)
     async def notification_error_handler(_request: Request, exc: NotificationError) -> JSONResponse:
+        return _error_response(exc.status_code, exc.code, exc.message)
+
+    @app.exception_handler(CallError)
+    async def call_error_handler(_request: Request, exc: CallError) -> JSONResponse:
         return _error_response(exc.status_code, exc.code, exc.message)
 
     @app.exception_handler(VoiceError)
@@ -674,6 +728,34 @@ def create_app(
         items = app.state.notifications.history(ctx.device["id"], limit)
         last_event_id = app.state.notifications.last_delivered_event_id(ctx.device["id"])
         return {"items": items, "last_event_id": last_event_id}
+
+    @app.post("/api/v1/internal/calls", status_code=201)
+    def internal_start_call(payload: InternalCallBody, _internal: InternalJarvisDep) -> dict[str, Any]:
+        audio: bytes | None = None
+        if payload.audio_wav_base64 is not None:
+            try:
+                audio = base64.b64decode(payload.audio_wav_base64, validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise ApiError(422, "invalid_call_audio", "Аудиофраза передана не в base64") from exc
+            if not audio:
+                raise ApiError(422, "invalid_call_audio", "Аудиофраза пустая")
+            if len(audio) > MAX_CALL_AUDIO_BYTES:
+                raise ApiError(422, "invalid_call_audio", "Аудиофраза больше 5 МБ")
+        return app.state.calls.start_call(payload.from_user, payload.to_user, payload.phrase, audio)
+
+    @app.get("/api/v1/internal/calls/{call_id}")
+    def internal_call_state(call_id: int, _internal: InternalJarvisDep) -> dict[str, Any]:
+        return app.state.calls.get_call(call_id)
+
+    @app.get("/api/v1/calls/{call_id}/audio.wav")
+    def call_audio(call_id: int, ctx: AuthDep) -> Response:
+        data = app.state.calls.audio(call_id, ctx.user["username"])
+        return Response(content=data, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/v1/calls/{call_id}/ack")
+    def call_ack(call_id: int, payload: CallAckBody, request: Request, ctx: AuthDep) -> dict[str, Any]:
+        require_csrf(request, ctx)
+        return app.state.calls.ack_call(call_id, ctx.user["username"], payload.action)
 
     @app.get("/api/v1/server/actions")
     def server_action_catalog(_ctx: AuthDep) -> dict[str, Any]:
@@ -893,6 +975,8 @@ def create_app(
                     )
                     if cursor is None or item["id"] > cursor:
                         cursor = item["id"]
+                for frame in hub.take_frames(connection):
+                    await send_checked(frame)
 
         try:
             await deliver_pending()

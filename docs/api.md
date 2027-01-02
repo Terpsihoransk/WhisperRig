@@ -78,6 +78,29 @@ OpenCode 32 МиБ. Для SSE выделено восемь подключен�
   quiet_hours?: {enabled, start: "ЧЧ:ММ", end: "ЧЧ:ММ"}}`; настройки пользователя
   действуют на все его устройства, настройки устройства их переопределяют. Для cookie-сессии
   нужен `X-CSRF-Token`; изменение пишется в аудит событием `notification_settings_changed`.
+- Голосовые вызовы (запускает только локальная команда Джарвиса; выбора адресата в UI нет):
+  - `POST /api/v1/internal/calls` — только с loopback `127.0.0.1` и `Authorization: Bearer
+    <токен из jarvis.token_file>`; тело `{from: "kate"|"stepan", to: "kate"|"stepan", phrase,
+    audio_wav_base64?}`; `from != to`; ответ `201 {id, from, to, phrase, expires_at,
+    devices_online}`. Повторный вызов тому же адресату от того же вызывающего обновляет
+    активный вызов, от другого — `409 call_busy`. TTL — `call_ttl_seconds` (по умолчанию 90 с).
+  - `GET /api/v1/internal/calls/{id}` — состояние вызова для остановки озвучки на колонке
+    (loopback + тот же токен): `state` (`ringing`/`accepted`/`declined`/`expired`/`canceled`),
+    `has_audio`, `devices_online`, `expires_at`.
+  - `POST /api/v1/calls/{id}/ack` с `{action: "accept"|"decline"}` — только устройство
+    адресата; обновляет статус и рассылает всем устройствам адресата WS-кадр
+    `{"type": "call_state", "call_id": ..., "from": ..., "to": ..., "phrase": ...,
+    "expires_at": ..., "state": "accepted"|"declined"|"canceled"|"expired"}`. Ответ и
+    истечение TTL останавливают звонок и озвучку на колонке.
+  - `GET /api/v1/calls/{id}/audio.wav` — WAV-фраза вызова только для авторизованного
+    устройства адресата (`audio/wav`, `Cache-Control: no-store`).
+  - Вызов доставляется устройствам адресата событием `category: "call"`,
+    `severity: "critical"`, `kind: "alert"`, `data: {call_id, from, to, phrase, expires_at,
+    has_audio}` в обход категорий и тихих часов; категория `call` не входит в настройки и в
+    ленту проблем дашборда. Просроченные/завершённые pending-доставки вызова при reconnect
+    подавляются (`reason: "call_ended"`). Аудит: `call_started`, `call_acked`,
+    `call_declined`, `call_expired` без аудио, токенов и текста фразы. Android-приложение
+    старой версии показывает такое событие как обычное уведомление (`SERVICE`).
 - `GET /api/v1/notifications?limit=<1..200>` — журнал событий устройства: `id`, `category`,
   `kind` (`alert`/`recovery`), `severity` (`critical`/`warning`), `title`, `body`, `data`, `created_at`, `status`
   (`pending`/`delivered`/`suppressed`), `reason` (`category_disabled`/`quiet_hours`) и
