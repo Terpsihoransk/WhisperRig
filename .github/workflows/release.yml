@@ -34,8 +34,9 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           ASSET="whisperrig-android-${TAG}-debug.apk"
+          cp "$APK" "$ASSET"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK#$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "$APK#$ASSET" --repo "$GITHUB_REPOSITORY" --title "WhisperRig Android $TAG" --generate-notes
+            gh release create "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --title "WhisperRig Android $TAG" --generate-notes
           fi
