@@ -354,6 +354,7 @@ private fun AppNavHost(
                         container.dashboardRepository,
                         container.authRepository,
                         container.notificationDelivery,
+                        container.callController::onCallState,
                     )
                 },
             )
