@@ -17,6 +17,58 @@ data class NotificationItem(
     @SerialName("created_at") val createdAt: String = "",
 )
 
+@Serializable
+data class CallStateFrame(
+    @SerialName("call_id") val callId: Long = 0,
+    val state: String = "",
+    val from: String = "",
+    val to: String = "",
+    val phrase: String = "",
+    @SerialName("expires_at") val expiresAt: String = "",
+)
+
+data class IncomingCall(
+    val callId: Long,
+    val from: String,
+    val to: String,
+    val phrase: String,
+    val expiresAt: String,
+    val expiresAtMillis: Long?,
+    val hasAudio: Boolean,
+) {
+    val callerName: String get() = callUserName(from)
+    val calleeName: String get() = callUserName(to)
+}
+
+fun callUserName(user: String): String = when (user) {
+    "kate" -> "Катя"
+    "stepan" -> "Стёпа"
+    else -> user
+}
+
+fun callExpiresAtMillis(expiresAt: String): Long? =
+    runCatching { java.time.Instant.parse(expiresAt).toEpochMilli() }.getOrNull()
+
+fun NotificationItem.asIncomingCall(): IncomingCall? {
+    if (category != NotificationCategory.CALL.key) return null
+    val callId = (data["call_id"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: return null
+    val from = (data["from"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    val to = (data["to"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    val phrase = (data["phrase"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: body
+    val expiresAt = (data["expires_at"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+    val hasAudio = (data["has_audio"] as? JsonPrimitive)?.contentOrNull == "true"
+    return IncomingCall(callId, from, to, phrase, expiresAt, callExpiresAtMillis(expiresAt), hasAudio)
+}
+
+object CallPlaybackPolicy {
+    private val endStates = setOf("accepted", "declined", "canceled", "expired")
+
+    fun shouldRing(call: IncomingCall, nowMillis: Long): Boolean =
+        call.expiresAtMillis == null || call.expiresAtMillis > nowMillis
+
+    fun endsCall(state: String): Boolean = state in endStates
+}
+
 enum class NotificationCategory(val key: String, val channelId: String) {
     OPENCODE_REPLY("opencode_reply", "whisperrig_opencode_reply"),
     SERVICE("service", "whisperrig_service"),
@@ -25,6 +77,7 @@ enum class NotificationCategory(val key: String, val channelId: String) {
     BACKUP("backup", "whisperrig_backup"),
     SUBSCRIPTION("subscription", "whisperrig_subscription"),
     JARVIS("jarvis", "whisperrig_jarvis"),
+    CALL("call", "whisperrig_call"),
     ;
 
     companion object {
@@ -58,5 +111,6 @@ fun NotificationItem.targetSection(): NotificationSection {
         NotificationCategory.JARVIS -> NotificationSection.JARVIS
         NotificationCategory.SERVICE -> NotificationSection.SERVER
         NotificationCategory.BACKUP, NotificationCategory.SUBSCRIPTION -> NotificationSection.SERVER
+        NotificationCategory.CALL -> NotificationSection.DASHBOARD
     }
 }

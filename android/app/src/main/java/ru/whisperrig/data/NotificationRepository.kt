@@ -11,6 +11,7 @@ sealed interface NotificationEvent {
     data object Connected : NotificationEvent
     data class Disconnected(val message: String?) : NotificationEvent
     data class Delivered(val item: NotificationItem) : NotificationEvent
+    data class CallState(val frame: CallStateFrame) : NotificationEvent
     data object Unauthorized : NotificationEvent
 }
 
@@ -44,6 +45,9 @@ class DefaultNotificationRepository(
                             emit(NotificationEvent.Connected)
                         }
                         NotificationStreamMessage.Heartbeat -> Unit
+                        is NotificationStreamMessage.CallState -> {
+                            emit(NotificationEvent.CallState(message.frame))
+                        }
                         is NotificationStreamMessage.Event -> {
                             val item = message.item
                             if (!store.isDuplicate(item.id)) {

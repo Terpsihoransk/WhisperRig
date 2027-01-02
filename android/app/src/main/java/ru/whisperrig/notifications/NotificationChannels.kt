@@ -3,6 +3,8 @@ package ru.whisperrig.notifications
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import ru.whisperrig.R
 import ru.whisperrig.data.NotificationCategory
 
@@ -67,6 +69,12 @@ object NotificationChannels {
             R.string.notification_channel_jarvis_description,
             NotificationManager.IMPORTANCE_HIGH,
         )
+        NotificationCategory.CALL -> ChannelSpec(
+            category.channelId,
+            R.string.notification_channel_call_name,
+            R.string.notification_channel_call_description,
+            NotificationManager.IMPORTANCE_HIGH,
+        )
     }
 
     fun ensureCreated(context: Context) {
@@ -85,8 +93,40 @@ object NotificationChannels {
                     setSound(null, null)
                     enableVibration(false)
                 }
+                if (spec.id == NotificationCategory.CALL.channelId) {
+                    val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                    val attributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                    setSound(alarmUri, attributes)
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 800, 600)
+                    if (hasDndAccess(context)) {
+                        // Обход DND разрешён владельцем: системный метод доступен только при
+                        // выданном ACCESS_NOTIFICATION_POLICY, иначе оставляем как есть.
+                        runCatching {
+                            val method = NotificationChannel::class.java
+                                .getMethod("setBypassDnd", Boolean::class.javaPrimitiveType)
+                            method.invoke(this, true)
+                        }
+                    }
+                }
             }
             manager.createNotificationChannel(channel)
         }
+    }
+}
+
+fun hasDndAccess(context: Context): Boolean =
+    context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
+
+fun hasFullScreenCallAccess(context: Context): Boolean {
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+    return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        manager.canUseFullScreenIntent()
+    } else {
+        true
     }
 }

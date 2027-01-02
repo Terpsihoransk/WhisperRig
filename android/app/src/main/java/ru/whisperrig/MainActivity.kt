@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Открытие приложения останавливает входящий вызов и убирает его уведомление.
+        container.callController.stopAndDismiss()
         // После возврата в приложение поднимаем сервис, если его остановила система.
         // При холодном старте сессию восстанавливает AppViewModel и сам запускает сервис.
         if (!container.authRepository.currentToken().isNullOrBlank()) {

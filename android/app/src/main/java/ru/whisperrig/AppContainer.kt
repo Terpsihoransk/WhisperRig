@@ -3,7 +3,9 @@ package ru.whisperrig
 import android.os.Build
 import ru.whisperrig.data.AgentsRepository
 import ru.whisperrig.data.AuthRepository
+import ru.whisperrig.data.CallRepository
 import ru.whisperrig.data.DefaultAgentsRepository
+import ru.whisperrig.data.DefaultCallRepository
 import ru.whisperrig.data.DashboardRepository
 import ru.whisperrig.data.DefaultAuthRepository
 import ru.whisperrig.data.DefaultDashboardRepository
@@ -37,6 +39,7 @@ import ru.whisperrig.data.TokenStore
 import ru.whisperrig.data.WhisperRigApi
 import ru.whisperrig.data.YouTrackRepository
 import ru.whisperrig.data.createHttpClient
+import ru.whisperrig.notifications.CallController
 import ru.whisperrig.notifications.DeepLinkController
 import ru.whisperrig.notifications.NotificationController
 import ru.whisperrig.notifications.NotificationDelivery
@@ -58,8 +61,15 @@ class AppContainer(context: android.content.Context) {
         transport = KtorDashboardTransport(httpClient),
         auth = authRepository,
     )
+    private val api: WhisperRigApi = KtorWhisperRigApi(httpClient)
+    val callRepository: CallRepository = DefaultCallRepository(api, authRepository)
     val notificationStore: NotificationStore = SharedPrefsNotificationStore(context)
-    val notificationDelivery: NotificationDelivery = SystemNotificationDelivery(context, notificationStore)
+    val callController: CallController = CallController(context, callRepository)
+    val notificationDelivery: NotificationDelivery = SystemNotificationDelivery(
+        context,
+        notificationStore,
+        callController::onCall,
+    )
     val notificationRepository: NotificationRepository = DefaultNotificationRepository(
         transport = KtorNotificationTransport(httpClient),
         auth = authRepository,
@@ -68,8 +78,6 @@ class AppContainer(context: android.content.Context) {
     val notificationController: NotificationController = NotificationController(context, notificationStore)
     val deepLinks: DeepLinkController = DeepLinkController()
     val deviceName: String = buildDeviceName()
-
-    private val api: WhisperRigApi = KtorWhisperRigApi(httpClient)
     val serverRepository: ServerRepository = DefaultServerRepository(api, authRepository)
     val dockerRepository: DockerRepository = DefaultDockerRepository(api, authRepository)
     val dispatcherRepository: DispatcherRepository = DefaultDispatcherRepository(api, authRepository)

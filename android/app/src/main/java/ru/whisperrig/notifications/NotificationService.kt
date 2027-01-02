@@ -50,6 +50,11 @@ class NotificationService : Service() {
                 stopForegroundAndSelf()
                 return START_NOT_STICKY
             }
+            ACTION_CALL_ACCEPT, ACTION_CALL_DECLINE -> {
+                val callId = intent.getLongExtra(EXTRA_CALL_ID, 0L)
+                val action = if (intent.action == ACTION_CALL_ACCEPT) "accept" else "decline"
+                container.callController.ackAndStop(callId, action)
+            }
         }
         notifier.ensureChannels()
         val notification = notifier.buildForeground(connectionState)
@@ -81,6 +86,7 @@ class NotificationService : Service() {
                     NotificationEvent.Connected -> updateConnectionState(ServiceConnectionState.Online)
                     is NotificationEvent.Disconnected -> updateConnectionState(ServiceConnectionState.Reconnecting)
                     is NotificationEvent.Delivered -> container.notificationDelivery.deliver(event.item)
+                    is NotificationEvent.CallState -> container.callController.onCallState(event.frame)
                     NotificationEvent.Unauthorized -> {
                         runCatching { container.authRepository.clearSession() }
                         stopForegroundAndSelf()
@@ -103,6 +109,7 @@ class NotificationService : Service() {
     }
 
     override fun onDestroy() {
+        container.callController.stopAndDismiss()
         streamJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
@@ -114,6 +121,9 @@ class NotificationService : Service() {
         const val ACTION_START = "ru.whisperrig.action.START_NOTIFICATIONS"
         const val ACTION_DISABLE = "ru.whisperrig.action.DISABLE_NOTIFICATIONS"
         const val ACTION_STOP = "ru.whisperrig.action.STOP_NOTIFICATIONS"
+        const val ACTION_CALL_ACCEPT = "ru.whisperrig.action.CALL_ACCEPT"
+        const val ACTION_CALL_DECLINE = "ru.whisperrig.action.CALL_DECLINE"
+        const val EXTRA_CALL_ID = "ru.whisperrig.extra.CALL_ID"
 
         fun start(context: Context) {
             val intent = Intent(context, NotificationService::class.java).setAction(ACTION_START)

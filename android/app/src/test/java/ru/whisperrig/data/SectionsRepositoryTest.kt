@@ -478,6 +478,19 @@ internal class FakeWhisperRigApi : WhisperRigApi {
         return OcPromptResponseDto(sent = true)
     }
 
+    override suspend fun ackCall(
+        serverUrl: String,
+        token: String,
+        callId: Long,
+        action: String,
+    ): CallAckResponseDto = CallAckResponseDto(id = callId, state = action)
+
+    override suspend fun fetchCallAudio(
+        serverUrl: String,
+        token: String,
+        callId: Long,
+    ): ByteArray = ByteArray(0)
+
     override suspend fun interruptOpenCodeSession(
         serverUrl: String,
         token: String,

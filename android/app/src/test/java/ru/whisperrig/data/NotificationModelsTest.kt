@@ -80,6 +80,65 @@ class NotificationModelsTest {
     }
 
     @Test
+    fun `parses call event and call_state frame`() {
+        val rawCall = """
+            {"type":"notification","id":77,"category":"call","kind":"alert","severity":"critical",
+             "title":"Входящий вызов","body":"Стёпа, Катя просит, чтобы ты взял трубку.",
+             "data":{"call_id":5,"from":"kate","to":"stepan",
+                     "phrase":"Стёпа, Катя просит, чтобы ты взял трубку.",
+                     "expires_at":"2027-01-02T12:01:30+00:00","has_audio":true},
+             "created_at":"2027-01-02T12:00:00+00:00"}
+        """.trimIndent()
+        val parsed = parseNotificationFrame(rawCall)
+        assertTrue(parsed is ParsedNotificationFrame.Event)
+        val item = (parsed as ParsedNotificationFrame.Event).item
+        assertEquals(NotificationCategory.CALL, NotificationCategory.fromKey(item.category))
+        assertEquals(NotificationSection.DASHBOARD, item.targetSection())
+        val call = item.asIncomingCall()
+        assertTrue(call != null)
+        assertEquals(5L, call?.callId)
+        assertEquals("kate", call?.from)
+        assertEquals("stepan", call?.to)
+        assertEquals("Стёпа, Катя просит, чтобы ты взял трубку.", call?.phrase)
+        assertEquals("Катя", call?.callerName)
+        assertEquals("Стёпа", call?.calleeName)
+        assertEquals(1_798_891_290_000L, call?.expiresAtMillis)
+        assertEquals(true, call?.hasAudio)
+
+        val stateRaw = """
+            {"type":"call_state","call_id":5,"from":"kate","to":"stepan",
+             "phrase":"Стёпа, Катя просит, чтобы ты взял трубку.",
+             "expires_at":"2027-01-02T12:01:30+00:00","state":"accepted"}
+        """.trimIndent()
+        val state = parseNotificationFrame(stateRaw)
+        assertTrue(state is ParsedNotificationFrame.CallState)
+        val frame = (state as ParsedNotificationFrame.CallState).frame
+        assertEquals(5L, frame.callId)
+        assertEquals("accepted", frame.state)
+        assertEquals(ParsedNotificationFrame.Ignored, parseNotificationFrame("""{"type":"call_state"}"""))
+    }
+
+    @Test
+    fun `call playback policy stops expired and ended calls`() {
+        val call = IncomingCall(
+            callId = 1,
+            from = "kate",
+            to = "stepan",
+            phrase = "фраза",
+            expiresAt = "2027-01-02T12:01:30+00:00",
+            expiresAtMillis = 1000L,
+            hasAudio = false,
+        )
+        assertTrue(CallPlaybackPolicy.shouldRing(call, 999L))
+        assertTrue(!CallPlaybackPolicy.shouldRing(call, 1000L))
+        assertTrue(CallPlaybackPolicy.endsCall("accepted"))
+        assertTrue(CallPlaybackPolicy.endsCall("declined"))
+        assertTrue(CallPlaybackPolicy.endsCall("canceled"))
+        assertTrue(CallPlaybackPolicy.endsCall("expired"))
+        assertTrue(!CallPlaybackPolicy.endsCall("ringing"))
+    }
+
+    @Test
     fun `builds websocket url with optional last event cursor`() {
         assertEquals(
             "wss://example.com/api/v1/ws",
