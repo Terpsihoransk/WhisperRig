@@ -109,6 +109,7 @@ def test_internal_call_requires_loopback_and_jarvis_token(settings, tmp_path):
         assert body["from"] == "kate"
         assert body["to"] == "stepan"
         assert body["phrase"] == payload["phrase"]
+        assert body["expires_at"].endswith("Z")
         assert body["devices_online"] is False
         state = local.get(f"/api/v1/internal/calls/{body['id']}", headers=_internal())
         assert state.status_code == 200

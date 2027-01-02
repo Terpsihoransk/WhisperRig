@@ -48,7 +48,8 @@ class CallService:
 
     @staticmethod
     def _iso(moment: datetime) -> str:
-        return moment.astimezone(UTC).isoformat(timespec="seconds")
+        # Формат с Z: java.time.Instant.parse на Android не принимает смещение +00:00.
+        return moment.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
     def _audit_event(self, event: str, username: str | None, details: dict[str, Any]) -> None:
         if self._audit is None:

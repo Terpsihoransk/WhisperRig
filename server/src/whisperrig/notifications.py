@@ -205,6 +205,15 @@ class DeviceHub:
             return frames
 
 
+def _iso_at_or_before(left: str, right: str) -> bool:
+    try:
+        return datetime.fromisoformat(left.replace("Z", "+00:00")) <= datetime.fromisoformat(
+            right.replace("Z", "+00:00")
+        )
+    except ValueError:
+        return left <= right
+
+
 class NotificationService:
     def __init__(
         self,
@@ -548,7 +557,7 @@ class NotificationService:
                     if (
                         call_row is None
                         or call_row["status"] != "ringing"
-                        or str(call_row["expires_at"]) <= updated_at
+                        or _iso_at_or_before(str(call_row["expires_at"]), updated_at)
                     ):
                         conn.execute(
                             "UPDATE notification_deliveries SET status = 'suppressed', "
