@@ -81,3 +81,14 @@ url = "https://youtrack.example.com"
 # [youtrack.tokens]
 # kate = "/home/user/.config/youtrack-token-kate"
 # stepan = "/home/user/.config/youtrack-token"
+
+
+# Мини-CRM «Лиды»: прокси к admin-контуру leads-api на loopback (127.0.0.1:18084).
+# Доступ есть только у пользователя leads.owner (по умолчанию kate); остальные
+# получают 403, а признак features.leads в /api/v1/me скрывает пункт меню.
+# token_file — Bearer-токен admin-контура, файл с правами 600 (не в git).
+[leads]
+enabled = false
+url = "http://127.0.0.1:18084"
+# token_file = "/home/user/.config/studio-leads/admin_token"
+owner = "kate"
