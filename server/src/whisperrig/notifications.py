@@ -185,14 +185,19 @@ class DeviceHub:
             return {device_id for device_id, items in self._connections.items() if items}
 
     def send_to_devices(self, device_ids: Collection[int], message: dict[str, Any]) -> None:
-        """Кладёт кадр в очередь актуального подключения каждого устройства и будит его."""
+        """Кладёт кадр в очередь каждого активного подключения устройств и будит их.
+
+        У Android-приложения на одном устройстве бывает два WS (сервис уведомлений и
+        дашборд), поэтому адресный кадр вроде call_state нужен всем подключениям.
+        """
         targets: list[DeviceConnection] = []
         with self._lock:
             for device_id in device_ids:
                 items = self._connections.get(int(device_id))
                 if items:
-                    items[-1].frames.append(message)
-                    targets.append(items[-1])
+                    for connection in items:
+                        connection.frames.append(message)
+                        targets.append(connection)
         for connection in targets:
             connection.wake()
 

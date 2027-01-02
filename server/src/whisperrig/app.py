@@ -955,6 +955,9 @@ def create_app(
 
         async def deliver_pending() -> None:
             nonlocal cursor
+            # Адресные кадры (call_state) доставляет каждое подключение устройства.
+            for frame in hub.take_frames(connection):
+                await send_checked(frame)
             async with delivery_lock:
                 # pending-события доставляет только последнее подключение устройства;
                 # старое (ещё не закрытое по heartbeat) их не забирает.
@@ -970,8 +973,6 @@ def create_app(
                     )
                     if cursor is None or item["id"] > cursor:
                         cursor = item["id"]
-                for frame in hub.take_frames(connection):
-                    await send_checked(frame)
 
         try:
             await deliver_pending()

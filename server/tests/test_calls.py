@@ -254,6 +254,32 @@ def test_decline_broadcasts_state_and_audits(settings, tmp_path):
         assert events == ["call_started", "call_declined"]
 
 
+def test_call_state_reaches_every_connection_of_device(settings, tmp_path):
+    app = _make_app(settings, tmp_path)
+    with TestClient(app, client=LOOPBACK) as client:
+        stepan_token, _ = _login(client, "stepan")
+        headers = _bearer(stepan_token)
+        with (
+            client.websocket_connect("/api/v1/ws", headers=headers) as service_ws,
+            client.websocket_connect("/api/v1/ws", headers=headers) as dashboard_ws,
+        ):
+            assert service_ws.receive_json()["type"] == "dashboard"
+            assert dashboard_ws.receive_json()["type"] == "dashboard"
+            created = client.post(
+                "/api/v1/internal/calls",
+                headers=_internal(),
+                json={"from": "kate", "to": "stepan", "phrase": "Стёпа, Катя просит, чтобы ты взял трубку."},
+            )
+            call_id = created.json()["id"]
+            # Событие забирает последнее подключение (дашборд), сервисное в это время
+            # не считается актуальным, но call_state должен дойти до обоих.
+            _receive_type(dashboard_ws, "notification")
+            accepted = client.post(f"/api/v1/calls/{call_id}/ack", headers=headers, json={"action": "accept"})
+            assert accepted.status_code == 200
+            assert _receive_type(service_ws, "call_state")["state"] == "accepted"
+            assert _receive_type(dashboard_ws, "call_state")["state"] == "accepted"
+
+
 def test_devices_online_counts_only_android_connections(settings, tmp_path):
     app = _make_app(settings, tmp_path)
     with TestClient(app, client=LOOPBACK) as client:
