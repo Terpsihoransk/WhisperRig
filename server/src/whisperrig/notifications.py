@@ -9,6 +9,7 @@ import logging
 import re
 import threading
 import uuid
+from collections import deque
 from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from typing import Any
@@ -30,6 +31,10 @@ CATEGORIES: tuple[tuple[str, str], ...] = (
 )
 CATEGORY_KEYS = {key for key, _label in CATEGORIES}
 CATEGORY_LABELS = dict(CATEGORIES)
+# Категория вызова не входит в настройки и ленту проблем: она доставляется в обход
+# пользовательских фильтров и тихих часов.
+CALL_CATEGORY = "call"
+PUBLISH_CATEGORY_KEYS = CATEGORY_KEYS | {CALL_CATEGORY}
 SEVERITY_KEYS = {"critical", "warning"}
 # critical — остановка/восстановление сервиса или службы диспетчера;
 # warning — остальные события: ошибки job, опроса и источников, бэкапы, лимиты.
@@ -41,6 +46,7 @@ CATEGORY_SEVERITIES = {
     "backup": "warning",
     "subscription": "warning",
     "jarvis": "warning",
+    "call": "critical",
 }
 
 DEFAULT_QUIET_ENABLED = False
@@ -109,6 +115,7 @@ class DeviceConnection:
         self.device_id = device_id
         self.loop = loop
         self.queue: asyncio.Queue[None] = asyncio.Queue()
+        self.frames: deque[dict[str, Any]] = deque()
 
     def wake(self) -> None:
         with contextlib.suppress(RuntimeError):
@@ -172,6 +179,44 @@ class DeviceHub:
             connection = items[-1] if items else None
         if connection is not None:
             connection.wake()
+
+    def connected_device_ids(self) -> set[int]:
+        with self._lock:
+            return {device_id for device_id, items in self._connections.items() if items}
+
+    def send_to_devices(self, device_ids: Collection[int], message: dict[str, Any]) -> None:
+        """Кладёт кадр в очередь каждого активного подключения устройств и будит их.
+
+        У Android-приложения на одном устройстве бывает два WS (сервис уведомлений и
+        дашборд), поэтому адресный кадр вроде call_state нужен всем подключениям.
+        """
+        targets: list[DeviceConnection] = []
+        with self._lock:
+            for device_id in device_ids:
+                items = self._connections.get(int(device_id))
+                if items:
+                    for connection in items:
+                        connection.frames.append(message)
+                        targets.append(connection)
+        for connection in targets:
+            connection.wake()
+
+    def take_frames(self, connection: DeviceConnection) -> list[dict[str, Any]]:
+        with self._lock:
+            if not connection.frames:
+                return []
+            frames = list(connection.frames)
+            connection.frames.clear()
+            return frames
+
+
+def _iso_at_or_before(left: str, right: str) -> bool:
+    try:
+        return datetime.fromisoformat(left.replace("Z", "+00:00")) <= datetime.fromisoformat(
+            right.replace("Z", "+00:00")
+        )
+    except ValueError:
+        return left <= right
 
 
 class NotificationService:
@@ -349,7 +394,7 @@ class NotificationService:
         data: dict[str, Any] | None = None,
         device_ids: Collection[int] | None = None,
     ) -> list[dict[str, Any]]:
-        if category not in CATEGORY_KEYS:
+        if category not in PUBLISH_CATEGORY_KEYS:
             raise ValueError("Неизвестная категория уведомлений")
         if kind not in {"alert", "recovery"}:
             raise ValueError("Недопустимый тип уведомления")
@@ -408,16 +453,21 @@ class NotificationService:
                     devices = [row for row in devices if int(row["id"]) in allowed_devices]
                 for device_row in devices:
                     did = int(device_row["id"])
-                    enabled, _source = self._resolve_category(category_prefs, did, category)
-                    if not enabled:
-                        status, reason = "suppressed", "category_disabled"
+                    if category == CALL_CATEGORY:
+                        # Вызов запускает человек: категории и тихие часы его не подавляют.
+                        status, reason = "pending", None
+                        wake_devices.add(did)
                     else:
-                        quiet, _quiet_source = self._resolve_quiet(quiet_prefs, did)
-                        if is_quiet_time(quiet, moment):
-                            status, reason = "suppressed", "quiet_hours"
+                        enabled, _source = self._resolve_category(category_prefs, did, category)
+                        if not enabled:
+                            status, reason = "suppressed", "category_disabled"
                         else:
-                            status, reason = "pending", None
-                            wake_devices.add(did)
+                            quiet, _quiet_source = self._resolve_quiet(quiet_prefs, did)
+                            if is_quiet_time(quiet, moment):
+                                status, reason = "suppressed", "quiet_hours"
+                            else:
+                                status, reason = "pending", None
+                                wake_devices.add(did)
                     conn.execute(
                         "INSERT INTO notification_deliveries("
                         "event_id, device_id, status, reason, updated_at"
@@ -493,28 +543,53 @@ class NotificationService:
             result: list[dict[str, Any]] = []
             for row in rows:
                 event_id = int(row["id"])
-                enabled, _source = self._resolve_category(category_prefs, device_id, row["category"])
-                if not enabled:
-                    conn.execute(
-                        "UPDATE notification_deliveries SET status = 'suppressed', "
-                        "reason = ?, updated_at = ? "
-                        "WHERE event_id = ? AND device_id = ? AND status = 'pending'",
-                        ("category_disabled", updated_at, event_id, device_id),
-                    )
-                    continue
-                quiet, _quiet_source = self._resolve_quiet(quiet_prefs, device_id)
-                if is_quiet_time(quiet, moment):
-                    conn.execute(
-                        "UPDATE notification_deliveries SET status = 'suppressed', "
-                        "reason = ?, updated_at = ? "
-                        "WHERE event_id = ? AND device_id = ? AND status = 'pending'",
-                        ("quiet_hours", updated_at, event_id, device_id),
-                    )
-                    continue
                 try:
                     payload = json.loads(row["data"] or "{}")
                 except ValueError:
                     payload = {}
+                if not isinstance(payload, dict):
+                    payload = {}
+                if row["category"] == CALL_CATEGORY:
+                    # Просроченный или уже завершённый вызов не звенит после reconnect.
+                    call_id = payload.get("call_id")
+                    call_row = (
+                        conn.execute(
+                            "SELECT status, expires_at FROM calls WHERE id = ?", (call_id,)
+                        ).fetchone()
+                        if isinstance(call_id, int) and not isinstance(call_id, bool)
+                        else None
+                    )
+                    if (
+                        call_row is None
+                        or call_row["status"] != "ringing"
+                        or _iso_at_or_before(str(call_row["expires_at"]), updated_at)
+                    ):
+                        conn.execute(
+                            "UPDATE notification_deliveries SET status = 'suppressed', "
+                            "reason = ?, updated_at = ? "
+                            "WHERE event_id = ? AND device_id = ? AND status = 'pending'",
+                            ("call_ended", updated_at, event_id, device_id),
+                        )
+                        continue
+                else:
+                    enabled, _source = self._resolve_category(category_prefs, device_id, row["category"])
+                    if not enabled:
+                        conn.execute(
+                            "UPDATE notification_deliveries SET status = 'suppressed', "
+                            "reason = ?, updated_at = ? "
+                            "WHERE event_id = ? AND device_id = ? AND status = 'pending'",
+                            ("category_disabled", updated_at, event_id, device_id),
+                        )
+                        continue
+                    quiet, _quiet_source = self._resolve_quiet(quiet_prefs, device_id)
+                    if is_quiet_time(quiet, moment):
+                        conn.execute(
+                            "UPDATE notification_deliveries SET status = 'suppressed', "
+                            "reason = ?, updated_at = ? "
+                            "WHERE event_id = ? AND device_id = ? AND status = 'pending'",
+                            ("quiet_hours", updated_at, event_id, device_id),
+                        )
+                        continue
                 result.append(
                     {
                         "id": event_id,
@@ -523,7 +598,7 @@ class NotificationService:
                         "severity": row["severity"],
                         "title": row["title"],
                         "body": row["body"],
-                        "data": payload if isinstance(payload, dict) else {},
+                        "data": payload,
                         "created_at": row["created_at"],
                     }
                 )

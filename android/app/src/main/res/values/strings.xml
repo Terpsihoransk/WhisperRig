@@ -133,6 +133,18 @@
     <string name="notification_channel_subscription_description">Порог 90% и исчерпание лимита</string>
     <string name="notification_channel_jarvis_name">Джарвис</string>
     <string name="notification_channel_jarvis_description">Проблемы Джарвиса и восстановление</string>
+    <string name="notification_channel_call_name">Входящие вызовы</string>
+    <string name="notification_channel_call_description">Громкий вызов от другого пользователя с повтором до ответа</string>
+
+    <string name="notification_call_title">Звонит %1$s</string>
+    <string name="notification_call_fallback_body">%1$s просит взять трубку.</string>
+    <string name="notification_call_accept">Иду</string>
+    <string name="notification_call_decline">Сбросить</string>
+
+    <string name="notifications_dnd_title">Обход «Не беспокоить»</string>
+    <string name="notifications_dnd_granted">Доступ к режиму «Не беспокоить» выдан: вызов сможет обходить DND.</string>
+    <string name="notifications_dnd_denied">Без доступа к «Не беспокоить» система может заглушить вызов в DND. В беззвучном режиме вызов звучит на потоке будильника.</string>
+    <string name="notifications_dnd_open">Настроить доступ к «Не беспокоить»</string>
 
     <string name="notification_default_title">WhisperRig</string>
     <string name="notification_action_open">Открыть</string>

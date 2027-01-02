@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import ru.whisperrig.MainActivity
 import ru.whisperrig.R
+import ru.whisperrig.data.IncomingCall
 import ru.whisperrig.data.NotificationCategory
 import ru.whisperrig.data.NotificationItem
 import ru.whisperrig.data.NotificationSection
@@ -102,6 +103,70 @@ class WhisperNotifier(private val context: Context) {
         notifySafely(EVENT_NOTIFICATION_ID, builder.build(), tag = "event-${item.id}")
     }
 
+    fun showCall(call: IncomingCall) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannels()
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            context,
+            callRequestCode(call.callId, 0),
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val acceptPending = callActionPending(call.callId, NotificationService.ACTION_CALL_ACCEPT, 1)
+        val declinePending = callActionPending(call.callId, NotificationService.ACTION_CALL_DECLINE, 2)
+        val title = context.getString(R.string.notification_call_title, call.callerName)
+        val body = call.phrase.ifBlank {
+            context.getString(R.string.notification_call_fallback_body, call.callerName)
+        }
+        val builder = NotificationCompat.Builder(context, NotificationCategory.CALL.channelId)
+            .setSmallIcon(R.drawable.ic_stat_whisperrig)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openPending)
+            .setAutoCancel(false)
+            .setOngoing(true)
+            // Звук и вибрацию циклично играет CallRinger; канал настроен на поток будильника.
+            .setSilent(true)
+            .setShowWhen(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .addAction(0, context.getString(R.string.notification_call_accept), acceptPending)
+            .addAction(0, context.getString(R.string.notification_call_decline), declinePending)
+        notifySafely(CALL_NOTIFICATION_ID, builder.build(), tag = callTag(call.callId))
+    }
+
+    fun cancelCall(callId: Long) {
+        manager?.cancel(callTag(callId), CALL_NOTIFICATION_ID)
+    }
+
+    fun cancelActiveCalls() {
+        val active = manager?.activeNotifications ?: return
+        for (item in active) {
+            val tag = item.tag ?: continue
+            if (tag.startsWith(CALL_TAG_PREFIX)) manager.cancel(tag, item.id)
+        }
+    }
+
+    private fun callActionPending(callId: Long, action: String, slot: Int): PendingIntent {
+        val intent = Intent(context, NotificationService::class.java)
+            .setAction(action)
+            .putExtra(NotificationService.EXTRA_CALL_ID, callId)
+        return PendingIntent.getService(
+            context,
+            callRequestCode(callId, slot),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun callRequestCode(callId: Long, slot: Int): Int =
+        1_000_000 + ((callId % 500_000_000L) * 4 + slot).toInt()
+
     fun showTestNotification(): Boolean {
         if (!hasNotificationPermission(context)) return false
         ensureChannels()
@@ -144,8 +209,12 @@ class WhisperNotifier(private val context: Context) {
     companion object {
         const val FOREGROUND_NOTIFICATION_ID = 1001
         const val EVENT_NOTIFICATION_ID = 2001
+        const val CALL_NOTIFICATION_ID = 2002
+        const val CALL_TAG_PREFIX = "call-"
         private const val REQUEST_OPEN_DASHBOARD = 9001
         private const val REQUEST_DISABLE_SERVICE = 9002
         private const val REQUEST_TEST = 9003
+
+        fun callTag(callId: Long): String = "$CALL_TAG_PREFIX$callId"
     }
 }

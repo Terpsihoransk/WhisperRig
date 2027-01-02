@@ -155,6 +155,27 @@ MIGRATIONS: tuple[Migration, ...] = (
             "WHERE category = 'dispatcher' AND dedup_key LIKE 'dispatcher:service:%'",
         ),
     ),
+    (
+        5,
+        (
+            """
+            CREATE TABLE calls (
+                id INTEGER PRIMARY KEY,
+                caller TEXT NOT NULL,
+                callee TEXT NOT NULL,
+                phrase TEXT NOT NULL,
+                phrase_audio BLOB,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'ringing'
+                    CHECK (status IN ('ringing', 'accepted', 'declined', 'expired', 'canceled')),
+                acked_at TEXT,
+                canceled_at TEXT
+            )
+            """,
+            "CREATE INDEX calls_callee_status_idx ON calls(callee, status)",
+        ),
+    ),
 )
 
 

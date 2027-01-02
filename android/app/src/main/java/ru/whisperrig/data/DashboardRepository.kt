@@ -12,6 +12,7 @@ sealed interface DashboardEvent {
     data class Disconnected(val message: String?) : DashboardEvent
     data class UpdateError(val message: String) : DashboardEvent
     data class Notification(val item: NotificationItem) : DashboardEvent
+    data class CallState(val frame: CallStateFrame) : DashboardEvent
     data object Unauthorized : DashboardEvent
 }
 
@@ -50,6 +51,7 @@ class DefaultDashboardRepository(
                         is DashboardMessage.Snapshot -> emit(DashboardEvent.Snapshot(message.data))
                         is DashboardMessage.ServerError -> emit(DashboardEvent.UpdateError(message.message))
                         is DashboardMessage.Notification -> emit(DashboardEvent.Notification(message.item))
+                        is DashboardMessage.CallState -> emit(DashboardEvent.CallState(message.frame))
                         DashboardMessage.Heartbeat -> Unit
                     }
                 }

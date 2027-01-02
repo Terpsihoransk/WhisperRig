@@ -24,6 +24,7 @@ sealed interface DashboardMessage {
     data class Snapshot(val data: DashboardData) : DashboardMessage
     data class ServerError(val message: String) : DashboardMessage
     data class Notification(val item: NotificationItem) : DashboardMessage
+    data class CallState(val frame: CallStateFrame) : DashboardMessage
     data object Heartbeat : DashboardMessage
 }
 
@@ -122,6 +123,12 @@ class KtorDashboardTransport(
                 val parsed = parseNotificationFrame(text, json)
                 if (parsed is ParsedNotificationFrame.Event) {
                     emit(DashboardMessage.Notification(parsed.item))
+                }
+            }
+            "call_state" -> {
+                val parsed = parseNotificationFrame(text, json)
+                if (parsed is ParsedNotificationFrame.CallState) {
+                    emit(DashboardMessage.CallState(parsed.frame))
                 }
             }
             else -> Unit

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.whisperrig.data.ApiException
 import ru.whisperrig.data.AuthRepository
+import ru.whisperrig.data.CallStateFrame
 import ru.whisperrig.data.DashboardData
 import ru.whisperrig.data.DashboardEvent
 import ru.whisperrig.data.DashboardRepository
@@ -37,6 +38,7 @@ class DashboardViewModel(
     private val repository: DashboardRepository,
     private val auth: AuthRepository,
     private val notificationDelivery: NotificationDelivery = NotificationDelivery { false },
+    private val onCallState: (CallStateFrame) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(DashboardUiState())
     val state: StateFlow<DashboardUiState> = _state
@@ -133,6 +135,7 @@ class DashboardViewModel(
                         it.copy(error = DashboardError.Server(event.message))
                     }
                     is DashboardEvent.Notification -> notificationDelivery.deliver(event.item)
+                    is DashboardEvent.CallState -> onCallState(event.frame)
                     DashboardEvent.Unauthorized -> endSession()
                 }
             }

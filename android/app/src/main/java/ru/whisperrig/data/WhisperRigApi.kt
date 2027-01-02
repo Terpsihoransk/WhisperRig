@@ -14,6 +14,7 @@ import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -84,6 +85,15 @@ interface WhisperRigApi {
         token: String,
         body: NotificationSettingsUpdateBody,
     ): NotificationSettingsDto
+
+    suspend fun ackCall(
+        serverUrl: String,
+        token: String,
+        callId: Long,
+        action: String,
+    ): CallAckResponseDto
+
+    suspend fun fetchCallAudio(serverUrl: String, token: String, callId: Long): ByteArray
 
     suspend fun fetchYouTrackBoards(serverUrl: String, token: String): YtBoardsResponseDto
     suspend fun fetchYouTrackBoardIssues(
@@ -773,6 +783,34 @@ class KtorWhisperRigApi(
             }
         }
         return decode(response, JarvisVoiceResponseDto.serializer())
+    }
+
+    override suspend fun ackCall(
+        serverUrl: String,
+        token: String,
+        callId: Long,
+        action: String,
+    ): CallAckResponseDto = postJson(
+        serverUrl,
+        token,
+        "/api/v1/calls/$callId/ack",
+        CallAckBody(action),
+        CallAckBody.serializer(),
+        CallAckResponseDto.serializer(),
+    )
+
+    override suspend fun fetchCallAudio(
+        serverUrl: String,
+        token: String,
+        callId: Long,
+    ): ByteArray {
+        val response = networkCall {
+            client.get("${serverUrl.trimEnd('/')}/api/v1/calls/$callId/audio.wav") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+            }
+        }
+        checkStatus(response)
+        return response.readRawBytes()
     }
 
     private suspend fun <T> deleteJson(

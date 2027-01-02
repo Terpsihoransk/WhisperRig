@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonObject
 sealed interface NotificationStreamMessage {
     data object Connected : NotificationStreamMessage
     data class Event(val item: NotificationItem) : NotificationStreamMessage
+    data class CallState(val frame: CallStateFrame) : NotificationStreamMessage
     data object Heartbeat : NotificationStreamMessage
 }
 
@@ -32,6 +33,7 @@ class InvalidCursorException(
 
 sealed interface ParsedNotificationFrame {
     data class Event(val item: NotificationItem) : ParsedNotificationFrame
+    data class CallState(val frame: CallStateFrame) : ParsedNotificationFrame
     data object Heartbeat : ParsedNotificationFrame
     data object Ignored : ParsedNotificationFrame
 }
@@ -47,6 +49,9 @@ fun parseNotificationFrame(text: String, json: Json = WhisperRigJson): ParsedNot
         "notification" -> parseNotificationPayload(payload, json)
             ?.let { ParsedNotificationFrame.Event(it) }
             ?: ParsedNotificationFrame.Ignored
+        "call_state" -> parseCallStatePayload(payload, json)
+            ?.let { ParsedNotificationFrame.CallState(it) }
+            ?: ParsedNotificationFrame.Ignored
         "ping" -> ParsedNotificationFrame.Heartbeat
         else -> ParsedNotificationFrame.Ignored
     }
@@ -54,6 +59,11 @@ fun parseNotificationFrame(text: String, json: Json = WhisperRigJson): ParsedNot
 
 private fun parseNotificationPayload(payload: JsonObject, json: Json): NotificationItem? = runCatching {
     json.decodeFromJsonElement(NotificationItem.serializer(), payload)
+}.getOrNull()
+
+private fun parseCallStatePayload(payload: JsonObject, json: Json): CallStateFrame? = runCatching {
+    val frame = json.decodeFromJsonElement(CallStateFrame.serializer(), payload)
+    if (frame.callId > 0) frame else null
 }.getOrNull()
 
 /**
@@ -100,6 +110,9 @@ class KtorNotificationTransport(
                         if (frame !is Frame.Text) continue
                         when (val parsed = parseNotificationFrame(frame.readText(), json)) {
                             is ParsedNotificationFrame.Event -> emit(NotificationStreamMessage.Event(parsed.item))
+                            is ParsedNotificationFrame.CallState -> {
+                                emit(NotificationStreamMessage.CallState(parsed.frame))
+                            }
                             ParsedNotificationFrame.Heartbeat -> {
                                 send(Frame.Text("""{"type":"pong"}"""))
                                 emit(NotificationStreamMessage.Heartbeat)

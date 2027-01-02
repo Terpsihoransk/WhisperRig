@@ -55,10 +55,12 @@ import ru.whisperrig.R
 import ru.whisperrig.data.NotificationStore
 import ru.whisperrig.data.TileStatus
 import ru.whisperrig.notifications.BackgroundRestrictionGuide
+import ru.whisperrig.notifications.NotificationChannels
 import ru.whisperrig.notifications.NotificationController
 import ru.whisperrig.notifications.WhisperNotifier
 import ru.whisperrig.notifications.areSystemNotificationsEnabled
 import ru.whisperrig.notifications.backgroundGuideFor
+import ru.whisperrig.notifications.hasDndAccess
 import ru.whisperrig.notifications.hasNotificationPermission
 import ru.whisperrig.ui.theme.WhisperTheme
 
@@ -71,6 +73,7 @@ fun NotificationSettingsScreen(
     val context = LocalContext.current
     var notificationsAllowed by remember { mutableStateOf(areSystemNotificationsEnabled(context)) }
     var runtimePermissionGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var dndAccessGranted by remember { mutableStateOf(hasDndAccess(context)) }
     var permissionRequested by rememberSaveable { mutableStateOf(false) }
     var serviceEnabled by remember { mutableStateOf(store.isServiceEnabled()) }
     var testNotificationResult by remember { mutableStateOf<Boolean?>(null) }
@@ -93,6 +96,8 @@ fun NotificationSettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 runtimePermissionGranted = hasNotificationPermission(context)
+                dndAccessGranted = hasDndAccess(context)
+                NotificationChannels.ensureCreated(context)
                 notificationsAllowed = areSystemNotificationsEnabled(context)
                 serviceEnabled = store.isServiceEnabled()
             }
@@ -146,6 +151,11 @@ fun NotificationSettingsScreen(
                     }
                 },
                 onOpenSettings = { openAppNotificationSettings(context) },
+            )
+
+            DndAccessCard(
+                granted = dndAccessGranted,
+                onOpenSettings = { openDndAccessSettings(context) },
             )
 
             BackgroundCard(
@@ -224,6 +234,42 @@ private fun PermissionCard(
             Spacer(Modifier.height(8.dp))
             SecondaryButton(
                 text = stringResource(R.string.notifications_permission_settings),
+                onClick = onOpenSettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DndAccessCard(
+    granted: Boolean,
+    onOpenSettings: () -> Unit,
+) {
+    WhisperCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.notifications_dnd_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
+            if (granted) StatusBadge(TileStatus.OK) else StatusBadge(TileStatus.WARNING)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(
+                if (granted) R.string.notifications_dnd_granted
+                else R.string.notifications_dnd_denied,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (!granted) {
+            Spacer(Modifier.height(12.dp))
+            SecondaryButton(
+                text = stringResource(R.string.notifications_dnd_open),
                 onClick = onOpenSettings,
             )
         }
@@ -385,6 +431,11 @@ private fun SecondaryButton(text: String, onClick: () -> Unit, enabled: Boolean 
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge)
     }
+}
+
+private fun openDndAccessSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+    if (!runCatching { context.startActivity(intent) }.isSuccess) openAppDetails(context)
 }
 
 private fun openAppNotificationSettings(context: Context) {

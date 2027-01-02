@@ -26,6 +26,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.SendChannel
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -135,6 +137,32 @@ class DashboardTransportTest {
             } finally {
                 job.cancelAndJoin()
             }
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun `call_state frame is forwarded by dashboard transport`() = runBlocking {
+        val session = MockWebSocketSession()
+        session.push(
+            Frame.Text(
+                """{"type":"call_state","call_id":5,"from":"kate","to":"stepan","state":"accepted"}""",
+            ),
+        )
+        val config = MockEngineConfig().apply {
+            addHandler { upgrade(session) }
+        }
+        val client = mockClient(config)
+        try {
+            val transport = KtorDashboardTransport(client)
+            val message = withTimeout(5_000) {
+                transport.stream("http://127.0.0.1:8787", "token-1")
+                    .filterIsInstance<DashboardMessage.CallState>()
+                    .first()
+            }
+            assertEquals(5L, message.frame.callId)
+            assertEquals("accepted", message.frame.state)
         } finally {
             client.close()
         }
