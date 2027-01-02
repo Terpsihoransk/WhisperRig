@@ -22,6 +22,9 @@ export type MeResponse = {
     server?: string
     pc?: string
   }
+  features?: {
+    leads?: boolean
+  }
 }
 
 type ErrorBody = {
@@ -33,11 +36,13 @@ type ErrorBody = {
 
 export class ApiError extends Error {
   status: number
+  body: unknown
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, body: unknown = null) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.body = body
   }
 }
 
@@ -78,6 +83,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     throw new ApiError(
       response.status,
       body?.error?.message ?? `Ошибка запроса (${response.status})`,
+      body,
     )
   }
   return body as T

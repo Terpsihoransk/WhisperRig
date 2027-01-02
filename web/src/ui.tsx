@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { THEME_LABELS } from './theme'
 import type { Theme } from './theme'
 
-export type StatusTone = 'ok' | 'warn' | 'error' | 'off'
+export type StatusTone = 'ok' | 'warn' | 'error' | 'off' | 'accent' | 'cyan'
 
 export function ThemeToggle({
   theme,
