@@ -24,6 +24,15 @@ class CallController(
 
     fun onCall(call: IncomingCall): Boolean {
         if (!CallPlaybackPolicy.shouldRing(call, System.currentTimeMillis())) {
+            val wasCurrent = synchronized(lock) {
+                if (currentCallId == call.callId) {
+                    currentCallId = null
+                    true
+                } else {
+                    false
+                }
+            }
+            if (wasCurrent) ringer.stop()
             notifier.cancelCall(call.callId)
             return true
         }
@@ -36,7 +45,11 @@ class CallController(
             notifier.cancelCall(previous)
         }
         notifier.showCall(call)
-        ringer.start(call, scope, repository::fetchAudio) { onExpired(call.callId) }
+        ringer.start(
+            call,
+            scope,
+            { callId -> if (call.hasAudio) repository.fetchAudio(callId) else null },
+        ) { onExpired(call.callId) }
         return true
     }
 

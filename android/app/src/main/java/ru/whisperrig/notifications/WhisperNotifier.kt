@@ -137,9 +137,6 @@ class WhisperNotifier(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .addAction(0, context.getString(R.string.notification_call_accept), acceptPending)
             .addAction(0, context.getString(R.string.notification_call_decline), declinePending)
-        if (hasFullScreenCallAccess(context)) {
-            builder.setFullScreenIntent(openPending, true)
-        }
         notifySafely(CALL_NOTIFICATION_ID, builder.build(), tag = callTag(call.callId))
     }
 
@@ -168,7 +165,7 @@ class WhisperNotifier(private val context: Context) {
     }
 
     private fun callRequestCode(callId: Long, slot: Int): Int =
-        200_000 + (callId % 10_000).toInt() * 4 + slot
+        1_000_000 + ((callId % 500_000_000L) * 4 + slot).toInt()
 
     fun showTestNotification(): Boolean {
         if (!hasNotificationPermission(context)) return false

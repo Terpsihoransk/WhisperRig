@@ -55,6 +55,7 @@ import ru.whisperrig.R
 import ru.whisperrig.data.NotificationStore
 import ru.whisperrig.data.TileStatus
 import ru.whisperrig.notifications.BackgroundRestrictionGuide
+import ru.whisperrig.notifications.NotificationChannels
 import ru.whisperrig.notifications.NotificationController
 import ru.whisperrig.notifications.WhisperNotifier
 import ru.whisperrig.notifications.areSystemNotificationsEnabled
@@ -96,6 +97,7 @@ fun NotificationSettingsScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 runtimePermissionGranted = hasNotificationPermission(context)
                 dndAccessGranted = hasDndAccess(context)
+                NotificationChannels.ensureCreated(context)
                 notificationsAllowed = areSystemNotificationsEnabled(context)
                 serviceEnabled = store.isServiceEnabled()
             }
